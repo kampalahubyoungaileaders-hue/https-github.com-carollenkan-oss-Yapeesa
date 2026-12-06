@@ -1,0 +1,160 @@
+import { useState } from 'react';
+import { saccoTellerText as s } from '@yapesa/i18n';
+import { cashCount } from './cash-count';
+import { exportRows } from './workspace';
+export default function CashCountWorksheet({
+  org,
+  teller,
+  cashier,
+  currency,
+  expected,
+  start,
+  end,
+}: {
+  org: string;
+  teller: string;
+  cashier: string;
+  currency: string;
+  expected: string;
+  start: string;
+  end: string;
+}) {
+  const [loadedAt] = useState(() => new Date().toISOString());
+  const [digits, setDigits] = useState(''),
+    [counted, setCounted] = useState(''),
+    [note, setNote] = useState('');
+  const [result, setResult] = useState<
+    (ReturnType<typeof cashCount> & { at: string }) | null
+  >(null);
+  const [error, setError] = useState(false);
+  const invalidate = () => {
+    setResult(null);
+    setError(false);
+  };
+  function download() {
+    if (!result) return;
+    const rows = [
+      ['field', 'value'],
+      ['status', 'Unapproved cash-count worksheet'],
+      ['organisation', org],
+      ['teller', teller],
+      ['cashier', cashier],
+      ['currency', currency],
+      ['currency_digits_confirmed_by_counter', digits],
+      ['assignment_start', start],
+      ['assignment_end', end],
+      ['totals_loaded_at_utc', loadedAt],
+      ['count_calculated_at_utc', result.at],
+      ['book_cash', result.expected],
+      ['physical_cash', result.counted],
+      ['physical_minus_book', result.variance],
+      ['result', result.outcome],
+      ['counter_note', note],
+      [
+        'acceptance',
+        'Not a saved count, independent verification, settlement, lock or approved day close.',
+      ],
+    ];
+    const url = URL.createObjectURL(
+      new Blob([exportRows(rows)], { type: 'text/csv;charset=utf-8' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'yapesa-cash-count-worksheet.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <section aria-label={s.countTitle}>
+      <h3>{s.countTitle}</h3>
+      <p>{s.countHelp}</p>
+      <p>
+        {s.snapshotAt}: <time dateTime={loadedAt}>{loadedAt}</time>
+      </p>
+      {start !== end && <p role="note">{s.multiDay}</p>}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          try {
+            if (digits === '') throw new Error('precision');
+            setResult({
+              ...cashCount(expected, counted, Number(digits)),
+              at: new Date().toISOString(),
+            });
+            setError(false);
+          } catch {
+            setResult(null);
+            setError(true);
+          }
+        }}
+      >
+        <label>
+          {s.precision}
+          <select
+            required
+            aria-label={s.precision}
+            value={digits}
+            onChange={(e) => {
+              invalidate();
+              setDigits(e.target.value);
+            }}
+          >
+            <option value="">{s.select}</option>
+            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {s.physical}
+          <input
+            required
+            inputMode="decimal"
+            maxLength={45}
+            value={counted}
+            onChange={(e) => {
+              invalidate();
+              setCounted(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          {s.countNote}
+          <input
+            maxLength={500}
+            value={note}
+            onChange={(e) => {
+              invalidate();
+              setNote(e.target.value);
+            }}
+          />
+        </label>
+        <button className="button">{s.compareCount}</button>
+      </form>
+      {error && <p role="alert">{s.countError}</p>}
+      {result && (
+        <div role="status">
+          <dl className="sacco-facts">
+            {[
+              [s.remaining, result.expected],
+              [s.physical, result.counted],
+              [s.variance, result.variance],
+              [s.countResult, s[result.outcome]],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>{s.countLimit}</p>
+          <button className="button" onClick={download}>
+            {s.countCsv}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

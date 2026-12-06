@@ -46,7 +46,9 @@ backtick CREATE TABLE layouts and literal INSERT VALUES, including multiline
 values, SQL escape sequences and routine delimiters. Procedures/triggers/views
 are never executed or treated as account rows. SQL expressions, malformed
 quoting, incompatible layouts, duplicate accounts, unsupported precision and
-loan component mismatches fail the extraction. The manifest is written last;
+loan component mismatches fail the extraction. Unsupported top-level writes,
+including incremental updates/deletes, REPLACE and nonliteral/qualified INSERTs,
+are rejected rather than omitted from a seemingly successful snapshot. The manifest is written last;
 an interrupted output without its manifest is not a completed snapshot.
 
 Derived balance NULLs are represented as zero, matching the native derived-field

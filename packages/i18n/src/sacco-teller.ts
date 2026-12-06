@@ -1,4 +1,24 @@
 export const saccoTellerText = {
+  countTitle: 'Physical cash-count worksheet',
+  countHelp:
+    'Confirm the currency precision, count physical cash and compare it with the loaded assignment balance. Refresh totals after any cash movement.',
+  snapshotAt: 'Totals loaded at (UTC)',
+  multiDay:
+    'This assignment spans multiple dates. These are full assignment totals, so this worksheet cannot establish a daily closing balance.',
+  precision: 'Confirmed currency decimal places',
+  physical: 'Physical cash counted',
+  countNote: 'Count explanation',
+  compareCount: 'Compare cash count',
+  countError:
+    'Enter a nonnegative exact cash amount at the confirmed currency precision. No rounding is applied.',
+  variance: 'Physical cash minus book cash',
+  countResult: 'Cash comparison',
+  balanced: 'Balanced',
+  shortage: 'Shortage',
+  surplus: 'Surplus',
+  countLimit:
+    'Unapproved worksheet. This count is not saved, independently verified or an approved day close. It does not post an adjustment or lock the drawer.',
+  countCsv: 'Export cash-count worksheet',
   title: 'Cashier assignment and cash totals',
   close: 'Close cashier totals',
   teller: 'Teller reference',

@@ -111,7 +111,34 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
     panel.locator('dd').filter({ hasText: /^5\.20$/ }),
   ).toBeVisible();
   await expect(panel.getByText('2026-12-06', { exact: true })).toHaveCount(52);
+  const count = panel.getByRole('region', {
+    name: 'Physical cash-count worksheet',
+  });
+  await count.getByLabel('Confirmed currency decimal places').selectOption('2');
+  await count.getByLabel('Physical cash counted', { exact: true }).fill('5.19');
+  await count.getByRole('button', { name: 'Compare cash count' }).click();
+  await expect(count.getByText('Shortage', { exact: true })).toBeVisible();
+  await expect(count.getByText('-0.01', { exact: true })).toBeVisible();
+  const downloadReady = page.waitForEvent('download');
+  await count
+    .getByRole('button', { name: 'Export cash-count worksheet' })
+    .click();
+  expect((await downloadReady).suggestedFilename()).toBe(
+    'yapesa-cash-count-worksheet.csv',
+  );
+  await count.getByLabel('Physical cash counted', { exact: true }).fill('5.20');
+  await expect(
+    count.getByRole('button', { name: 'Export cash-count worksheet' }),
+  ).toHaveCount(0);
+  await count.getByRole('button', { name: 'Compare cash count' }).click();
+  await expect(count.getByText('Balanced', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(
+    count.getByLabel('Physical cash counted', { exact: true }),
+  ).toHaveValue('');
+  await expect(
+    count.getByRole('button', { name: 'Export cash-count worksheet' }),
+  ).toHaveCount(0);
   await expect(
     panel.getByRole('cell', { name: 'Final fixture row' }),
   ).toBeVisible();

@@ -111,3 +111,22 @@ test('dump routines are bounded statements and never contribute executable accou
     ),
   );
 });
+
+test('unsupported top-level writes cannot yield an incomplete successful snapshot', async () => {
+  for (const statement of [
+    'INSERT IGNORE INTO `m_loan` VALUES(2);',
+    'INSERT INTO `another_db`.`m_loan` VALUES(2);',
+    'REPLACE INTO `m_loan` VALUES(2);',
+    'UPDATE `m_loan` SET total_outstanding_derived=1;',
+    'DELETE FROM `m_savings_account` WHERE id=2;',
+    '/*!50000 INSERT INTO `m_loan` VALUES(2) */;',
+  ])
+    await assert.rejects(() =>
+      extractLegacyAccounts(chunks(dump + statement), key),
+    );
+  const upper = await extractLegacyAccounts(
+    chunks(dump.replaceAll('m_loan', 'M_LOAN')),
+    key,
+  );
+  assert.equal(upper.csv, (await extractLegacyAccounts(chunks(dump), key)).csv);
+});

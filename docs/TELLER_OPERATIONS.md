@@ -16,6 +16,26 @@ The standard teller action forms record create/assign/allocate/settle commands
 and use the existing independent approval queue. A pending proposal does
 not mean physical cash totals have changed.
 
+## Physical cash-count worksheet
+
+The assignment panel compares a manually counted nonnegative cash amount with
+its loaded native net cash. The counter explicitly confirms currency precision;
+nonzero extra fractions are rejected and all arithmetic uses integer minor units.
+Positive variance is a surplus, negative variance a shortage. Multi-day assignments
+are labelled as unsuitable for establishing a daily closing balance.
+
+CSV worksheets contain the organisation, teller/cashier references, assignment
+period, currency/confirmed precision, snapshot-load and comparison timestamps,
+book cash, counted cash, variance and explanation. CSV fields use the existing
+formula-injection protection. Changed inputs discard the prior result; fetching
+another summary/page or closing the panel discards the worksheet. Refresh native
+totals after any cash movement. No count or explanation is stored in the browser.
+
+A worksheet is explicitly unapproved and transient. It does not save an immutable
+count, verify freshness against concurrent posting, provide a second verifier,
+settle cash, lock the drawer or close a day. Those controls remain required below.
+Never use a matching preview as evidence that a day has been independently closed.
+
 ## Identity and branch boundaries
 
 The API re-authenticates the requesting native individual on every operation.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import CashCountWorksheet from './CashCountWorksheet';
 import { api, type SaccoJson } from '@yapesa/api-client';
 import { saccoTellerText as s } from '@yapesa/i18n';
 function record(v: SaccoJson | undefined): Record<string, SaccoJson> {
@@ -168,6 +169,15 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
               </div>
             ))}
           </dl>
+          <CashCountWorksheet
+            org={org}
+            teller={teller}
+            cashier={cashier}
+            currency={currency}
+            expected={text(summary['netCash'])}
+            start={text(assignment['startDate'])}
+            end={text(assignment['endDate'])}
+          />
           <div className="table-wrap">
             <table>
               <thead>
