@@ -16,6 +16,7 @@ import './sacco.css';
 import ImportReconciliation from './ImportReconciliation';
 import TransactionReconciliation from './TransactionReconciliation';
 import FinancialReports from './FinancialReports';
+import BoardDashboard from './BoardDashboard';
 import TellerWorkspace from './TellerWorkspace';
 import { saccoTellerText } from '@yapesa/i18n';
 function downloadCsv(name: string, rows: readonly (readonly string[])[]) {
@@ -845,7 +846,14 @@ export default function SaccoWorkspace({
       )}
       {summary?.linked &&
         catalog?.resources.some((r) => r.id === 'reports') && (
-          <FinancialReports key={`reports/${org}`} org={org} />
+          <>
+            <BoardDashboard
+              key={`board/${org}`}
+              org={org}
+              currency={chosen?.currency ?? ''}
+            />
+            <FinancialReports key={`reports/${org}`} org={org} />
+          </>
         )}
       {summary?.linked &&
         catalog?.resources.some((r) => r.id === 'tellers') && (

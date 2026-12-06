@@ -1,3 +1,7 @@
+import {
+  boardMetrics,
+  boardBalanced,
+} from '../apps/web/src/board-dashboard.ts';
 import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
 import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import assert from 'node:assert/strict';
@@ -1154,6 +1158,16 @@ try {
   assert.equal(
     fineractMinor(sheet.rows.find((row) => row[0] === 'Balance check')[1], 0),
     '0',
+  );
+  // Decode the actual native statements using the same exact dashboard reader.
+  assert.equal(boardBalanced(sheet), true);
+  assert.equal(
+    boardMetrics('income', income).find((m) => m.key === 'surplus').value,
+    surplus[1],
+  );
+  assert.equal(
+    boardMetrics('risk', risk).find((m) => m.key === 'risk1').value,
+    risk.rows[0][riskPrincipal],
   );
   const pdfReport = reportDefinitions.find(
     (r) => r.template.key === 'trial-balance',

@@ -71,3 +71,33 @@ native paid, waived and written-off schedule components without adding interest
 or penalties. Native report permission is still required; loan officers can run
 only reports in the Loans category, while accounting reports require a manager
 or accountant. Customer board definitions and real-book acceptance remain.
+
+## Board dashboard
+
+The linked SACCO workspace includes an explicit-load board summary for a chosen
+branch scope, currency and financial period. It locates the three exact configured
+Table reports (Yapesa Balance Sheet, Yapesa Income Statement and Yapesa Portfolio
+At Risk), then uses the same individually authorised definition/execution APIs.
+Duplicate names, changed columns/categories/parameters, inconsistent statement
+arithmetic, unsupported decimal precision and contradictory risk exposures fail
+explicitly. An unavailable source remains visibly unavailable; it is never a zero.
+The dashboard grants no new role or report permission.
+
+Balance-sheet figures use the chosen cutoff; income uses the chosen period.
+Current portfolio risk retains its separate engine business date. Each source
+shows its own report reference and generation timestamp: the three reads are not
+an atomic snapshot or a locked period. The dashboard highlights a nonzero balance
+difference. Source amounts and loan counts remain exact strings, including values
+above JavaScript's safe integer range. PAR percentages use integer arithmetic,
+half-up rounding to two decimal places, and N/A for a zero principal denominator.
+Changing scope clears the whole previous summary and ignores late responses.
+
+CSV exports the displayed sources with organisation, branch, currency, original
+parameters, report references, generation times and metric labels. Unavailable
+sources remain marked in that export. Closing the dashboard or changing the
+organisation discards its in-memory results. No customer data is saved in browser
+storage. The native disposable acceptance checks the dashboard reader against
+real engine report output; desktop and phone browser tests cover precision,
+permissions, date distinctions, balance warnings, CSV provenance and scope resets.
+Customer board presentation, approved risk definitions and supplied month
+comparison remain acceptance work.

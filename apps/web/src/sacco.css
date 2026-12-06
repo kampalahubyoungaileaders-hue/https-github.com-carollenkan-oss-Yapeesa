@@ -357,3 +357,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.board-source {
+  border-top: 1px solid #dce2e9;
+  padding-top: 16px;
+  margin-top: 20px;
+}
+.board-metrics dd {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
