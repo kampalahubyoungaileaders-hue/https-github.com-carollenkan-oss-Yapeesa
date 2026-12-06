@@ -1,7 +1,8 @@
+import type { SaccoCashCount } from '@yapesa/api-client';
 import { test, expect, type Page } from '@playwright/test';
 const org = '00000000-0000-4000-8000-000000000010',
   cashier = '8';
-const original = {
+const original: SaccoCashCount = {
   id: '00000000-0000-4000-8000-000000000020',
   actor: '00000000-0000-4000-8000-000000000011',
   engine_user: '91',
@@ -146,7 +147,8 @@ async function fixture(page: Page, manager = false) {
   });
 }
 async function open(page: Page) {
-  await page.goto('/#live');
+  if (page.url().endsWith('/#live')) await page.reload();
+  else await page.goto('/#live');
   await page
     .getByRole('button', {
       name: 'Cashier assignment and cash totals',
