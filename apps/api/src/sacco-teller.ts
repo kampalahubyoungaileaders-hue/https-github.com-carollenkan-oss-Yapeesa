@@ -24,6 +24,17 @@ export async function tellerOfficeScope(
   )
     throw new ApiError(403, 'PERMISSION_DENIED');
 }
+export async function cashierStaffScope(
+  read: Read,
+  office: unknown,
+  staffId: unknown,
+) {
+  if (!reference(staffId)) throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+  const staff = object(await read(`staff/${staffId}`));
+  if (staff['id'] !== staffId)
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  await tellerOfficeScope(read, office, staff['officeId']);
+}
 export async function scopedTeller(
   read: Read,
   office: unknown,

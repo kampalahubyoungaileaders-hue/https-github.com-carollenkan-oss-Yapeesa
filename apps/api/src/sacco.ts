@@ -13,6 +13,7 @@ import {
   scopedTeller,
   tellerOfficeScope,
   cashierSummaryScope,
+  cashierStaffScope,
 } from './sacco-teller.js';
 import {
   reportDefinition,
@@ -163,6 +164,8 @@ export function registerSacco(
     const read = (path: string) => c.client.request('GET', path);
     if (command.operation.id === 'teller.create')
       await tellerOfficeScope(read, c.officeId, command.body['officeId']);
+    if (command.operation.id === 'cashier.assign')
+      await cashierStaffScope(read, c.officeId, command.body['staffId']);
     if (command.operation.id.startsWith('cashier.')) {
       const match =
         /^tellers\/([1-9]\d*)\/cashiers(?:\/([1-9]\d*)\/(?:allocate|settle))?$/.exec(

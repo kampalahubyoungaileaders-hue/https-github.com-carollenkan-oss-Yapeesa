@@ -177,7 +177,11 @@ async function check(pending) {
       `/api/saccos/${org}/commands`,
       command,
     );
-    assert.equal(executed.status, 'succeeded');
+    assert.equal(
+      executed.status,
+      'succeeded',
+      `${pending.command.operation} failed at ${stage}: ${executed.result?.error ?? 'no error code'}`,
+    );
     assert.deepEqual(
       await ok('maker', 'POST', `/api/saccos/${org}/commands`, command),
       executed,
@@ -322,6 +326,7 @@ try {
     'READ_CONFIGURATION',
     'READ_AUDIT',
     'READ_OFFICE',
+    'READ_STAFF',
     'READ_DIVIDEND_SHAREPRODUCT',
   ];
   // Fineract 1.12 excludes *_CHECKER from GET /permissions. The role
@@ -458,6 +463,7 @@ try {
   const gl = {};
   for (const [name, type] of [
     ['cash', '1'],
+    ['tellerCash', '1'],
     ['loanPortfolio', '1'],
     ['loanSuspense', '1'],
     ['savings', '2'],
@@ -482,6 +488,15 @@ try {
     financialActivityId: '201',
     glAccountId: gl.dividendPayable,
   });
+  // Native teller cash posts between distinct vault and drawer asset accounts.
+  for (const [financialActivityId, glAccountId] of [
+    ['101', gl.cash],
+    ['102', gl.tellerCash],
+  ])
+    await native(root, 'POST', 'financialactivityaccounts', {
+      financialActivityId,
+      glAccountId,
+    });
   const currencies = await native(root, 'GET', 'currencies');
   const selected = currencies.selectedCurrencyOptions.map((c) => c.code);
   if (!selected.includes('UGX'))
@@ -1369,6 +1384,35 @@ try {
     BigInt(fineractMinor((await cashSummary()).netCash, 0)),
     beforeAllocation + 60n,
     'Settlement replay must not duplicate cash returned',
+  );
+  const afterCash = await ok(
+    'checker',
+    'POST',
+    `/api/saccos/${org}/reports/${pdfReport.id}/json`,
+    {
+      parameters: { officeId: office, currencyCode: 'UGX', asOfDate: today },
+    },
+  );
+  const glBalance = (result, name) => {
+    const code = result.columns.indexOf('account_code'),
+      debit = result.columns.indexOf('debit_balance'),
+      credit = result.columns.indexOf('credit_balance');
+    assert(code >= 0 && debit >= 0 && credit >= 0);
+    const row = result.rows.find((r) => r[code] === `${prefix}_${name}`);
+    return row
+      ? BigInt(fineractMinor(row[debit], 0)) -
+          BigInt(fineractMinor(row[credit], 0))
+      : 0n;
+  };
+  assert.equal(
+    glBalance(afterCash, 'tellerCash') - glBalance(trial, 'tellerCash'),
+    60n,
+    'Native drawer asset must match allocated cash less returned cash',
+  );
+  assert.equal(
+    glBalance(afterCash, 'cash') - glBalance(trial, 'cash'),
+    -60n,
+    'Vault and drawer postings must conserve cash',
   );
   console.log(
     JSON.stringify({

@@ -25,7 +25,9 @@ The output directory must not already exist. The converter generates a private
 32-byte reference key unless one is supplied. New directories use mode 0700 and
 files mode 0600; supplied keys must also be private on Unix. Keep the reference
 key confidential and retain it securely for repeat extraction and approved
-reference mapping. Losing it prevents reproduction of the same pseudonyms.
+reference mapping. Losing it prevents reproduction of the same pseudonyms. Use separate reference
+keys for independent source organisations/account namespaces; reuse a key only
+for repeated exports of the same source namespace.
 
 Outputs are a CSV, reference key and manifest with compressed-source SHA-256,
 key fingerprint, exact minor-unit controls, source record counts, null-derived

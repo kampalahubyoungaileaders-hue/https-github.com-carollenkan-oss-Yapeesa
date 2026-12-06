@@ -4,6 +4,7 @@ import {
   scopedTeller,
   tellerOfficeScope,
   cashierSummaryScope,
+  cashierStaffScope,
 } from './sacco-teller.js';
 const rows: Record<string, unknown> = {
   'offices/1': { id: '1', hierarchy: '.1.' },
@@ -64,4 +65,21 @@ test('native cashier summary cannot relabel a different drawer or pass rounded n
     cashierSummaryScope({ ...raw, cashierId: '9' }, '7', '8'),
   );
   assert.throws(() => cashierSummaryScope({ ...raw, netCash: 5 }, '7', '8'));
+});
+
+test('cashier assignment independently scopes the chosen employee to the current office hierarchy', async () => {
+  const staff =
+    (officeId: string, id = '9') =>
+    async (path: string) =>
+      path === 'staff/9' ? { id, officeId } : read(path);
+  await cashierStaffScope(staff('2'), '1', '9');
+  await assert.rejects(() => cashierStaffScope(staff('3'), '1', '9'), {
+    code: 'PERMISSION_DENIED',
+  });
+  await assert.rejects(() => cashierStaffScope(staff('2', '10'), '1', '9'), {
+    code: 'INVALID_FINERACT_RESPONSE',
+  });
+  await assert.rejects(() => cashierStaffScope(staff('2'), '1', '../9'), {
+    code: 'INVALID_SACCO_REFERENCE',
+  });
 });

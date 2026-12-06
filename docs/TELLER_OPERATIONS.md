@@ -40,7 +40,10 @@ Never use a matching preview as evidence that a day has been independently close
 
 The API re-authenticates the requesting native individual on every operation.
 It validates the authenticated office's hierarchy against the teller's actual
-office. A similarly prefixed sibling office is not accepted. Cashiers are checked
+office. The selected employee is also fetched under the current individual
+identity and checked against that hierarchy when a cashier assignment is
+submitted, approved and executed. The pinned native assignment service does not
+check the employee office itself. A similarly prefixed sibling office is not accepted. Cashiers are checked
 against their actual teller parent: pinned native `findCashier` ignores the URL's
 teller ID. Ordinary tellers can read/settle only cashiers bound to their current
 native staff ID; managers can manage cashiers within their permitted hierarchy.
@@ -52,7 +55,16 @@ permission boundary, so gateway membership, hierarchy and staff checks are
 explicit. Native financial mutation permissions remain mandatory, along with actual private
 engine access before hosted use. The existing gateway-only operator attestation
 is not a substitute for network isolation. Native users
-need READ_OFFICE for hierarchy checks and the exact mutation/checker permissions.
+need READ_OFFICE for hierarchy checks and READ_STAFF for cashier assignment and the exact mutation/checker permissions.
+
+## Native accounting configuration
+
+Pinned Fineract requires financial activity 101 (`CASH_AT_MAINVAULT`) and 102
+(`CASH_AT_TELLER`) mapped to appropriate asset accounts before allocations or
+settlements. The disposable proof installs separate vault and drawer assets;
+these are fixture mappings, not an approved customer chart. The native service
+posts equal debit/credit transfers between those accounts. A tenant template
+must validate these mappings before exposing cash allocation/settlement.
 
 ## Period and reconciliation limits
 
