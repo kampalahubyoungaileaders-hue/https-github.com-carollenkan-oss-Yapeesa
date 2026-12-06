@@ -51,3 +51,7 @@ test('rejects wrong references, credential audit entities and malformed audit bo
   ])
     assert.throws(() => nativeAuditEvidence(bad, audit.id));
 });
+test('native audit zero-valued optional resource slots are absent references', () => {
+  const evidence = nativeAuditEvidence({ ...audit, subresourceId: '0' }, audit.id);
+  assert.equal(evidence.proof['sub_resource_id'], undefined);
+});

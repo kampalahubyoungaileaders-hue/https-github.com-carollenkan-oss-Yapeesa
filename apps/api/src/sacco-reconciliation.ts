@@ -38,7 +38,7 @@ export function nativeAuditEvidence(value: unknown, expected: string) {
   ] as const) {
     const v = row[native];
     if (typeof v !== 'string' || !v.length || v.length > 200)
-      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE', [native]);
     proof[key] = v;
   }
   for (const [native, key] of [
@@ -46,8 +46,9 @@ export function nativeAuditEvidence(value: unknown, expected: string) {
     ['subresourceId', 'sub_resource_id'],
   ] as const) {
     const v = row[native];
-    if (v !== undefined && v !== null) {
-      if (!reference(v)) throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+    // Native audit JDBC getters use zero for an absent optional resource slot.
+    if (v !== undefined && v !== null && v !== '0') {
+      if (!reference(v)) throw new ApiError(502, 'INVALID_FINERACT_RESPONSE', [native]);
       proof[key] = v as string;
     }
   }
