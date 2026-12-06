@@ -373,7 +373,6 @@ try {
         lastname: 'SaccoAcceptance',
         email: `${credentials.username}@example.invalid`,
         officeId: office,
-        ...(staffId ? { staffId } : {}),
         roles: [role],
         password: credentials.password,
         repeatPassword: credentials.password,
@@ -1216,6 +1215,14 @@ try {
     },
     tellerId,
   );
+  // Link native employees only after their cashier assignments exist. The
+  // engine requires a current cash assignment for linked staff cash commands.
+  await native(root, 'PUT', `users/${maker.userId}`, {
+    staffId: maker.staffId,
+  });
+  await native(root, 'PUT', `users/${checker.userId}`, {
+    staffId: checker.staffId,
+  });
   const cashSummary = async () =>
     ok(
       'maker',
