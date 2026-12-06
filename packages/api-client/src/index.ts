@@ -209,7 +209,7 @@ export const api = {
   ) =>
     request<SaccoCashCount>(
       `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts`,
-      { method: 'POST', body },
+      body,
     ),
 
   saccoCashiers: (
