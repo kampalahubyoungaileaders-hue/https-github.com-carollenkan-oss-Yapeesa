@@ -33,6 +33,13 @@ const root = new Fineract(endpoint, 'default', bootstrap),
 config.fineractInstances = { local_sacco: endpoint };
 const app = buildApp(config),
   cookies = new Map();
+let validationFields = [];
+app.addHook('onError', (_request, _reply, error, done) => {
+  validationFields = Array.isArray(error.validation)
+    ? error.validation.map((v) => `${v.instancePath}:${v.keyword}`)
+    : [];
+  done();
+});
 let stage = 'setup',
   oldConfiguration,
   oldPermissionSettings,
@@ -66,6 +73,7 @@ async function call(label, method, url, payload) {
   // Respect the production 30/minute command limit; never retry a write.
   if (method === 'POST' && url.endsWith('/commands'))
     await new Promise((resolve) => setTimeout(resolve, 2100));
+  validationFields = [];
   const r = await app.inject({
     method,
     url,
@@ -85,7 +93,7 @@ async function ok(label, method, url, payload) {
   if (r.statusCode !== 200) {
     const e = r.json();
     throw new Error(
-      `SACCO contract failed at ${stage}: ${method} ${url.split('?')[0]} ${r.statusCode} ${e.error} fields=${e.fields?.join(',') ?? ''}`,
+      `SACCO contract failed at ${stage}: ${method} ${url.split('?')[0]} ${r.statusCode} ${e.error} fields=${e.fields?.join(',') ?? ''} validation=${validationFields.join(',')}`,
     );
   }
   return r.json();
@@ -1195,7 +1203,7 @@ try {
     endDate: today,
     status: '300',
   });
-  const cashierId = await execute(
+  const cashierReceipt = await execute(
     'cashier.assign',
     {
       staffId: maker.staffId,
@@ -1205,7 +1213,7 @@ try {
     },
     tellerId,
   );
-  const otherCashierId = await execute(
+  const otherCashierReceipt = await execute(
     'cashier.assign',
     {
       staffId: checker.staffId,
@@ -1215,6 +1223,37 @@ try {
     },
     tellerId,
   );
+  stage = 'native cashier assignment references and staff ownership';
+  const actualAssignments = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/tellers/${tellerId}/cashiers`,
+  );
+  const cashierFor = (staff, receipt) => {
+    const matching = actualAssignments.cashiers.filter(
+      (row) => row.staffId === staff,
+    );
+    assert.equal(
+      matching.length,
+      1,
+      'Exactly one native assignment per fixture staff member is required',
+    );
+    assert.match(
+      matching[0].id,
+      /^[1-9]\d{0,18}$/,
+      'Native cashier reference required',
+    );
+    if (receipt !== undefined && receipt !== null)
+      assert.equal(
+        receipt,
+        matching[0].id,
+        'Returned child reference must match the actual native assignment',
+      );
+    return matching[0].id;
+  };
+  const cashierId = cashierFor(maker.staffId, cashierReceipt),
+    otherCashierId = cashierFor(checker.staffId, otherCashierReceipt);
+  stage = 'native teller allocations, own drawer scope and settlement';
   // Link native employees only after their cashier assignments exist. The
   // engine requires a current cash assignment for linked staff cash commands.
   await native(root, 'PUT', `users/${maker.userId}`, {

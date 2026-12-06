@@ -113,6 +113,12 @@ function stripLeading(input: string): string {
       if (n < 0) return '';
       s = s.slice(n + 1);
     } else if (s.startsWith('/*')) {
+      if (
+        /^\/\*!\d*\s*(?:INSERT|UPDATE|DELETE|REPLACE|TRUNCATE|LOAD|CALL|DO|PREPARE|EXECUTE)\b/i.test(
+          s,
+        )
+      )
+        fail();
       const n = s.indexOf('*/');
       if (n < 0) fail();
       s = s.slice(n + 2);
@@ -266,9 +272,13 @@ export async function extractLegacyAccounts(
   >();
   for await (const raw of legacyStatements(chunks)) {
     // A snapshot dump must not silently omit incremental or unsupported DML.
-    if (/^\s*\/\*!\d*\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(raw)) fail();
     const s = stripLeading(raw);
-    if (/^(?:UPDATE|DELETE|REPLACE)\b/i.test(s)) fail();
+    if (
+      /^(?:UPDATE|DELETE|REPLACE|TRUNCATE|LOAD|CALL|DO|PREPARE|EXECUTE)\b/i.test(
+        s,
+      )
+    )
+      fail();
     if (/^DELIMITER\b/i.test(s)) fail();
     const create =
       /^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([A-Za-z0-9_]+)`\s*\(/i.exec(s);

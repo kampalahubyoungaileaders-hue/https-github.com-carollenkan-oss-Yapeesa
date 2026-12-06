@@ -120,6 +120,10 @@ test('unsupported top-level writes cannot yield an incomplete successful snapsho
     'UPDATE `m_loan` SET total_outstanding_derived=1;',
     'DELETE FROM `m_savings_account` WHERE id=2;',
     '/*!50000 INSERT INTO `m_loan` VALUES(2) */;',
+    '/* preceding note */ /*!50000 INSERT INTO `m_loan` VALUES(2) */;',
+    'TRUNCATE TABLE `m_loan`;',
+    "LOAD DATA INFILE 'ignored' INTO TABLE `m_loan`;",
+    'CALL update_balances();',
   ])
     await assert.rejects(() =>
       extractLegacyAccounts(chunks(dump + statement), key),
