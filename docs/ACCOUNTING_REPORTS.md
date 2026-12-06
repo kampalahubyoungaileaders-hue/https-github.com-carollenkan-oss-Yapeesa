@@ -1,0 +1,60 @@
+# Accounting reports
+
+The SACCO workspace can execute configured native Table reports, display exact
+result strings, page through 50 rows at a time, export all displayed results to
+formula-safe CSV, and generate an embedded-font PDF. Report generation reads the
+accounting engine under the requesting staff member's current individual identity.
+No report writes financial records or changes an approval state.
+
+The caller must be a current verified manager/accountant with access to the
+organisation and native report metadata. Execution additionally requires that
+report's exact native `READ_<report name>` permission, or the native reporting
+read/supervisor permission. A catalogue listing alone does not authorise execution.
+The API retrieves the definition by numeric report ID and validates it again for
+each execution; client report names, SQL and permission flags are not accepted.
+
+Only enabled Table reports with supported scalar parameters run in this version.
+Inputs are complete, bounded integer references (`-1` only if a configured report
+supports it), real ISO calendar dates, or three-letter currency codes. Unknown,
+duplicate or injected parameters fail before native execution. The caller cannot
+set `parameterType`, export options or native user-hierarchy substitutions. Native
+report parameters are SQL substitutions, so free-text SQL/report parameters are
+intentionally unsupported.
+
+Outputs retain native decimal strings and large references without floating-point
+conversion or added rounding. Results above 5,000 rows or 40 columns fail explicitly;
+no financial result is silently truncated. The native transport also caps response
+bytes. PDFs additionally reject over 1,000 records or 150,000 cell characters.
+Choose a narrower scope for larger reports. A PDF reruns the report with the saved
+parameters and carries its fresh generation timestamp and organisation reference;
+the CSV exports the exact displayed snapshot.
+
+## Versioned native templates
+
+`apps/api/src/sacco-report-templates.ts` contains operator-owned PostgreSQL 17
+definitions for the pinned unmodified Fineract 1.12 engine:
+
+- Trial balance of posted accounts, with separate positive debit/credit balances.
+- Income, expenses and surplus/deficit for an explicit date range.
+- Assets, liabilities, capital/reserves, unclosed income less expenses and a
+  double-entry balance check at an explicit cutoff.
+
+Templates run inside the native reporting service and query its authoritative
+GL. They include original and reversing entries, whose signs cancel according to
+their accounting dates. Currency is an explicit filter; branch filtering also
+applies the authenticated native user's office hierarchy. They use the pinned
+native CREDIT=1/DEBIT=2 contract, verified against upstream source and disposable
+journals. The JSON/CSV/PDF gateway does not implement a second SACCO ledger.
+
+The local acceptance runner installs these through native configuration APIs
+before restricted staff roles are assigned. It then exercises the actual API
+after savings, loans, shares and dividend fixture postings, checks balanced trial
+totals and a zero balance-sheet difference, verifies known loan interest in income,
+and downloads a real PDF under the individual checker identity. Fixture records
+are synthetic and contain no customer exports.
+
+Template installation/upgrade must be part of durable tenant provisioning; no
+public endpoint accepts SQL or creates reports. Existing customer reports must not
+be overwritten silently. These statements do not replace a regulator's prescribed
+chart/presentation, accrual/period-close policy, audited statements, board PAR
+report or supplied SACCO month comparison. Those acceptance items remain separate.

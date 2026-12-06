@@ -238,7 +238,11 @@ function Desk({ org }: { org: string }) {
                 {Object.entries(review.evidence).map(([key, value]) => (
                   <div key={key}>
                     <dt>{label(key)}</dt>
-                    <dd>{value}</dd>
+                    <dd>
+                      {key === 'processing_result' && value === 'not_reported'
+                        ? s.notReported
+                        : value}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -273,7 +277,12 @@ function Desk({ org }: { org: string }) {
                     {Object.entries(evidence.proof).map(([key, value]) => (
                       <div key={key}>
                         <dt>{label(key)}</dt>
-                        <dd>{value}</dd>
+                        <dd>
+                          {key === 'processing_result' &&
+                          value === 'not_reported'
+                            ? s.notReported
+                            : value}
+                        </dd>
                       </div>
                     ))}
                   </dl>

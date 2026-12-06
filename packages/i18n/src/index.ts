@@ -34,3 +34,4 @@ export {
   saccoResourceLabels,
 } from './sacco';
 export { saccoReconciliationText } from './sacco-reconciliation';
+export { saccoReportText } from './sacco-reports';

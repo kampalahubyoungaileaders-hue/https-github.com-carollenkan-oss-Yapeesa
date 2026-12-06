@@ -10,6 +10,12 @@ import {
 import { openFineract, sealFineract } from './sacco-credentials.js';
 import { saccoDividendRecord } from './sacco-dividends.js';
 import {
+  reportDefinition,
+  nativeReportPath,
+  nativeReportResult,
+  renderNativeReport,
+} from './sacco-reports.js';
+import {
   nativeAuditEvidence,
   requireNewDispatch,
 } from './sacco-reconciliation.js';
@@ -461,6 +467,98 @@ export function registerSacco(
       );
     },
   );
+  async function reportingContext(
+    user: StaffIdentity,
+    org: string,
+    report: string,
+  ) {
+    const c = await staff(user, org);
+    if (!c.roles.some((role) => ['manager', 'accountant'].includes(role)))
+      throw new ApiError(403, 'PERMISSION_DENIED');
+    const definition = reportDefinition(
+      await c.client.request('GET', `reports/${id(report)}`),
+      c.permissions,
+    );
+    return { c, definition };
+  }
+  app.get<{ Params: { id: string; report: string } }>(
+    '/api/saccos/:id/reports/:report',
+    {
+      schema: {
+        params: obj({
+          id: uuid,
+          report: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+        }),
+        response: {
+          200: { type: 'object', additionalProperties: true },
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) =>
+      (
+        await reportingContext(
+          await authorise(request, reply),
+          request.params.id,
+          request.params.report,
+        )
+      ).definition,
+  );
+  for (const format of ['json', 'pdf'] as const) {
+    app.post<{
+      Params: { id: string; report: string };
+      Body: { parameters: Record<string, string> };
+    }>(
+      `/api/saccos/:id/reports/:report/${format}`,
+      {
+        schema: {
+          params: obj({
+            id: uuid,
+            report: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+          }),
+          body: obj({
+            parameters: {
+              type: 'object',
+              maxProperties: 25,
+              additionalProperties: { type: 'string', maxLength: 64 },
+            },
+          }),
+          response: {
+            200:
+              format === 'pdf'
+                ? { type: 'string', format: 'binary' }
+                : { type: 'object', additionalProperties: true },
+            ...errors,
+          },
+        },
+      },
+      async (request, reply) => {
+        const { c, definition } = await reportingContext(
+          await authorise(request, reply),
+          request.params.id,
+          request.params.report,
+        );
+        const parameters = request.body.parameters;
+        const result = nativeReportResult(
+          definition,
+          parameters,
+          await c.client.request(
+            'GET',
+            nativeReportPath(definition, parameters),
+          ),
+        );
+        if (format === 'json') return result;
+        const pdf = await renderNativeReport(result, request.params.id);
+        return reply
+          .header('Content-Type', 'application/pdf')
+          .header(
+            'Content-Disposition',
+            'attachment; filename="yapesa-accounting-report.pdf"',
+          )
+          .send(pdf);
+      },
+    );
+  }
   app.get<{ Params: { id: string }; Querystring: { offset?: string } }>(
     '/api/saccos/:id/reconciliation',
     {

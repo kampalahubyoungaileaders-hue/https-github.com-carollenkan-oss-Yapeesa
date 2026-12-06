@@ -15,6 +15,7 @@ import { exportRows } from './workspace';
 import './sacco.css';
 import ImportReconciliation from './ImportReconciliation';
 import TransactionReconciliation from './TransactionReconciliation';
+import FinancialReports from './FinancialReports';
 function downloadCsv(name: string, rows: readonly (readonly string[])[]) {
   const url = URL.createObjectURL(
     new Blob([exportRows(rows)], { type: 'text/csv;charset=utf-8' }),
@@ -832,6 +833,10 @@ export default function SaccoWorkspace({
       {summary?.linked && (
         <TransactionReconciliation key={`reconciliation/${org}`} org={org} />
       )}
+      {summary?.linked &&
+        catalog?.resources.some((r) => r.id === 'reports') && (
+          <FinancialReports key={`reports/${org}`} org={org} />
+        )}
       {summary?.linked && catalog && (
         <div className="sacco-layout">
           <aside className="sacco-nav">

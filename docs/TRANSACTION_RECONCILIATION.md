@@ -35,7 +35,9 @@ uncertain receipts appear immediately.
    changed attempt state. Rejection remains possible when evidence changes or
    the preparer loses access, permitting a corrected proposal.
 
-An accepted match records the accounting audit's own processing result. It does
+An accepted match records the accounting audit's own processing result. If the
+pinned engine omits its enum label, the state remains explicitly not reported
+and the reviewer must verify the resulting accounting records. It does
 not infer that a pending native approval has posted money. Finish any existing
 native maker-checker approval through the authorised original workflow; never
 create a replacement cash posting. An accepted evidence match cannot be reused

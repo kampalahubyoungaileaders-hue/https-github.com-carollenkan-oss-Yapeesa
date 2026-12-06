@@ -40,6 +40,7 @@ export const saccoReconciliationText = {
   entity: 'Record type',
   maker: 'Accounting maker',
   processing_result: 'Accounting processing result',
+  notReported: 'Not reported; verify the resulting accounting records',
   resource_id: 'Accounting record reference',
   sub_resource_id: 'Accounting transaction reference',
   body_hash: 'Accounting evidence fingerprint',

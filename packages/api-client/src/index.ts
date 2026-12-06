@@ -5,6 +5,8 @@ import type {
   SaccoAuditEvidence,
 } from './sacco';
 export type { SaccoReconciliationAttempt, SaccoAuditEvidence } from './sacco';
+import type { SaccoReportDefinition, SaccoReportResult } from './sacco';
+export type { SaccoReportDefinition, SaccoReportResult } from './sacco';
 export type {
   SaccoCatalog,
   SaccoJson,
@@ -146,12 +148,19 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
   }
   return value as T;
 }
-async function downloadPdf(path: string): Promise<Blob> {
+async function downloadPdf(path: string, body?: unknown): Promise<Blob> {
   let response: Response;
   try {
     response = await fetch(path, {
       credentials: 'same-origin',
       signal: AbortSignal.timeout(90000),
+      ...(body
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        : {}),
     });
   } catch {
     throw new ClientError(0, 'NETWORK_ERROR');
@@ -186,6 +195,21 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  saccoReportDefinition: (id: string, report: string) =>
+    request<SaccoReportDefinition>(`/api/saccos/${id}/reports/${report}`),
+  saccoRunReport: (
+    id: string,
+    report: string,
+    parameters: Record<string, string>,
+  ) =>
+    request<SaccoReportResult>(`/api/saccos/${id}/reports/${report}/json`, {
+      parameters,
+    }),
+  saccoReportPdf: (
+    id: string,
+    report: string,
+    parameters: Record<string, string>,
+  ) => downloadPdf(`/api/saccos/${id}/reports/${report}/pdf`, { parameters }),
   saccoReconciliation: (id: string, offset = 0) =>
     request<SaccoReconciliationAttempt[]>(
       `/api/saccos/${id}/reconciliation?offset=${offset}`,

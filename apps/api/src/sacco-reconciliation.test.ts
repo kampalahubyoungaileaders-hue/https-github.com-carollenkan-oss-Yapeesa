@@ -52,6 +52,16 @@ test('rejects wrong references, credential audit entities and malformed audit bo
     assert.throws(() => nativeAuditEvidence(bad, audit.id));
 });
 test('native audit zero-valued optional resource slots are absent references', () => {
-  const evidence = nativeAuditEvidence({ ...audit, subresourceId: '0' }, audit.id);
+  const evidence = nativeAuditEvidence(
+    { ...audit, subresourceId: '0' },
+    audit.id,
+  );
   assert.equal(evidence.proof['sub_resource_id'], undefined);
+});
+test('missing native processing labels remain explicitly unknown, never assumed posted', () => {
+  const result = nativeAuditEvidence(
+    { ...audit, processingResult: null },
+    audit.id,
+  );
+  assert.equal(result.proof['processing_result'], 'not_reported');
 });

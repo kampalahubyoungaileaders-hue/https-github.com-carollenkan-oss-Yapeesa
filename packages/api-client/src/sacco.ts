@@ -51,3 +51,20 @@ export interface SaccoAuditEvidence {
   evidenceHash: string;
   command: SaccoJson;
 }
+export interface SaccoReportDefinition {
+  id: string;
+  name: string;
+  description: string;
+  parameters: {
+    key: string;
+    label: string;
+    type: 'date' | 'integer' | 'currency';
+  }[];
+}
+export interface SaccoReportResult {
+  report: SaccoReportDefinition;
+  parameters: Record<string, string>;
+  generated: string;
+  columns: string[];
+  rows: (string | null)[][];
+}

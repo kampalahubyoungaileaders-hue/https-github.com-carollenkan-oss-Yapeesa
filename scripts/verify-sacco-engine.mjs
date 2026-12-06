@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import { ApiError } from '../apps/api/src/backend.ts';
+import { accountingReportTemplates } from '../apps/api/src/sacco-report-templates.ts';
 import { buildApp } from '../apps/api/src/app.ts';
 import { readConfig } from '../apps/api/src/config.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
@@ -230,6 +231,39 @@ try {
   oldPermissionSettings = Object.fromEntries(
     policies.map((p) => [p.code, p.selected]),
   );
+  stage = 'configured native accounting reports';
+  const reportTemplate = await native(root, 'GET', 'reports/template');
+  const reportDefinitions = [];
+  for (const template of accountingReportTemplates) {
+    const name = `${prefix} ${template.name}`;
+    const reportParameters = template.parameters.map((key) => {
+      const candidates = reportTemplate.allowedParameters;
+      const match = candidates.find((p) =>
+        (key === 'officeId'
+          ? /office/i
+          : key === 'currencyCode'
+            ? /currency/i
+            : key === 'startDate'
+              ? /start.*date|date.*start/i
+              : /end.*date|date.*end/i
+        ).test(p.parameterName),
+      );
+      assert(match, `Native report parameter unavailable: ${key}`);
+      return { parameterId: match.id, reportParameterName: key };
+    });
+    const reportId = scalarId(
+      await native(root, 'POST', 'reports', {
+        reportName: name,
+        reportType: 'Table',
+        reportCategory: 'Accounting',
+        reportSql: template.sql,
+        useReport: true,
+        reportParameters,
+        description: 'Disposable versioned Yapesa accounting report acceptance',
+      }),
+    );
+    reportDefinitions.push({ template, name, id: reportId });
+  }
   const allPermissions = await native(root, 'GET', 'permissions'),
     available = new Set(allPermissions.map((p) => p.code));
   const actions = [
@@ -259,6 +293,8 @@ try {
   ]);
   const nativeActions = actions.filter((code) => !independent.has(code));
   const reads = [
+    'READ_REPORT',
+    ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
     'READ_LOANPRODUCT',
     'READ_CLIENT',
@@ -987,6 +1023,75 @@ try {
     beforeLoss + 3n,
     'Reconciliation must not create another credit',
   );
+  stage = 'native accounting reports through individually authorised Yapesa';
+  const reportResults = new Map();
+  for (const r of reportDefinitions) {
+    const definition = await ok(
+      'checker',
+      'GET',
+      `/api/saccos/${org}/reports/${r.id}`,
+    );
+    assert.equal(definition.name, r.name);
+    const parameters = Object.fromEntries(
+      r.template.parameters.map((key) => [
+        key,
+        key === 'officeId'
+          ? office
+          : key === 'currencyCode'
+            ? 'UGX'
+            : key === 'startDate'
+              ? start
+              : today,
+      ]),
+    );
+    const result = await ok(
+      'checker',
+      'POST',
+      `/api/saccos/${org}/reports/${r.id}/json`,
+      { parameters },
+    );
+    assert.equal(result.report.id, r.id);
+    assert(
+      result.rows.length > 0,
+      'Actual native reports must execute and return financial fixture rows',
+    );
+    reportResults.set(r.template.key, result);
+  }
+  const trial = reportResults.get('trial-balance');
+  const debitIndex = trial.columns.indexOf('debit_balance'),
+    creditIndex = trial.columns.indexOf('credit_balance');
+  assert(debitIndex >= 0 && creditIndex >= 0);
+  const trialDebit = trial.rows.reduce(
+    (sum, row) => sum + BigInt(fineractMinor(row[debitIndex], 0)),
+    0n,
+  );
+  const trialCredit = trial.rows.reduce(
+    (sum, row) => sum + BigInt(fineractMinor(row[creditIndex], 0)),
+    0n,
+  );
+  assert(trialDebit > 0n);
+  assert.equal(trialDebit, trialCredit);
+  const income = reportResults.get('income-statement');
+  const surplus = income.rows.find((row) => row[0] === 'Surplus / deficit');
+  assert.equal(
+    fineractMinor(surplus[1], 0),
+    '1000',
+    'Native loan interest is reflected in the income statement',
+  );
+  const sheet = reportResults.get('balance-sheet');
+  assert.equal(
+    fineractMinor(sheet.rows.find((row) => row[0] === 'Balance check')[1], 0),
+    '0',
+  );
+  const pdfReport = reportDefinitions[0];
+  const pdf = await call(
+    'checker',
+    'POST',
+    `/api/saccos/${org}/reports/${pdfReport.id}/pdf`,
+    { parameters: { officeId: office, currencyCode: 'UGX', asOfDate: today } },
+  );
+  assert.equal(pdf.statusCode, 200);
+  assert.equal(pdf.rawPayload.subarray(0, 5).toString(), '%PDF-');
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
@@ -998,6 +1103,8 @@ try {
       duplicateCashPrevented: true,
       actualResponseLossReconciledIndependently: true,
       uncertainDispatchNeverRetried: true,
+      actualNativeTrialBalanceIncomeAndBalanceSheetVerified: true,
+      individuallyAuthorisedReportPdfVerified: true,
       withdrawalBalanceMatched: true,
       nativeSharesAndDividendApprovalVerified: true,
       nativeDividendSavingsCreditVerified: true,

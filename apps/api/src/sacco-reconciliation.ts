@@ -37,6 +37,12 @@ export function nativeAuditEvidence(value: unknown, expected: string) {
     ['processingResult', 'processing_result'],
   ] as const) {
     const v = row[native];
+    // Pinned native audit joins an enum label that can be absent. Preserve the
+    // unknown state explicitly; never infer posting success from this audit.
+    if (native === 'processingResult' && (v === undefined || v === null)) {
+      proof[key] = 'not_reported';
+      continue;
+    }
     if (typeof v !== 'string' || !v.length || v.length > 200)
       throw new ApiError(502, 'INVALID_FINERACT_RESPONSE', [native]);
     proof[key] = v;
@@ -46,9 +52,10 @@ export function nativeAuditEvidence(value: unknown, expected: string) {
     ['subresourceId', 'sub_resource_id'],
   ] as const) {
     const v = row[native];
-    // Native audit JDBC getters use zero for an absent optional resource slot.
+    // Zero-valued optional slots are not valid linked record references.
     if (v !== undefined && v !== null && v !== '0') {
-      if (!reference(v)) throw new ApiError(502, 'INVALID_FINERACT_RESPONSE', [native]);
+      if (!reference(v))
+        throw new ApiError(502, 'INVALID_FINERACT_RESPONSE', [native]);
       proof[key] = v as string;
     }
   }
