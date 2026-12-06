@@ -25,3 +25,29 @@ export interface SaccoCatalog {
   }[];
   operations: SaccoOperation[];
 }
+export interface SaccoReconciliationAttempt {
+  kind: 'command' | 'independent';
+  id: string;
+  actor: string;
+  engine_user: string;
+  operation: string;
+  request_hash: string;
+  date: string;
+  status: string;
+  resolved: boolean;
+  review: null | {
+    id: string;
+    evidence: Record<string, string>;
+    evidence_hash: string;
+    note: string;
+    review_hash: string;
+    actor: string;
+    decision: null | { approved: boolean; actor: string; note: string };
+    can_check: boolean;
+  };
+}
+export interface SaccoAuditEvidence {
+  proof: Record<string, string>;
+  evidenceHash: string;
+  command: SaccoJson;
+}

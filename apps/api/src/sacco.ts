@@ -10,6 +10,10 @@ import {
 import { openFineract, sealFineract } from './sacco-credentials.js';
 import { saccoDividendRecord } from './sacco-dividends.js';
 import {
+  nativeAuditEvidence,
+  requireNewDispatch,
+} from './sacco-reconciliation.js';
+import {
   saccoOperations,
   saccoResources,
   saccoPayload,
@@ -457,6 +461,161 @@ export function registerSacco(
       );
     },
   );
+  app.get<{ Params: { id: string }; Querystring: { offset?: string } }>(
+    '/api/saccos/:id/reconciliation',
+    {
+      schema: {
+        params: obj({ id: uuid }),
+        querystring: obj(
+          { offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,6})$' } },
+          [],
+        ),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        c = await staff(user, request.params.id);
+      return rpc(
+        'sacco_reconciliation',
+        {
+          p_org: request.params.id,
+          p_user: c.userId,
+          p_action: 'list',
+          p_offset: Number(request.query.offset ?? '0'),
+        },
+        user,
+      );
+    },
+  );
+  app.get<{ Params: { id: string; audit: string } }>(
+    '/api/saccos/:id/reconciliation/audits/:audit',
+    {
+      schema: {
+        params: obj({
+          id: uuid,
+          audit: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+        }),
+        response: {
+          200: { type: 'object', additionalProperties: true },
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) => {
+      const c = await staff(await authorise(request, reply), request.params.id);
+      if (!c.permissions.includes('READ_AUDIT'))
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      return nativeAuditEvidence(
+        await c.client.request('GET', `audits/${id(request.params.audit)}`),
+        request.params.audit,
+      );
+    },
+  );
+  app.post<{
+    Params: { id: string };
+    Body: {
+      id: string;
+      action: 'prepare' | 'decide';
+      kind?: string;
+      request?: string;
+      audit: string;
+      evidence_hash: string;
+      review_hash?: string;
+      approved?: boolean;
+      note: string;
+    };
+  }>(
+    '/api/saccos/:id/reconciliation',
+    {
+      schema: {
+        params: obj({ id: uuid }),
+        body: obj(
+          {
+            id: uuid,
+            action: { type: 'string', enum: ['prepare', 'decide'] },
+            kind: { type: 'string', enum: ['command', 'independent'] },
+            request: uuid,
+            audit: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+            evidence_hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            review_hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            approved: { type: 'boolean' },
+            note: { type: 'string', minLength: 1, maxLength: 500 },
+          },
+          ['id', 'action', 'audit', 'evidence_hash', 'note'],
+        ),
+        response: {
+          200: { type: 'object', additionalProperties: true },
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        org = request.params.id,
+        c = await staff(user, org),
+        b = request.body;
+      if (!c.permissions.includes('READ_AUDIT'))
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      if (
+        b.action === 'prepare' &&
+        (!b.kind ||
+          !b.request ||
+          b.review_hash !== undefined ||
+          b.approved !== undefined)
+      )
+        throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+      if (
+        b.action === 'decide' &&
+        (!b.review_hash ||
+          b.approved === undefined ||
+          b.kind !== undefined ||
+          b.request !== undefined)
+      )
+        throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+      if (b.action === 'decide' && b.approved === false) {
+        return rpc(
+          'sacco_reconciliation',
+          {
+            p_org: org,
+            p_user: c.userId,
+            p_action: 'decide',
+            p_id: b.id,
+            p_evidence_hash: b.evidence_hash,
+            p_note: b.note,
+            p_review_hash: b.review_hash,
+            p_approved: false,
+          },
+          user,
+        );
+      }
+      // Re-read live native evidence at both stages. The client cannot replace it
+      // with a fabricated or stale command snapshot.
+      const evidence = nativeAuditEvidence(
+        await c.client.request('GET', `audits/${id(b.audit)}`),
+        b.audit,
+      );
+      if (evidence.evidenceHash !== b.evidence_hash)
+        throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
+      return rpc(
+        'sacco_reconciliation',
+        {
+          p_org: org,
+          p_user: c.userId,
+          p_action: b.action,
+          p_id: b.id,
+          p_kind: b.kind ?? null,
+          p_request: b.request ?? null,
+          p_evidence: evidence.proof,
+          p_evidence_hash: evidence.evidenceHash,
+          p_note: b.note,
+          p_review_hash: b.review_hash ?? null,
+          p_approved: b.approved ?? null,
+        },
+        user,
+      );
+    },
+  );
   app.post<{
     Params: { id: string };
     Body: {
@@ -665,6 +824,10 @@ export function registerSacco(
           status: prior['status'],
           result: prior['result'],
         };
+      // A permanent receipt, rather than an engine key's retention period,
+      // determines whether dispatch is allowed. Only the first atomic prepare
+      // may reach the engine. A process crash also requires reconciliation.
+      requireNewDispatch(prior['status']);
       // Require Fineract's own independent checker for every mutating customer command.
       // Never quietly fall back to an immediate posting when controls are disabled.
       const settings = object(await c.client.request('GET', 'configurations'));

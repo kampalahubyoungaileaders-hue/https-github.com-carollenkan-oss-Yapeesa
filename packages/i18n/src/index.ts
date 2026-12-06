@@ -33,3 +33,4 @@ export {
   saccoOperationLabels,
   saccoResourceLabels,
 } from './sacco';
+export { saccoReconciliationText } from './sacco-reconciliation';

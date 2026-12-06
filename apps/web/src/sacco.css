@@ -7,6 +7,26 @@
 .snapshot-hash {
   overflow-wrap: anywhere;
 }
+.sacco-evidence {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 400px;
+  overflow: auto;
+}
+.sacco-workspace textarea {
+  width: 100%;
+  min-height: 100px;
+  box-sizing: border-box;
+  font: inherit;
+}
+.sacco-workspace .sacco-attestation {
+  display: flex;
+  align-items: center;
+}
+.sacco-workspace .sacco-attestation input {
+  width: auto;
+  min-height: auto;
+}
 .sacco-header {
   display: flex;
   align-items: center;

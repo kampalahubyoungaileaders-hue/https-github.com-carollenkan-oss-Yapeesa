@@ -1,4 +1,10 @@
-import type { SaccoCatalog, SaccoJson } from './sacco';
+import type {
+  SaccoCatalog,
+  SaccoJson,
+  SaccoReconciliationAttempt,
+  SaccoAuditEvidence,
+} from './sacco';
+export type { SaccoReconciliationAttempt, SaccoAuditEvidence } from './sacco';
 export type {
   SaccoCatalog,
   SaccoJson,
@@ -180,6 +186,28 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  saccoReconciliation: (id: string, offset = 0) =>
+    request<SaccoReconciliationAttempt[]>(
+      `/api/saccos/${id}/reconciliation?offset=${offset}`,
+    ),
+  saccoAuditEvidence: (id: string, audit: string) =>
+    request<SaccoAuditEvidence>(
+      `/api/saccos/${id}/reconciliation/audits/${audit}`,
+    ),
+  saccoReconcile: (
+    id: string,
+    body: {
+      id: string;
+      action: 'prepare' | 'decide';
+      kind?: string;
+      request?: string;
+      audit: string;
+      evidence_hash: string;
+      review_hash?: string;
+      approved?: boolean;
+      note: string;
+    },
+  ) => request(`/api/saccos/${id}/reconciliation`, body),
   saccos: () => request<SaccoList>('/api/saccos'),
   saccoSummary: (id: string) => request<SaccoSummary>(`/api/saccos/${id}`),
   saccoConnect: (

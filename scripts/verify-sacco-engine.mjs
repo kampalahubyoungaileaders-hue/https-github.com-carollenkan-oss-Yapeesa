@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
+import { ApiError } from '../apps/api/src/backend.ts';
 import { buildApp } from '../apps/api/src/app.ts';
 import { readConfig } from '../apps/api/src/config.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
@@ -866,6 +867,126 @@ try {
     checker.credentials.username,
     'Native audit must identify the actual checker',
   );
+  stage = 'lost native response and independent reconciliation';
+  const interrupted = {
+    request_id: v7(),
+    operation: 'savings.deposit',
+    record: savingsId,
+    values: { transactionDate: today, transactionAmount: '3', paymentTypeId },
+  };
+  const originalRequest = Fineract.prototype.request;
+  let lostCommand,
+    attemptedDispatches = 0;
+  const beforeLoss = BigInt(await balance());
+  Fineract.prototype.request = async function (method, path, body, requestId) {
+    const response = await originalRequest.call(
+      this,
+      method,
+      path,
+      body,
+      requestId,
+    );
+    if (requestId === interrupted.request_id && method === 'POST') {
+      attemptedDispatches++;
+      lostCommand = response.commandId;
+      throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
+    }
+    return response;
+  };
+  try {
+    const lost = await call(
+      'maker',
+      'POST',
+      `/api/saccos/${org}/commands`,
+      interrupted,
+    );
+    assert.equal(lost.statusCode, 503);
+    assert.equal(lost.json().error, 'FINERACT_OUTCOME_UNCERTAIN');
+    assert.equal(
+      (await call('maker', 'POST', `/api/saccos/${org}/commands`, interrupted))
+        .statusCode,
+      409,
+    );
+    assert.equal(
+      attemptedDispatches,
+      1,
+      'An uncertain reference must never dispatch again',
+    );
+  } finally {
+    Fineract.prototype.request = originalRequest;
+  }
+  assert(lostCommand);
+  assert.equal(
+    BigInt(await balance()),
+    beforeLoss,
+    'Lost response does not bypass native approval',
+  );
+  // The operational investigator locates the actual native command. Use the
+  // individual checker directly to finish its existing native approval, never
+  // a replacement cash request. The Yapesa matching review follows below.
+  await native(
+    checker.client,
+    'POST',
+    `makercheckers/${lostCommand}?command=approve`,
+    {},
+  );
+  assert.equal(BigInt(await balance()), beforeLoss + 3n);
+  const evidence = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/reconciliation/audits/${lostCommand}`,
+  );
+  assert.equal(evidence.proof.maker, maker.credentials.username);
+  assert.equal(fineractMinor(evidence.command.transactionAmount, 0), '3');
+  const reviewId = v7();
+  const matched = await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/reconciliation`,
+    {
+      id: reviewId,
+      action: 'prepare',
+      kind: 'command',
+      request: interrupted.request_id,
+      audit: lostCommand,
+      evidence_hash: evidence.evidenceHash,
+      note: 'Disposable response-loss proof: matching maker, amount and resulting savings credit',
+    },
+  );
+  const decision = {
+    id: reviewId,
+    action: 'decide',
+    audit: lostCommand,
+    evidence_hash: evidence.evidenceHash,
+    review_hash: matched.review_hash,
+    approved: true,
+    note: 'Independent disposable native audit and balance verified',
+  };
+  assert.equal(
+    (await call('maker', 'POST', `/api/saccos/${org}/reconciliation`, decision))
+      .statusCode,
+    403,
+  );
+  await ok('checker', 'POST', `/api/saccos/${org}/reconciliation`, decision);
+  const resolutions = await ok(
+    'checker',
+    'GET',
+    `/api/saccos/${org}/reconciliation`,
+  );
+  assert.equal(
+    resolutions.find((row) => row.id === interrupted.request_id)?.resolved,
+    true,
+  );
+  assert.equal(
+    (await call('maker', 'POST', `/api/saccos/${org}/commands`, interrupted))
+      .statusCode,
+    409,
+  );
+  assert.equal(
+    BigInt(await balance()),
+    beforeLoss + 3n,
+    'Reconciliation must not create another credit',
+  );
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
@@ -875,6 +996,8 @@ try {
       requesterSelfCheckRejected: true,
       pendingCashNotPosted: true,
       duplicateCashPrevented: true,
+      actualResponseLossReconciledIndependently: true,
+      uncertainDispatchNeverRetried: true,
       withdrawalBalanceMatched: true,
       nativeSharesAndDividendApprovalVerified: true,
       nativeDividendSavingsCreditVerified: true,

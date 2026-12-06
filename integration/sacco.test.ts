@@ -377,6 +377,171 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).status,
     200,
   );
+  // Interrupted dispatch reconciliation is immutable metadata, never a retry.
+  const interrupted = v7(),
+    reconciliation = v7();
+  const interruptedArgs = { ...args, p_request: interrupted };
+  assert.equal(
+    (await rpc('sacco_prepare', interruptedArgs, teller)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_finish',
+        {
+          p_org: org,
+          p_request: interrupted,
+          p_status: 'uncertain',
+          p_result: { error: 'SYNTHETIC_LOST_RESPONSE' },
+        },
+        teller,
+      )
+    ).status,
+    200,
+  );
+  const reconciliationBase = { p_org: org, p_user: '90001', p_action: 'list' };
+  assert.equal(
+    (await rpc('sacco_reconciliation', reconciliationBase, teller, false))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_reconciliation', reconciliationBase, foreign)).status,
+    403,
+  );
+  const interruptedList = await rpc(
+    'sacco_reconciliation',
+    { ...reconciliationBase, p_user: '90002' },
+    manager,
+  );
+  assert.equal(interruptedList.status, 200);
+  assert(
+    (interruptedList.body as { id: string }[]).some(
+      (row) => row.id === interrupted,
+    ),
+  );
+  const evidence = {
+    audit_id: '9007199254740993',
+    action: 'DEPOSIT',
+    entity: 'SAVINGSACCOUNT',
+    maker: 'local_individual_teller',
+    processing_result: 'processed',
+    resource_id: '42',
+    body_hash: 'c'.repeat(64),
+  };
+  const preparation = {
+    ...reconciliationBase,
+    p_action: 'prepare',
+    p_kind: 'command',
+    p_request: interrupted,
+    p_id: reconciliation,
+    p_evidence: evidence,
+    p_evidence_hash: 'd'.repeat(64),
+    p_note: 'Synthetic reconciliation evidence; database boundary test only',
+  };
+  const preparedReview = await rpc('sacco_reconciliation', preparation, teller);
+  assert.equal(preparedReview.status, 200, JSON.stringify(preparedReview.body));
+  assert.equal(
+    (
+      await rpc(
+        'sacco_reconciliation',
+        { ...preparation, p_note: 'Changed evidence explanation' },
+        teller,
+      )
+    ).status,
+    409,
+  );
+  const reconciliationHash = (preparedReview.body as { review_hash: string })
+    .review_hash;
+  const reconciliationDecision = {
+    p_org: org,
+    p_user: '90002',
+    p_action: 'decide',
+    p_id: reconciliation,
+    p_review_hash: reconciliationHash,
+    p_evidence_hash: 'd'.repeat(64),
+    p_approved: true,
+    p_note: 'Independent synthetic audit match accepted',
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_reconciliation',
+        { ...reconciliationDecision, p_user: '90001' },
+        teller,
+      )
+    ).status,
+    403,
+    'Original maker cannot confirm their own uncertain dispatch',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_reconciliation',
+        { ...reconciliationDecision, p_review_hash: 'e'.repeat(64) },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  const concurrentDecisions = await Promise.all([
+    rpc('sacco_reconciliation', reconciliationDecision, manager),
+    rpc('sacco_reconciliation', reconciliationDecision, manager),
+  ]);
+  assert.deepEqual(
+    concurrentDecisions.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.sacco_reconciliation_resolution where request_id=$1',
+        [interrupted],
+      )
+    ).rows[0].n,
+    '1',
+  );
+  assert.equal(
+    (
+      (await rpc('sacco_prepare', interruptedArgs, teller)).body as {
+        status: string;
+      }
+    ).status,
+    'uncertain',
+    'Accepted evidence never unlocks permanent dispatch protection',
+  );
+  const reconciledRows = (
+    await rpc(
+      'sacco_reconciliation',
+      { ...reconciliationBase, p_user: '90002' },
+      manager,
+    )
+  ).body as { id: string; resolved: boolean }[];
+  assert.equal(
+    reconciledRows.find((row) => row.id === interrupted)?.resolved,
+    true,
+  );
+  for (const table of [
+    'sacco_reconciliation_proposal',
+    'sacco_reconciliation_decision',
+    'sacco_reconciliation_resolution',
+  ]) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'INSERT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () => db.query(`delete from private.${table}`),
+      (e: unknown) => (e as { code: string }).code === '55000',
+    );
+  }
   const proposal = v7();
   const frozen = {
     operation: 'share.apply',

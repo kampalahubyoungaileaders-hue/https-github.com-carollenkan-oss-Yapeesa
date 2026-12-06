@@ -14,6 +14,7 @@ import { saccoText as s, saccoFieldLabels } from '@yapesa/i18n';
 import { exportRows } from './workspace';
 import './sacco.css';
 import ImportReconciliation from './ImportReconciliation';
+import TransactionReconciliation from './TransactionReconciliation';
 function downloadCsv(name: string, rows: readonly (readonly string[])[]) {
   const url = URL.createObjectURL(
     new Blob([exportRows(rows)], { type: 'text/csv;charset=utf-8' }),
@@ -827,6 +828,9 @@ export default function SaccoWorkspace({
         )}
       {chosen?.can_work && (
         <ImportReconciliation key={org} organisationId={org} />
+      )}
+      {summary?.linked && (
+        <TransactionReconciliation key={`reconciliation/${org}`} org={org} />
       )}
       {summary?.linked && catalog && (
         <div className="sacco-layout">
