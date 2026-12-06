@@ -75,6 +75,25 @@ It fails closed if the report is missing/changed; it never falls back to the
 incorrect endpoint. Parent, current employee and office checks still precede it.
 No Fineract code or financial schema is modified and no second ledger is stored.
 
+Operators can inspect setup with:
+
+```sh
+node --import tsx scripts/configure-cash-report.ts
+```
+
+Use a private environment with CASH_REPORT_ENDPOINT (the full native API base),
+CASH_REPORT_TENANT, CASH_REPORT_USERNAME and CASH_REPORT_PASSWORD. Do not put
+credentials in shell arguments, Git or chat. For the loopback development engine
+only, explicitly set CASH_REPORT_LOCAL_TEST=1; the normal native client still
+checks the exact host/port and refuses remote TLS bypass/default-tenant use.
+The operator needs native report read/create permissions. After reviewing the
+read-only inspection, add `--apply` to install a missing report. An exact existing
+copy is left alone; a changed or disabled copy stops setup for operator review.
+A lost response never causes an automatic write retry. Another invocation reads
+the unique native name before deciding whether anything is missing. Setup changes
+report configuration only, never financial records or staff-role permissions.
+The same installer is reusable by the future isolated tenant-provisioning worker.
+
 The report counts all allocation/return records explicitly linked to the drawer,
 including those made on its last day. Native cash savings deposits/withdrawals,
 loan disbursements/repayments/charge receipts and client cash-charge receipts use

@@ -1,3 +1,4 @@
+import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
 import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -279,15 +280,9 @@ try {
     );
     reportDefinitions.push({ template, name, id: reportId });
   }
-  await native(root, 'POST', 'reports', {
-    reportName: cashierCashReport.name,
-    reportType: 'Table',
-    reportCategory: 'Teller',
-    reportSql: cashierCashReport.sql,
-    useReport: true,
-    reportParameters: [],
-    description: 'Versioned native cash read adapter; no financial writes',
-  });
+  const reportRequest = root.request.bind(root);
+  assert.equal((await installCashReport(reportRequest)).created, true);
+  assert.equal((await installCashReport(reportRequest)).created, false);
   const allPermissions = await native(root, 'GET', 'permissions'),
     available = new Set(allPermissions.map((p) => p.code));
   const actions = [
