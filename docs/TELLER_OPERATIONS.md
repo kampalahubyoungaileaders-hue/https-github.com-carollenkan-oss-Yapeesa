@@ -9,7 +9,8 @@ Savings and loan operations retain native maker-checker. No teller command posts
 until a different verified manager approves and the original maker executes it.
 
 The web **Cashier assignment and cash totals** panel loads assignments and their
-native cash allocation, inward/outward cash, settlement and remaining-cash totals.
+native cash allocation, inward/outward cash, settlement and remaining-cash totals
+through the operator-installed `Yapesa Cashier Cash v1` Table report.
 Transactions are requested in 50-row pages. Exact strings and native dates are
 preserved. Closing the panel or changing organisation clears transient records.
 The standard teller action forms record create/assign/allocate/settle commands
@@ -56,6 +57,38 @@ explicit. Native financial mutation permissions remain mandatory, along with act
 engine access before hosted use. The existing gateway-only operator attestation
 is not a substitute for network isolation. Native users
 need READ_OFFICE for hierarchy checks and READ_STAFF for cashier assignment and the exact mutation/checker permissions.
+
+## Pinned summary defect and the read adapter
+
+The upstream 1.12 cashier summary filters non-allocation cashier transactions
+using `created_date between start_date and end_date`. A return created during the
+assignment's last day is later than its midnight end boundary and disappears from
+both summary and transaction list, despite posting successfully. The real-engine
+acceptance caught 100 cash still displayed after an approved 40 return.
+
+Yapesa therefore requires the versioned native Table report defined in
+`apps/api/src/sacco-cash-report.ts`. An operator installs its exact SQL using the
+native reports API, as the disposable proof does. The gateway verifies the live
+report name/type/enabled flag/SQL before each read and requires READ_REPORT plus
+the exact report permission (or the existing native reporting read authority).
+It fails closed if the report is missing/changed; it never falls back to the
+incorrect endpoint. Parent, current employee and office checks still precede it.
+No Fineract code or financial schema is modified and no second ledger is stored.
+
+The report counts all allocation/return records explicitly linked to the drawer,
+including those made on its last day. Native cash savings deposits/withdrawals,
+loan disbursements/repayments/charge receipts and client cash-charge receipts use
+the assignment's inclusive transaction dates and native payment/transfer records.
+Noncash interest, waivers, write-offs, savings fee debits and account transfers
+are excluded. No fee debit against a savings balance is invented as a cash receipt.
+Cash transactions with no payment detail retain the native cash convention.
+
+A single SQL read returns full totals and 50 deterministic transaction rows (or
+an empty page carrying totals), so an omitted last-day return cannot remain hidden
+behind a corrected total. All output is exact, scoped and bounded. Savings/loan
+attribution uses the engine's current user-to-staff association; it does not create
+an immutable historical assignment record. Product/payment examples and independent
+closed-day acceptance remain necessary before accepting this as a daily close.
 
 ## Native accounting configuration
 

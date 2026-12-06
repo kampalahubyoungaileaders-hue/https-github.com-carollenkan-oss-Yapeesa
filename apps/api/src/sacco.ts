@@ -1,3 +1,4 @@
+import { readCashierCash, cashierCashReport } from './sacco-cash-report.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import { ApiError, Backend, object, textField } from './backend.js';
@@ -12,7 +13,6 @@ import { saccoDividendRecord } from './sacco-dividends.js';
 import {
   scopedTeller,
   tellerOfficeScope,
-  cashierSummaryScope,
   cashierStaffScope,
 } from './sacco-teller.js';
 import {
@@ -483,6 +483,7 @@ export function registerSacco(
         return asArray(await c.client.request('GET', r.path)).filter(
           (row) =>
             typeof row['reportName'] === 'string' &&
+            row['reportName'] !== cashierCashReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
               [
@@ -570,11 +571,16 @@ export function registerSacco(
       );
       if (q.cashier) {
         if (!q.currency) throw new ApiError(400, 'SACCO_CURRENCY_REQUIRED');
-        const result = await read(
-          `tellers/${teller}/cashiers/${q.cashier}/summaryandtransactions?currencyCode=${q.currency}&limit=50&offset=${q.offset ?? '0'}`,
+        const result = await readCashierCash(
+          read,
+          c.permissions,
+          teller,
+          q.cashier,
+          q.currency,
+          q.offset ?? '0',
         );
         return {
-          ...cashierSummaryScope(result, teller, q.cashier),
+          ...result,
           assignment: scope.cashier,
           currency: q.currency,
         };
@@ -603,10 +609,10 @@ export function registerSacco(
       )
     )
       throw new ApiError(403, 'PERMISSION_DENIED');
-    const definition = reportDefinition(
-      await c.client.request('GET', `reports/${id(report)}`),
-      c.permissions,
-    );
+    const raw = object(await c.client.request('GET', `reports/${id(report)}`));
+    if (raw['reportName'] === cashierCashReport.name)
+      throw new ApiError(403, 'PERMISSION_DENIED');
+    const definition = reportDefinition(raw, c.permissions);
     if (!reportRoleAllowed(c.roles, definition.category))
       throw new ApiError(403, 'PERMISSION_DENIED');
     return { c, definition };

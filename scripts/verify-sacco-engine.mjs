@@ -1,3 +1,4 @@
+import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
@@ -278,6 +279,15 @@ try {
     );
     reportDefinitions.push({ template, name, id: reportId });
   }
+  await native(root, 'POST', 'reports', {
+    reportName: cashierCashReport.name,
+    reportType: 'Table',
+    reportCategory: 'Teller',
+    reportSql: cashierCashReport.sql,
+    useReport: true,
+    reportParameters: [],
+    description: 'Versioned native cash read adapter; no financial writes',
+  });
   const allPermissions = await native(root, 'GET', 'permissions'),
     available = new Set(allPermissions.map((p) => p.code));
   const actions = [
@@ -316,6 +326,7 @@ try {
   const nativeActions = actions.filter((code) => !independent.has(code));
   const reads = [
     'READ_REPORT',
+    `READ_${cashierCashReport.name}`,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
     'READ_LOANPRODUCT',
@@ -1375,6 +1386,16 @@ try {
     cashierId,
   );
   await check(settlement);
+  const returnedCash = await cashSummary();
+  assert.equal(fineractMinor(returnedCash.sumCashSettlement, 0), '40');
+  assert(
+    returnedCash.cashierTransactions.pageItems.some(
+      (row) =>
+        row.txnType.value === 'Return' &&
+        fineractMinor(row.txnAmount, 0) === '40',
+    ),
+    'The same-day return must remain visible in the transaction list',
+  );
   assert.equal(
     BigInt(fineractMinor((await cashSummary()).netCash, 0)),
     beforeAllocation + 60n,
