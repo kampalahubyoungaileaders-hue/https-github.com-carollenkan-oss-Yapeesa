@@ -4,6 +4,9 @@
   padding: 32px;
   min-height: 100vh;
 }
+.snapshot-hash {
+  overflow-wrap: anywhere;
+}
 .sacco-header {
   display: flex;
   align-items: center;
