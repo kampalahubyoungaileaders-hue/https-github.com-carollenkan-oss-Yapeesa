@@ -1,0 +1,137 @@
+import { test, expect } from '@playwright/test';
+test('cashier view preserves assignment dates, exact amounts and transaction pages', async ({
+  page,
+}) => {
+  const org = '00000000-0000-4000-8000-000000000010';
+  const cashier = '9007199254740993';
+  const reads: string[] = [];
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url()),
+      path = url.pathname;
+    expect(route.request().method()).toBe('GET');
+    if (path === '/api/session')
+      return route.fulfill({
+        json: {
+          configured: true,
+          user: {
+            person_id: '00000000-0000-4000-8000-000000000011',
+            display_name: 'Fixture teller',
+            requires_mfa: true,
+            mfa_verified: true,
+            factors: [],
+            can_administer: false,
+          },
+        },
+      });
+    if (['/api/groups', '/api/programmes'].includes(path))
+      return route.fulfill({ json: [] });
+    if (path === '/api/saccos')
+      return route.fulfill({
+        json: [
+          { id: org, name: 'Fixture SACCO', currency: 'UGX', can_work: true },
+        ],
+      });
+    if (path === `/api/saccos/${org}`)
+      return route.fulfill({ json: { configured: true, linked: true } });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: {
+          resources: [
+            {
+              id: 'tellers',
+              label: 'Teller operations',
+              detail: true,
+              page: false,
+            },
+          ],
+          operations: [],
+        },
+      });
+    if (path.endsWith('/records/tellers'))
+      return route.fulfill({ json: [{ id: '7', name: 'Fixture teller' }] });
+    if (path.endsWith('/tellers/7/cashiers')) {
+      reads.push(url.search);
+      const assignment = {
+        id: cashier,
+        staffName: 'Fixture cashier',
+        startDate: ['2026', '12', '6'],
+        endDate: ['2026', '12', '6'],
+      };
+      if (!url.searchParams.has('cashier'))
+        return route.fulfill({ json: { cashiers: [assignment] } });
+      expect(url.searchParams.get('cashier')).toBe(cashier);
+      expect(url.searchParams.get('currency')).toBe('UGX');
+      const offset = url.searchParams.get('offset');
+      expect(['0', '50']).toContain(offset);
+      return route.fulfill({
+        json: {
+          tellerId: '7',
+          cashierId: cashier,
+          assignment,
+          sumCashAllocation: '100.25',
+          sumInwardCash: '10.00',
+          sumOutwardCash: '5.00',
+          sumCashSettlement: '100.05',
+          netCash: '5.20',
+          cashierTransactions: {
+            totalFilteredRecords: '51',
+            pageItems: Array.from({ length: offset === '0' ? 50 : 1 }, () => ({
+              txnDate: ['2026', '12', '6'],
+              txnType: { value: 'Allocation' },
+              txnAmount: offset === '0' ? '0.25' : '5.20',
+              txnNote:
+                offset === '0' ? 'First page fixture' : 'Final fixture row',
+            })),
+          },
+        },
+      });
+    }
+    throw new Error(`Unexpected ${path}`);
+  });
+  await page.goto('/#live');
+  await page
+    .getByRole('button', {
+      name: 'Cashier assignment and cash totals',
+      exact: true,
+    })
+    .click();
+  await page.getByLabel('Teller reference', { exact: true }).fill('7');
+  await page.getByRole('button', { name: 'Load assigned cashiers' }).click();
+  await page
+    .getByLabel('Cashier reference', { exact: true })
+    .selectOption(cashier);
+  await page.getByRole('button', { name: 'View assignment totals' }).click();
+  const panel = page.locator('section').filter({
+    has: page.getByRole('heading', {
+      name: 'Cashier assignment and cash totals',
+      exact: true,
+    }),
+  });
+  await expect(
+    panel.locator('dd').filter({ hasText: /^5\.20$/ }),
+  ).toBeVisible();
+  await expect(panel.getByText('2026-12-06', { exact: true })).toHaveCount(52);
+  await panel.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(
+    panel.getByRole('cell', { name: 'Final fixture row' }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole('button', { name: 'Next page', exact: true }),
+  ).toBeDisabled();
+  expect(reads).toHaveLength(3);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Close cashier totals' }).click();
+  await page
+    .getByRole('button', {
+      name: 'Cashier assignment and cash totals',
+      exact: true,
+    })
+    .click();
+  expect(
+    await page.getByLabel('Teller reference', { exact: true }).inputValue(),
+  ).toBe('');
+});

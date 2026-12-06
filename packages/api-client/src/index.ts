@@ -195,6 +195,14 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  saccoCashiers: (
+    id: string,
+    teller: string,
+    query: Record<string, string> = {},
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers?${new URLSearchParams(query)}`,
+    ),
   saccoReportDefinition: (id: string, report: string) =>
     request<SaccoReportDefinition>(`/api/saccos/${id}/reports/${report}`),
   saccoRunReport: (

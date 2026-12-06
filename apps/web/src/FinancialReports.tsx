@@ -103,6 +103,7 @@ function ReportForm({ org }: { org: string }) {
       <label>
         {s.choose}
         <select
+          aria-label={s.choose}
           value={report}
           disabled={busy}
           onChange={(e) => void choose(e.target.value)}

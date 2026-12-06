@@ -71,6 +71,8 @@ function Desk({ org }: { org: string }) {
   }
   async function load(event: FormEvent) {
     event.preventDefault();
+    setEvidence(null);
+    setConfirmed(false);
     await perform(async () => {
       const scope = serial.current;
       const result = await api.saccoAuditEvidence(org, audit);

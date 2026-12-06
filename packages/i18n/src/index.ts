@@ -35,3 +35,4 @@ export {
 } from './sacco';
 export { saccoReconciliationText } from './sacco-reconciliation';
 export { saccoReportText } from './sacco-reports';
+export { saccoTellerText } from './sacco-teller';

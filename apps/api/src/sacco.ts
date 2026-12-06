@@ -10,6 +10,11 @@ import {
 import { openFineract, sealFineract } from './sacco-credentials.js';
 import { saccoDividendRecord } from './sacco-dividends.js';
 import {
+  scopedTeller,
+  tellerOfficeScope,
+  cashierSummaryScope,
+} from './sacco-teller.js';
+import {
   reportDefinition,
   nativeReportPath,
   nativeReportResult,
@@ -145,6 +150,8 @@ export function registerSacco(
       client,
       userId,
       credentials,
+      officeId: auth['officeId'],
+      staffId: auth['staffId'],
       permissions: auth['permissions'] as string[],
     };
   }
@@ -427,6 +434,24 @@ export function registerSacco(
         }
         return { pageItems: queue, totalFilteredRecords: String(queue.length) };
       }
+      if (request.params.resource === 'tellers') {
+        const read = (path: string) => c.client.request('GET', path);
+        if (q.record)
+          return (
+            await scopedTeller(
+              read,
+              c.officeId,
+              c.roles,
+              c.staffId,
+              id(q.record),
+            )
+          ).teller;
+        const office = q.office ?? id(c.officeId);
+        await tellerOfficeScope(read, c.officeId, office);
+        return asArray(await read(`tellers?officeId=${id(office)}`)).filter(
+          (row) => row['officeId'] === office,
+        );
+      }
       let path = q.template ? r.template : q.record ? r.detail : r.path;
       if (!path) throw new ApiError(400, 'INVALID_SACCO_OPERATION');
       if (request.params.resource === 'dividends') {
@@ -465,6 +490,64 @@ export function registerSacco(
         'GET',
         path + (suffix ? (path.includes('?') ? '&' : '?') + suffix : ''),
       );
+    },
+  );
+  app.get<{
+    Params: { id: string; teller: string };
+    Querystring: { cashier?: string; currency?: string; offset?: string };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers',
+    {
+      schema: {
+        params: obj({
+          id: uuid,
+          teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+        }),
+        querystring: obj(
+          {
+            cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+            currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+            offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,6})$' },
+          },
+          [],
+        ),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const c = await staff(await authorise(request, reply), request.params.id),
+        teller = request.params.teller,
+        q = request.query;
+      const read = (path: string) => c.client.request('GET', path);
+      const scope = await scopedTeller(
+        read,
+        c.officeId,
+        c.roles,
+        c.staffId,
+        teller,
+        q.cashier,
+      );
+      if (q.cashier) {
+        if (!q.currency) throw new ApiError(400, 'SACCO_CURRENCY_REQUIRED');
+        const result = await read(
+          `tellers/${teller}/cashiers/${q.cashier}/summaryandtransactions?currencyCode=${q.currency}&limit=50&offset=${q.offset ?? '0'}`,
+        );
+        return {
+          ...cashierSummaryScope(result, teller, q.cashier),
+          assignment: scope.cashier,
+          currency: q.currency,
+        };
+      }
+      const listed = object(await read(`tellers/${teller}/cashiers`));
+      if (listed['tellerId'] !== teller)
+        throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+      const cashiers = asArray(listed['cashiers']).filter(
+        (row) =>
+          row['tellerId'] === teller &&
+          (c.roles.includes('manager') ||
+            (typeof c.staffId === 'string' && row['staffId'] === c.staffId)),
+      );
+      return { teller: scope.teller, cashiers };
     },
   );
   async function reportingContext(
@@ -888,6 +971,21 @@ export function registerSacco(
       if (op.subTarget) path = path.replace('{subId}', id(input.sub_record));
       else if (input.sub_record)
         throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+      if (op.id === 'teller.create')
+        await tellerOfficeScope(
+          (p) => c.client.request('GET', p),
+          c.officeId,
+          body['officeId'],
+        );
+      if (op.id.startsWith('cashier.'))
+        await scopedTeller(
+          (p) => c.client.request('GET', p),
+          c.officeId,
+          c.roles,
+          c.staffId,
+          id(input.record),
+          op.subTarget ? id(input.sub_record) : undefined,
+        );
       if (op.quote)
         return {
           status: 'preview',

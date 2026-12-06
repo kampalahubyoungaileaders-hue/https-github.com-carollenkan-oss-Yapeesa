@@ -267,6 +267,10 @@ try {
   const allPermissions = await native(root, 'GET', 'permissions'),
     available = new Set(allPermissions.map((p) => p.code));
   const actions = [
+    'CREATE_TELLER',
+    'ALLOCATECASHIER_TELLER',
+    'ALLOCATECASHTOCASHIER_TELLER',
+    'SETTLECASHFROMCASHIER_TELLER',
     'CREATE_CLIENT',
     'ACTIVATE_CLIENT',
     'CREATE_SAVINGSACCOUNT',
@@ -342,6 +346,16 @@ try {
       [...codes].sort(),
       'The disposable role must have exactly the requested permissions',
     );
+    const staffId = ['maker', 'checker'].includes(label)
+      ? scalarId(
+          await native(root, 'POST', 'staff', {
+            officeId: office,
+            firstname: 'Local',
+            lastname: `${label}CashStaff`,
+            isLoanOfficer: false,
+          }),
+        )
+      : undefined;
     const userId = scalarId(
       await native(root, 'POST', 'users', {
         username: credentials.username,
@@ -349,6 +363,7 @@ try {
         lastname: 'SaccoAcceptance',
         email: `${credentials.username}@example.invalid`,
         officeId: office,
+        ...(staffId ? { staffId } : {}),
         roles: [role],
         password: credentials.password,
         repeatPassword: credentials.password,
@@ -360,6 +375,7 @@ try {
     return {
       credentials,
       userId,
+      staffId,
       client: new Fineract(endpoint, 'default', credentials),
     };
   }
@@ -1092,6 +1108,142 @@ try {
   );
   assert.equal(pdf.statusCode, 200);
   assert.equal(pdf.rawPayload.subarray(0, 5).toString(), '%PDF-');
+  stage = 'native teller allocations, own drawer scope and settlement';
+  const tellerId = await execute('teller.create', {
+    officeId: office,
+    name: `${prefix} teller`,
+    startDate: start,
+    endDate: today,
+    status: '300',
+  });
+  const cashierId = await execute(
+    'cashier.assign',
+    {
+      staffId: maker.staffId,
+      startDate: today,
+      endDate: today,
+      isFullDay: 'true',
+    },
+    tellerId,
+  );
+  const otherCashierId = await execute(
+    'cashier.assign',
+    {
+      staffId: checker.staffId,
+      startDate: today,
+      endDate: today,
+      isFullDay: 'true',
+    },
+    tellerId,
+  );
+  const cashSummary = async () =>
+    ok(
+      'maker',
+      'GET',
+      `/api/saccos/${org}/tellers/${tellerId}/cashiers?cashier=${cashierId}&currency=UGX`,
+    );
+  const beforeAllocation = BigInt(
+    fineractMinor((await cashSummary()).netCash, 0),
+  );
+  const allocation = await submit(
+    'cashier.allocate',
+    {
+      currencyCode: 'UGX',
+      txnDate: today,
+      txnAmount: '100',
+      txnNote: 'Disposable physical cashier allocation',
+    },
+    tellerId,
+    cashierId,
+  );
+  assert.equal(
+    BigInt(fineractMinor((await cashSummary()).netCash, 0)),
+    beforeAllocation,
+    'Pending allocation must not affect drawer cash',
+  );
+  await check(allocation);
+  assert.equal(
+    BigInt(fineractMinor((await cashSummary()).netCash, 0)),
+    beforeAllocation + 100n,
+  );
+  await ok('maker', 'POST', `/api/saccos/${org}/commands`, allocation.command);
+  assert.equal(
+    BigInt(fineractMinor((await cashSummary()).netCash, 0)),
+    beforeAllocation + 100n,
+    'Allocation replay must not duplicate drawer cash',
+  );
+  const makerSession = await ok('maker', 'GET', '/api/session');
+  await setup('role', {
+    org,
+    person: makerSession.user.person_id,
+    role: 'teller',
+    enabled: true,
+  });
+  await setup('role', {
+    org,
+    person: makerSession.user.person_id,
+    role: 'manager',
+    enabled: false,
+  });
+  const assigned = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/tellers/${tellerId}/cashiers`,
+  );
+  assert.deepEqual(
+    assigned.cashiers.map((c) => c.id),
+    [cashierId],
+    'Teller lists must be restricted to their actual native staff assignment',
+  );
+  assert.equal(
+    (
+      await call(
+        'maker',
+        'GET',
+        `/api/saccos/${org}/tellers/${tellerId}/cashiers?cashier=${otherCashierId}&currency=UGX`,
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await call('maker', 'POST', `/api/saccos/${org}/commands`, {
+        request_id: v7(),
+        operation: 'cashier.settle',
+        record: tellerId,
+        sub_record: otherCashierId,
+        values: {
+          currencyCode: 'UGX',
+          txnDate: today,
+          txnAmount: '1',
+          txnNote: 'Denied other drawer fixture',
+        },
+      })
+    ).statusCode,
+    403,
+  );
+  const settlement = await submit(
+    'cashier.settle',
+    {
+      currencyCode: 'UGX',
+      txnDate: today,
+      txnAmount: '40',
+      txnNote: 'Disposable physical cashier return',
+    },
+    tellerId,
+    cashierId,
+  );
+  await check(settlement);
+  assert.equal(
+    BigInt(fineractMinor((await cashSummary()).netCash, 0)),
+    beforeAllocation + 60n,
+  );
+  await ok('maker', 'POST', `/api/saccos/${org}/commands`, settlement.command);
+  assert.equal(
+    BigInt(fineractMinor((await cashSummary()).netCash, 0)),
+    beforeAllocation + 60n,
+    'Settlement replay must not duplicate cash returned',
+  );
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
@@ -1105,6 +1257,8 @@ try {
       uncertainDispatchNeverRetried: true,
       actualNativeTrialBalanceIncomeAndBalanceSheetVerified: true,
       individuallyAuthorisedReportPdfVerified: true,
+      nativeCashAllocationAndSettlementWithIndependentApproval: true,
+      cashierParentAndOwnStaffScopeEnforced: true,
       withdrawalBalanceMatched: true,
       nativeSharesAndDividendApprovalVerified: true,
       nativeDividendSavingsCreditVerified: true,

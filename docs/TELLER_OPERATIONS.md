@@ -1,0 +1,49 @@
+# Teller and cashier workflow
+
+Managers create tellers and assign individual native staff to dated cashiers.
+They record physical cash handed to a cashier. Cashiers record cash returned;
+each mutation must satisfy native maker-checker and the permanent Yapesa request
+gate. The existing independent share/dividend approval list is not extended to
+teller operations. If an engine does not support an operation's required native
+approval controls, Yapesa refuses its dispatch.
+
+The web **Cashier assignment and cash totals** panel loads assignments and their
+native cash allocation, inward/outward cash, settlement and remaining-cash totals.
+Transactions are requested in 50-row pages. Exact strings and native dates are
+preserved. Closing the panel or changing organisation clears transient records.
+The standard teller action forms record create/assign/allocate/settle commands
+and use the existing independent approval queue. A pending native command does
+not mean physical cash totals have changed.
+
+## Identity and branch boundaries
+
+The API re-authenticates the requesting native individual on every operation.
+It validates the authenticated office's hierarchy against the teller's actual
+office. A similarly prefixed sibling office is not accepted. Cashiers are checked
+against their actual teller parent: pinned native `findCashier` ignores the URL's
+teller ID. Ordinary tellers can read/settle only cashiers bound to their current
+native staff ID; managers can manage cashiers within their permitted hierarchy.
+Accountants/loan officers do not gain cashier access through this route. Native
+credentials are never shared to represent a cashier.
+
+The pinned read APIs do not consistently apply the later engine's READ_TELLER
+permission boundary, so gateway membership, hierarchy and staff checks are
+explicit. Native financial mutation permissions remain mandatory. Native users
+need READ_OFFICE for hierarchy checks and the exact mutation/checker permissions.
+
+## Period and reconciliation limits
+
+The native summary endpoint aggregates the **cashier assignment period**; it
+does not accept a day filter. Do not present a multi-day assignment as today's
+closing cash. Daily reconciliation requires a daily assignment and independent
+cash-count verification. An assignment summary is not a counted-cash record or
+an approved end-of-day close. Variance sign-off, immutable count snapshots,
+end-day locking and correction/reopen policy remain required for complete teller
+acceptance. Never post a cash adjustment merely to make a count match.
+
+Unit tests cover parent/branch/own-staff boundaries and exact summary values.
+Desktop/phone tests cover assignment dates, exact amounts, pages and state
+clearing. The disposable native proof creates individual staff bindings, opens
+two assignments, checks independently approved allocations/returns and replay
+protection, and denies another staff member's drawer. This remains synthetic
+development acceptance, not acceptance of customer cash counts.

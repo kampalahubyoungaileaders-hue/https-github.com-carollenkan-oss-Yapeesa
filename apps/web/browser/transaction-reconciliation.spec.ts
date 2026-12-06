@@ -166,6 +166,7 @@ test('interrupted request desk requires evidence and independent review without 
   await expect(approve).toBeDisabled();
   stale = false;
   await page.getByRole('button', { name: 'Load audit evidence' }).click();
+  await expect(page.getByRole('checkbox')).toBeEnabled();
   await page.getByRole('checkbox').check();
   await approve.click();
   await expect(

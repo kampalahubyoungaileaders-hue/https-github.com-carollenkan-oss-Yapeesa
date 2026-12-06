@@ -16,6 +16,8 @@ import './sacco.css';
 import ImportReconciliation from './ImportReconciliation';
 import TransactionReconciliation from './TransactionReconciliation';
 import FinancialReports from './FinancialReports';
+import TellerWorkspace from './TellerWorkspace';
+import { saccoTellerText } from '@yapesa/i18n';
 function downloadCsv(name: string, rows: readonly (readonly string[])[]) {
   const url = URL.createObjectURL(
     new Blob([exportRows(rows)], { type: 'text/csv;charset=utf-8' }),
@@ -126,7 +128,15 @@ function Field({
   template: Record<string, SaccoJson>;
   disabled: boolean;
 }) {
-  const options = fieldOptions(field, template);
+  const options =
+    field.key === 'status' && field.type === 'integer'
+      ? [
+          { value: '100', label: saccoTellerText.pending },
+          { value: '300', label: saccoTellerText.active },
+          { value: '400', label: saccoTellerText.inactive },
+          { value: '600', label: saccoTellerText.closed },
+        ]
+      : fieldOptions(field, template);
   return (
     <label>
       {field.label}
@@ -836,6 +846,14 @@ export default function SaccoWorkspace({
       {summary?.linked &&
         catalog?.resources.some((r) => r.id === 'reports') && (
           <FinancialReports key={`reports/${org}`} org={org} />
+        )}
+      {summary?.linked &&
+        catalog?.resources.some((r) => r.id === 'tellers') && (
+          <TellerWorkspace
+            key={`teller/${org}`}
+            org={org}
+            currency={chosen?.currency ?? ''}
+          />
         )}
       {summary?.linked && catalog && (
         <div className="sacco-layout">
