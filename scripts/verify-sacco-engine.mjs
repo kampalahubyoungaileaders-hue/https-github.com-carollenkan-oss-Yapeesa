@@ -321,6 +321,7 @@ try {
   for (const code of [...actions, ...reads])
     assert(available.has(code), `Pinned permission missing: ${code}`);
   async function actor(label, codes) {
+    stage = `individual native ${label} identity`;
     const credentials = {
       username: `${prefix}_${label}`,
       password: localStaffPassword(),
@@ -359,6 +360,9 @@ try {
             firstname: 'Local',
             lastname: `${label}CashStaff`,
             isLoanOfficer: false,
+            joiningDate: start,
+            dateFormat: 'yyyy-MM-dd',
+            locale: 'en',
           }),
         )
       : undefined;
