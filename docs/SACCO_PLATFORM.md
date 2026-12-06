@@ -43,7 +43,7 @@ must be isolated from customer networks in production.
 
 The API uses each linked staff member's credentials, current Yapesa membership and
 Fineract permissions. Savings and loan mutations require global maker-checker and the relevant native
-permission's maker-checker setting. The explicitly listed share/dividend operations
+permission's maker-checker setting. The explicitly listed share/dividend and founder-approved teller operations
 use the independently reviewed Yapesa queue described below. The API never silently
 posts immediately when those controls are absent. Native checker permissions and
 Fineract's prohibition on self-checking remain authoritative. The policy requires independent checking for all supported mutations, not just
@@ -143,3 +143,8 @@ roles. It checks HTTP staff isolation and database connection denial using
 independent credentials and overlapping native client IDs. Terms are explicit
 fixture inputs. It is not a hosted/self-serve provisioning endpoint or a SACCO
 product template. See [TENANT_PROVISIONING.md](TENANT_PROVISIONING.md).
+
+See ACCOUNTING_REPORTS.md for native report execution and current portfolio/collections
+templates, TELLER_OPERATIONS.md for cashier scope and approved independent controls,
+and TRANSACTION_RECONCILIATION.md for immutable audit-match reviews. These do not
+replace supplied-record acceptance or complete end-day/customer onboarding work.

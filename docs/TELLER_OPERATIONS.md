@@ -2,17 +2,18 @@
 
 Managers create tellers and assign individual native staff to dated cashiers.
 They record physical cash handed to a cashier. Cashiers record cash returned;
-each mutation must satisfy native maker-checker and the permanent Yapesa request
-gate. The existing independent share/dividend approval list is not extended to
-teller operations. If an engine does not support an operation's required native
-approval controls, Yapesa refuses its dispatch.
+the four teller operations use the existing immutable independent review and
+single-use dispatch protocol. This extension was explicitly approved on
+6 December 2026 after the pinned engine was shown to lack CREATE_TELLER_CHECKER.
+Savings and loan operations retain native maker-checker. No teller command posts
+until a different verified manager approves and the original maker executes it.
 
 The web **Cashier assignment and cash totals** panel loads assignments and their
 native cash allocation, inward/outward cash, settlement and remaining-cash totals.
 Transactions are requested in 50-row pages. Exact strings and native dates are
 preserved. Closing the panel or changing organisation clears transient records.
 The standard teller action forms record create/assign/allocate/settle commands
-and use the existing independent approval queue. A pending native command does
+and use the existing independent approval queue. A pending proposal does
 not mean physical cash totals have changed.
 
 ## Identity and branch boundaries
@@ -28,7 +29,9 @@ credentials are never shared to represent a cashier.
 
 The pinned read APIs do not consistently apply the later engine's READ_TELLER
 permission boundary, so gateway membership, hierarchy and staff checks are
-explicit. Native financial mutation permissions remain mandatory. Native users
+explicit. Native financial mutation permissions remain mandatory, along with actual private
+engine access before hosted use. The existing gateway-only operator attestation
+is not a substitute for network isolation. Native users
 need READ_OFFICE for hierarchy checks and the exact mutation/checker permissions.
 
 ## Period and reconciliation limits

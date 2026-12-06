@@ -530,7 +530,7 @@ export const saccoResources: Record<
   reports: {
     label: saccoResourceLabels['reports']!,
     path: 'reports?fields=id,reportName,reportType,reportCategory,description,reportParameters',
-    roles: accounts,
+    roles: [...accounts, 'loan_officer'],
   },
 };
 export function saccoPayload(

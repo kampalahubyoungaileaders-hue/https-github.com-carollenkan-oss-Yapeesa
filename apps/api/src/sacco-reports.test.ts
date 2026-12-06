@@ -5,6 +5,7 @@ import {
   nativeReportPath,
   nativeReportResult,
   renderNativeReport,
+  reportRoleAllowed,
 } from './sacco-reports.js';
 const raw = {
   id: '42',
@@ -17,6 +18,12 @@ const raw = {
   ],
 };
 const report = reportDefinition(raw, ['READ_Trial Balance']);
+test('loan officers receive loan reporting scope without accountant reporting authority', () => {
+  assert.equal(reportRoleAllowed(['loan_officer'], 'Loans'), true);
+  assert.equal(reportRoleAllowed(['loan_officer'], 'Accounting'), false);
+  assert.equal(reportRoleAllowed(['teller'], 'Loans'), false);
+  assert.equal(reportRoleAllowed(['accountant'], 'Accounting'), true);
+});
 test('reports require their own native permission and supported metadata', () => {
   for (const bad of [
     { ...raw, reportName: '../users' },

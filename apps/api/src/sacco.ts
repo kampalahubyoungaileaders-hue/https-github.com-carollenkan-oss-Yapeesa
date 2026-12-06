@@ -19,6 +19,7 @@ import {
   nativeReportPath,
   nativeReportResult,
   renderNativeReport,
+  reportRoleAllowed,
 } from './sacco-reports.js';
 import {
   nativeAuditEvidence,
@@ -154,6 +155,29 @@ export function registerSacco(
       staffId: auth['staffId'],
       permissions: auth['permissions'] as string[],
     };
+  }
+  async function independentScope(
+    c: Awaited<ReturnType<typeof staff>>,
+    command: ReturnType<typeof independentCommand>,
+  ) {
+    const read = (path: string) => c.client.request('GET', path);
+    if (command.operation.id === 'teller.create')
+      await tellerOfficeScope(read, c.officeId, command.body['officeId']);
+    if (command.operation.id.startsWith('cashier.')) {
+      const match =
+        /^tellers\/([1-9]\d*)\/cashiers(?:\/([1-9]\d*)\/(?:allocate|settle))?$/.exec(
+          command.path,
+        );
+      if (!match) throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+      await scopedTeller(
+        read,
+        c.officeId,
+        c.roles,
+        c.staffId,
+        match[1]!,
+        match[2],
+      );
+    }
   }
   async function approvalQueue(
     user: StaffIdentity,
@@ -452,6 +476,20 @@ export function registerSacco(
           (row) => row['officeId'] === office,
         );
       }
+      if (request.params.resource === 'reports') {
+        return asArray(await c.client.request('GET', r.path)).filter(
+          (row) =>
+            typeof row['reportName'] === 'string' &&
+            reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
+            c.permissions.some((p) =>
+              [
+                `READ_${row['reportName']}`,
+                'REPORTING_SUPER_USER',
+                'ALL_FUNCTIONS_READ',
+              ].includes(p),
+            ),
+        );
+      }
       let path = q.template ? r.template : q.record ? r.detail : r.path;
       if (!path) throw new ApiError(400, 'INVALID_SACCO_OPERATION');
       if (request.params.resource === 'dividends') {
@@ -556,12 +594,18 @@ export function registerSacco(
     report: string,
   ) {
     const c = await staff(user, org);
-    if (!c.roles.some((role) => ['manager', 'accountant'].includes(role)))
+    if (
+      !c.roles.some((role) =>
+        ['manager', 'accountant', 'loan_officer'].includes(role),
+      )
+    )
       throw new ApiError(403, 'PERMISSION_DENIED');
     const definition = reportDefinition(
       await c.client.request('GET', `reports/${id(report)}`),
       c.permissions,
     );
+    if (!reportRoleAllowed(c.roles, definition.category))
+      throw new ApiError(403, 'PERMISSION_DENIED');
     return { c, definition };
   }
   app.get<{ Params: { id: string; report: string } }>(
@@ -855,6 +899,7 @@ export function registerSacco(
           throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
         const frozen = object(proposal['values']);
         const checked = independentCommand(frozen, c.roles, c.permissions);
+        if (op.id !== 'checker.reject') await independentScope(c, checked);
         if (independentFingerprint(checked) !== frozen['command_hash'])
           throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
         const args = {
@@ -900,6 +945,7 @@ export function registerSacco(
           c.roles,
           c.permissions,
         );
+        await independentScope(c, command);
         let status: string;
         let result: Record<string, string> = {};
         try {
@@ -946,6 +992,7 @@ export function registerSacco(
         throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
       if (independentOperations.has(op.id)) {
         const native = independentCommand(input, c.roles, c.permissions);
+        await independentScope(c, native);
         return rpc(
           'sacco_review',
           {

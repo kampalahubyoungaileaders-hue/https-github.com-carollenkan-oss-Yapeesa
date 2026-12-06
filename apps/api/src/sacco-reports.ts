@@ -5,6 +5,7 @@ import { ApiError, object } from './backend.js';
 export interface NativeReportDefinition {
   id: string;
   name: string;
+  category: string;
   description: string;
   parameters: {
     key: string;
@@ -18,6 +19,12 @@ export interface NativeReportResult {
   generated: string;
   columns: string[];
   rows: (string | null)[][];
+}
+export function reportRoleAllowed(roles: string[], category: string) {
+  return (
+    roles.some((role) => ['manager', 'accountant'].includes(role)) ||
+    (roles.includes('loan_officer') && category === 'Loans')
+  );
 }
 export function reportDefinition(
   raw: unknown,
@@ -73,6 +80,8 @@ export function reportDefinition(
   return {
     id: r['id'],
     name,
+    category:
+      typeof r['reportCategory'] === 'string' ? r['reportCategory'] : '',
     description:
       typeof r['description'] === 'string'
         ? r['description'].slice(0, 1000)

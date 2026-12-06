@@ -55,6 +55,7 @@ export interface SaccoReportDefinition {
   id: string;
   name: string;
   description: string;
+  category?: string;
   parameters: {
     key: string;
     label: string;

@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 import { ApiError } from './backend.js';
 import { saccoOperations, saccoPayload } from './sacco-catalog.js';
 export const independentOperations = new Set([
+  'teller.create',
+  'cashier.assign',
+  'cashier.allocate',
+  'cashier.settle',
   'share.apply',
   'share.approve',
   'share.activate',

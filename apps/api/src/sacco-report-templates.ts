@@ -11,7 +11,46 @@ const signed = 'case when j.type_enum=2 then j.amount else -j.amount end';
 const balances = `select a.classification_enum classification,sum(${signed}) balance
 from acc_gl_journal_entry j join acc_gl_account a on a.id=j.account_id
 ${scope} ${cutoff} group by a.classification_enum`;
+const scheduleDue = (column: string, principal = false) =>
+  `greatest(coalesce(s.${column}_amount,0)-coalesce(s.${column}_completed_derived,0)-coalesce(s.${column}_writtenoff_derived,0)${principal ? '' : `-coalesce(s.${column}_waived_derived,0)`},0)`;
+const principalDue = scheduleDue('principal', true),
+  interestDue = scheduleDue('interest'),
+  feeDue = scheduleDue('fee_charges'),
+  penaltyDue = scheduleDue('penalty_charges');
+const unpaid = `(${principalDue}+${interestDue}+${feeDue}+${penaltyDue})`;
+const portfolioScope = `from m_loan l join m_client c on c.id=l.client_id join m_office o on o.id=c.office_id
+where l.loan_status_id=300 and l.currency_code='\${currencyCode}'
+and o.hierarchy like '\${currentUserHierarchy}%'
+and (\${officeId}=-1 or c.office_id=\${officeId})`;
 export const accountingReportTemplates = [
+  {
+    key: 'portfolio-risk',
+    name: 'Yapesa Portfolio At Risk',
+    category: 'Loans',
+    parameters: ['officeId', 'currencyCode'],
+    sql: `with portfolio as (
+select l.id,coalesce(l.principal_outstanding_derived,0) principal,
+(select min(s.duedate) from m_loan_repayment_schedule s where s.loan_id=l.id and ${unpaid}>0) oldest_unpaid
+${portfolioScope} and coalesce(l.principal_outstanding_derived,0)>0)
+select cast(\${currentDate} as varchar) as_of_date,count(*) active_loans,
+coalesce(sum(principal),0) principal_outstanding,
+coalesce(sum(principal) filter(where oldest_unpaid<\${currentDate}-1),0) principal_at_risk_over_1_day,
+coalesce(sum(principal) filter(where oldest_unpaid<\${currentDate}-30),0) principal_at_risk_over_30_days,
+coalesce(sum(principal) filter(where oldest_unpaid<\${currentDate}-90),0) principal_at_risk_over_90_days from portfolio`,
+  },
+  {
+    key: 'collections-due',
+    name: 'Yapesa Collections Due',
+    category: 'Loans',
+    parameters: ['officeId', 'currencyCode'],
+    sql: `select l.id loan_reference,l.account_no account_number,l.client_id member_reference,
+cast(s.duedate as varchar) due_date,${principalDue} principal_due,${interestDue} interest_due,
+${feeDue} fees_due,${penaltyDue} penalties_due,cast(\${currentDate} as varchar) as_of_date
+from m_loan l join m_loan_repayment_schedule s on s.loan_id=l.id join m_client c on c.id=l.client_id join m_office o on o.id=c.office_id
+where l.loan_status_id=300 and l.currency_code='\${currencyCode}'
+and o.hierarchy like '\${currentUserHierarchy}%' and (\${officeId}=-1 or c.office_id=\${officeId})
+and s.duedate<=\${currentDate} and ${unpaid}>0 order by s.duedate,l.id,s.installment`,
+  },
   {
     key: 'trial-balance',
     name: 'Yapesa Trial Balance',

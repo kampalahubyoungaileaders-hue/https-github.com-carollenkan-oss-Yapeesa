@@ -35,6 +35,10 @@ the CSV exports the exact displayed snapshot.
 definitions for the pinned unmodified Fineract 1.12 engine:
 
 - Trial balance of posted accounts, with separate positive debit/credit balances.
+- Current active individual-loan portfolio principal and principal exposed to
+  unpaid instalments more than 1, 30 and 90 days past due.
+- Current due collections, retaining separate native principal, interest, fee and
+  penalty components and stable loan/member references.
 - Income, expenses and surplus/deficit for an explicit date range.
 - Assets, liabilities, capital/reserves, unclosed income less expenses and a
   double-entry balance check at an explicit cutoff.
@@ -56,5 +60,14 @@ are synthetic and contain no customer exports.
 Template installation/upgrade must be part of durable tenant provisioning; no
 public endpoint accepts SQL or creates reports. Existing customer reports must not
 be overwritten silently. These statements do not replace a regulator's prescribed
-chart/presentation, accrual/period-close policy, audited statements, board PAR
-report or supplied SACCO month comparison. Those acceptance items remain separate.
+chart/presentation, accrual/period-close policy, audited statements, customer board/regulator risk definitions or supplied SACCO month comparison. Those acceptance items remain separate.
+
+Portfolio reports use the engine business date and current native derived balances;
+they do not reconstruct a historical loan book at an arbitrary cutoff. PAR
+exposure is remaining principal for active individual loans with any unpaid
+scheduled component past the named threshold. Written-off/overpaid/closed loans
+are outside that current active-principal measure. Collections subtract the
+native paid, waived and written-off schedule components without adding interest
+or penalties. Native report permission is still required; loan officers can run
+only reports in the Loans category, while accounting reports require a manager
+or accountant. Customer board definitions and real-book acceptance remain.

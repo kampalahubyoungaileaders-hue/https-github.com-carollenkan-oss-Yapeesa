@@ -67,6 +67,52 @@ test('approved dividend command binds both native resource IDs and PUT', () => {
     ),
   );
 });
+test('approved teller extension binds cashier parent, amount, role and native operation', () => {
+  const input = {
+    operation: 'cashier.settle',
+    record: '9007199254740993',
+    sub_record: '9007199254740994',
+    values: {
+      currencyCode: 'UGX',
+      txnDate: '2026-12-06',
+      txnAmount: '12.34',
+      txnNote: 'Synthetic return',
+    },
+  };
+  const command = independentCommand(
+    input,
+    ['teller'],
+    ['SETTLECASHFROMCASHIER_TELLER'],
+  );
+  assert.equal(
+    command.path,
+    'tellers/9007199254740993/cashiers/9007199254740994/settle',
+  );
+  assert.notEqual(
+    independentFingerprint(command),
+    independentFingerprint(
+      independentCommand(
+        { ...input, sub_record: '5' },
+        ['teller'],
+        ['SETTLECASHFROMCASHIER_TELLER'],
+      ),
+    ),
+  );
+  assert.throws(() =>
+    independentCommand(
+      input,
+      ['loan_officer'],
+      ['SETTLECASHFROMCASHIER_TELLER'],
+    ),
+  );
+  assert.throws(() =>
+    independentCommand(
+      { ...input, sub_record: '../5' },
+      ['teller'],
+      ['SETTLECASHFROMCASHIER_TELLER'],
+    ),
+  );
+});
 
 test('native command fingerprint binds method, path and exact monetary inputs', () => {
   const a = independentCommand(input, ['teller'], ['CREATE_SHAREACCOUNT']);

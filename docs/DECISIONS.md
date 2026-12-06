@@ -194,3 +194,13 @@ Existing local environments without it retain the historical native key;
 changing that key in place would invalidate encrypted connection records. No
 existing volume/key is silently rotated. The operator spike verifies its key
 selection against the running container before registration.
+
+## 6 December 2026 — teller independent approval extension
+
+The founder explicitly approved extending the existing independent review queue
+to teller creation, cashier assignment, cash allocation and settlement after
+runtime verification showed that pinned Fineract has no CREATE_TELLER_CHECKER.
+The same immutable payload/native fingerprint, different verified manager,
+original-maker execution, live role/identity checks, expiry and single-use
+dispatch apply. Native savings/loan maker-checker remains mandatory. Hosted
+execution still requires actual engine isolation; the gateway flag is attestation.

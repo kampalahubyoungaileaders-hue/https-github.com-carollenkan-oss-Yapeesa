@@ -174,7 +174,9 @@ async function check(pending) {
       await ok('maker', 'POST', `/api/saccos/${org}/commands`, command),
       executed,
     );
-    return executed.result.resource_id;
+    return pending.command.operation === 'cashier.assign'
+      ? executed.result.sub_resource_id
+      : executed.result.resource_id;
   }
 
   const commandId = pending.result.result.command_id;
@@ -255,7 +257,7 @@ try {
       await native(root, 'POST', 'reports', {
         reportName: name,
         reportType: 'Table',
-        reportCategory: 'Accounting',
+        reportCategory: template.category ?? 'Accounting',
         reportSql: template.sql,
         useReport: true,
         reportParameters,
@@ -289,6 +291,10 @@ try {
     'REPAYMENT_LOAN',
   ];
   const independent = new Set([
+    'CREATE_TELLER',
+    'ALLOCATECASHIER_TELLER',
+    'ALLOCATECASHTOCASHIER_TELLER',
+    'SETTLECASHFROMCASHIER_TELLER',
     'CREATE_SHAREACCOUNT',
     'APPROVE_SHAREACCOUNT',
     'ACTIVATE_SHAREACCOUNT',
@@ -1040,6 +1046,13 @@ try {
     'Reconciliation must not create another credit',
   );
   stage = 'native accounting reports through individually authorised Yapesa';
+  const overdueLoan = await execute('loan.apply', terms);
+  await execute('loan.approve', { approvedOnDate: start }, overdueLoan);
+  await execute(
+    'loan.disburse',
+    { actualDisbursementDate: start, paymentTypeId },
+    overdueLoan,
+  );
   const reportResults = new Map();
   for (const r of reportDefinitions) {
     const definition = await ok(
@@ -1074,6 +1087,17 @@ try {
     reportResults.set(r.template.key, result);
   }
   const trial = reportResults.get('trial-balance');
+  const risk = reportResults.get('portfolio-risk');
+  const riskPrincipal = risk.columns.indexOf('principal_at_risk_over_1_day');
+  assert(riskPrincipal >= 0);
+  assert.equal(fineractMinor(risk.rows[0][riskPrincipal], 0), '100000');
+  const due = reportResults.get('collections-due');
+  const dueLoan = due.columns.indexOf('loan_reference'),
+    duePrincipal = due.columns.indexOf('principal_due');
+  assert(dueLoan >= 0 && duePrincipal >= 0);
+  const overdueRow = due.rows.find((row) => row[dueLoan] === overdueLoan);
+  assert(overdueRow);
+  assert.equal(fineractMinor(overdueRow[duePrincipal], 0), '100000');
   const debitIndex = trial.columns.indexOf('debit_balance'),
     creditIndex = trial.columns.indexOf('credit_balance');
   assert(debitIndex >= 0 && creditIndex >= 0);
@@ -1099,7 +1123,10 @@ try {
     fineractMinor(sheet.rows.find((row) => row[0] === 'Balance check')[1], 0),
     '0',
   );
-  const pdfReport = reportDefinitions[0];
+  const pdfReport = reportDefinitions.find(
+    (r) => r.template.key === 'trial-balance',
+  );
+  assert(pdfReport);
   const pdf = await call(
     'checker',
     'POST',
@@ -1108,6 +1135,55 @@ try {
   );
   assert.equal(pdf.statusCode, 200);
   assert.equal(pdf.rawPayload.subarray(0, 5).toString(), '%PDF-');
+  const checkerPerson = (await ok('checker', 'GET', '/api/session')).user
+    .person_id;
+  await setup('role', {
+    org,
+    person: checkerPerson,
+    role: 'loan_officer',
+    enabled: true,
+  });
+  await setup('role', {
+    org,
+    person: checkerPerson,
+    role: 'manager',
+    enabled: false,
+  });
+  const portfolioReport = reportDefinitions.find(
+    (r) => r.template.key === 'portfolio-risk',
+  );
+  assert(portfolioReport);
+  await ok(
+    'checker',
+    'POST',
+    `/api/saccos/${org}/reports/${portfolioReport.id}/json`,
+    { parameters: { officeId: office, currencyCode: 'UGX' } },
+  );
+  assert.equal(
+    (await call('checker', 'GET', `/api/saccos/${org}/reports/${pdfReport.id}`))
+      .statusCode,
+    403,
+    'Loan officers must not gain accounting report access from native permissions alone',
+  );
+  const officerReports = await ok(
+    'checker',
+    'GET',
+    `/api/saccos/${org}/records/reports`,
+  );
+  assert(officerReports.length >= 2);
+  assert(officerReports.every((r) => r.reportCategory === 'Loans'));
+  await setup('role', {
+    org,
+    person: checkerPerson,
+    role: 'manager',
+    enabled: true,
+  });
+  await setup('role', {
+    org,
+    person: checkerPerson,
+    role: 'loan_officer',
+    enabled: false,
+  });
   stage = 'native teller allocations, own drawer scope and settlement';
   const tellerId = await execute('teller.create', {
     officeId: office,
@@ -1257,6 +1333,8 @@ try {
       uncertainDispatchNeverRetried: true,
       actualNativeTrialBalanceIncomeAndBalanceSheetVerified: true,
       individuallyAuthorisedReportPdfVerified: true,
+      nativeCurrentPortfolioRiskAndCollectionsVerified: true,
+      loanOfficerAccountingReportsDenied: true,
       nativeCashAllocationAndSettlementWithIndependentApproval: true,
       cashierParentAndOwnStaffScopeEnforced: true,
       withdrawalBalanceMatched: true,
