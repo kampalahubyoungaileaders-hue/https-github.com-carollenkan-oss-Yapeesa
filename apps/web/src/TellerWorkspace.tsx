@@ -1,3 +1,4 @@
+import SavedCashCounts from './SavedCashCounts';
 import { useEffect, useRef, useState } from 'react';
 import CashCountWorksheet from './CashCountWorksheet';
 import { api, type SaccoJson } from '@yapesa/api-client';
@@ -175,9 +176,11 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
             cashier={cashier}
             currency={currency}
             expected={text(summary['netCash'])}
+            canSave={summary['can_record_count'] === true}
             start={text(assignment['startDate'])}
             end={text(assignment['endDate'])}
           />
+          <SavedCashCounts org={org} teller={teller} cashier={cashier} />
           <div className="table-wrap">
             <table>
               <thead>

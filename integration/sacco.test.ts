@@ -730,6 +730,198 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       ]),
     (e: unknown) => (e as { code: string }).code === '55000',
   );
+  const countConnection = (
+    await db.query(
+      'select version,endpoint_hash from private.sacco_connection where organisation_id=$1',
+      [org],
+    )
+  ).rows[0];
+  const countBook = {
+    identity: {
+      organisation: org,
+      version: countConnection.version,
+      endpoint_hash: countConnection.endpoint_hash,
+      teller: '7',
+      cashier: '8',
+      staff: '91',
+      currency: 'UGX',
+      digits: 0,
+      start: '2026-12-06',
+      end: '2026-12-06',
+    },
+    totals: {
+      allocated: '100',
+      inward: '0',
+      outward: '0',
+      settled: '0',
+      expected: '100',
+      transactions: '1',
+    },
+    source: 'verified-native-cash-report-v1',
+  };
+  const countArgs = {
+    p_org: org,
+    p_user: '90001',
+    p_action: 'submit',
+    p_teller: '7',
+    p_cashier: '8',
+    p_id: v7(),
+    p_book: countBook,
+    p_counted: '100',
+    p_note: 'Synthetic physical count evidence',
+  };
+  assert.equal(
+    (await rpc('sacco_cash_counts', countArgs, teller, false)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_cash_counts', countArgs, foreign)).status,
+    403,
+  );
+  const savedCount = await rpc('sacco_cash_counts', countArgs, teller);
+  assert.equal(savedCount.status, 200);
+  const countHash = (savedCount.body as { review_hash: string }).review_hash;
+  assert.deepEqual(
+    (
+      await rpc(
+        'sacco_cash_counts',
+        {
+          ...countArgs,
+          p_book: {
+            ...countBook,
+            totals: { ...countBook.totals, allocated: '110', expected: '110' },
+          },
+        },
+        teller,
+      )
+    ).body,
+    savedCount.body,
+    'A repeated save must preserve the original observed book',
+  );
+  const countReview = {
+    ...countArgs,
+    p_action: 'verify',
+    p_review_hash: countHash,
+    p_note: 'Independent physical recount',
+    p_reviewer_staff: '92',
+  };
+  assert.equal(
+    (await rpc('sacco_cash_counts', countReview, teller)).status,
+    403,
+    'A counter cannot verify their own count',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cash_counts',
+        { ...countReview, p_user: '90002', p_reviewer_staff: '91' },
+        manager,
+      )
+    ).status,
+    403,
+    'Another account using the same employee cannot verify the count',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cash_counts',
+        { ...countReview, p_user: '90002', p_counted: '99' },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cash_counts',
+        {
+          ...countReview,
+          p_user: '90002',
+          p_book: {
+            ...countBook,
+            totals: { ...countBook.totals, transactions: '2' },
+          },
+        },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  const reviews = await Promise.all([
+    rpc('sacco_cash_counts', { ...countReview, p_user: '90002' }, manager),
+    rpc('sacco_cash_counts', { ...countReview, p_user: '90002' }, manager),
+  ]);
+  assert(reviews.every((r) => r.status === 200));
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.sacco_cash_count_review where count_id=$1',
+        [countArgs.p_id],
+      )
+    ).rows[0].n,
+    '1',
+  );
+  const varianceArgs = { ...countArgs, p_id: v7(), p_counted: '101' };
+  const varianceCount = await rpc('sacco_cash_counts', varianceArgs, teller);
+  assert.equal(varianceCount.status, 200);
+  const varianceReview = {
+    ...countReview,
+    p_user: '90002',
+    p_id: varianceArgs.p_id,
+    p_review_hash: (varianceCount.body as { review_hash: string }).review_hash,
+    p_counted: '101',
+  };
+  assert.equal(
+    (await rpc('sacco_cash_counts', varianceReview, manager)).status,
+    409,
+    'A manager cannot accept a nonzero variance',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cash_counts',
+        { ...varianceReview, p_action: 'reject' },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const countRows = (
+    await rpc(
+      'sacco_cash_counts',
+      {
+        p_org: org,
+        p_user: '90002',
+        p_action: 'list',
+        p_teller: '7',
+        p_cashier: '8',
+        p_reviewer_staff: '92',
+      },
+      manager,
+    )
+  ).body as { id: string; status: string; closed: boolean }[];
+  assert.equal(
+    countRows.find((r) => r.id === countArgs.p_id)?.status,
+    'verified',
+  );
+  assert(countRows.every((r) => r.closed === false));
+  for (const table of ['sacco_cash_count', 'sacco_cash_count_review']) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'SELECT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () => db.query(`delete from private.${table}`),
+      (e: unknown) => (e as { code: string }).code === '55000',
+    );
+  }
   await ok(teller, `/api/saccos/${org}/disconnect`, { device_id: device });
   await ok(
     admin,

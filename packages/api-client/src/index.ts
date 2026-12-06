@@ -1,3 +1,5 @@
+import type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
+export type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
 import type {
   SaccoCatalog,
   SaccoJson,
@@ -195,6 +197,21 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  saccoCashCounts: (id: string, teller: string, cashier: string, offset = 0) =>
+    request<SaccoCashCount[]>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts?offset=${offset}`,
+    ),
+  saccoCashCount: (
+    id: string,
+    teller: string,
+    cashier: string,
+    body: SaccoCashCountCommand,
+  ) =>
+    request<SaccoCashCount>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts`,
+      { method: 'POST', body },
+    ),
+
   saccoCashiers: (
     id: string,
     teller: string,

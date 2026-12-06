@@ -204,3 +204,14 @@ The same immutable payload/native fingerprint, different verified manager,
 original-maker execution, live role/identity checks, expiry and single-use
 dispatch apply. Native savings/loan maker-checker remains mandatory. Hosted
 execution still requires actual engine isolation; the gateway flag is attestation.
+
+## 6 December 2026 — zero-variance cashier closing
+
+The founder selected **Require zero variance before closing**. A shortage or
+surplus cannot be accepted merely by manager discretion. Saved count evidence
+must preserve original inputs and native book totals; independent verification
+requires another verified manager's own matching physical recount against fresh
+engine evidence. Verification of a count does not itself lock or close a day;
+posting guards, in-flight/uncertain-command handling and complete supported cash
+coverage must be verified before exposing an actual close action. No cash
+adjustment is invented to make a count match.

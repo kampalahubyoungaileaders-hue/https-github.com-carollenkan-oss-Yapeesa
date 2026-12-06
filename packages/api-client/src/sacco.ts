@@ -69,3 +69,44 @@ export interface SaccoReportResult {
   columns: string[];
   rows: (string | null)[][];
 }
+
+export interface SaccoCashCount {
+  id: string;
+  actor: string;
+  engine_user: string;
+  day: string;
+  currency: string;
+  digits: number;
+  expected_minor: string;
+  counted_minor: string;
+  variance_minor: string;
+  note: string;
+  review_hash: string;
+  recorded_at: string;
+  status:
+    'awaiting_verification' | 'variance_unresolved' | 'verified' | 'rejected';
+  can_review: boolean;
+  can_verify: boolean;
+  review_actor: string | null;
+  review_note: string | null;
+  recounted_minor: string | null;
+  reviewed_at: string | null;
+  closed: false;
+}
+export type SaccoCashCountCommand =
+  | {
+      action: 'submit';
+      id: string;
+      currency: string;
+      digits: number;
+      physical: string;
+      note: string;
+    }
+  | {
+      action: 'verify';
+      id: string;
+      physical: string;
+      note: string;
+      review_hash: string;
+    }
+  | { action: 'reject'; id: string; note: string; review_hash: string };

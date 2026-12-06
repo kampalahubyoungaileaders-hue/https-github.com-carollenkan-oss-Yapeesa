@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { api, type SaccoCashCount } from '@yapesa/api-client';
+import { countAmount, downloadSavedCount } from './SavedCashCounts';
 import { saccoTellerText as s } from '@yapesa/i18n';
 import { cashCount } from './cash-count';
 import { exportRows } from './workspace';
@@ -10,6 +12,7 @@ export default function CashCountWorksheet({
   expected,
   start,
   end,
+  canSave,
 }: {
   org: string;
   teller: string;
@@ -18,6 +21,7 @@ export default function CashCountWorksheet({
   expected: string;
   start: string;
   end: string;
+  canSave: boolean;
 }) {
   const [loadedAt] = useState(() => new Date().toISOString());
   const [digits, setDigits] = useState(''),
@@ -27,9 +31,45 @@ export default function CashCountWorksheet({
     (ReturnType<typeof cashCount> & { at: string }) | null
   >(null);
   const [error, setError] = useState(false);
+  const [saved, setSaved] = useState<SaccoCashCount | null>(null),
+    [saving, setSaving] = useState(false),
+    [saveError, setSaveError] = useState('');
+  const requestId = useRef(''),
+    active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  async function save() {
+    if (!result || !note.trim() || start !== end || !canSave) return;
+    requestId.current ||= crypto.randomUUID();
+    setSaving(true);
+    setSaveError('');
+    try {
+      const record = await api.saccoCashCount(org, teller, cashier, {
+        action: 'submit',
+        id: requestId.current,
+        currency,
+        digits: Number(digits),
+        physical: counted,
+        note: note.trim(),
+      });
+      if (active.current) setSaved(record);
+    } catch {
+      if (active.current) setSaveError(s.savedCountError);
+    } finally {
+      if (active.current) setSaving(false);
+    }
+  }
+
   const invalidate = () => {
     setResult(null);
     setError(false);
+    setSaved(null);
+    setSaveError('');
+    requestId.current = '';
   };
   function download() {
     if (!result) return;
@@ -92,6 +132,7 @@ export default function CashCountWorksheet({
           {s.precision}
           <select
             required
+            disabled={saving}
             aria-label={s.precision}
             value={digits}
             onChange={(e) => {
@@ -111,6 +152,7 @@ export default function CashCountWorksheet({
           {s.physical}
           <input
             required
+            disabled={saving}
             inputMode="decimal"
             maxLength={45}
             value={counted}
@@ -123,6 +165,7 @@ export default function CashCountWorksheet({
         <label>
           {s.countNote}
           <input
+            disabled={saving}
             maxLength={500}
             value={note}
             onChange={(e) => {
@@ -131,10 +174,13 @@ export default function CashCountWorksheet({
             }}
           />
         </label>
-        <button className="button">{s.compareCount}</button>
+        <button className="button" disabled={saving}>
+          {s.compareCount}
+        </button>
       </form>
       {error && <p role="alert">{s.countError}</p>}
-      {result && (
+      {saveError && <p role="alert">{saveError}</p>}
+      {result && !saved && (
         <div role="status">
           <dl className="sacco-facts">
             {[
@@ -150,8 +196,45 @@ export default function CashCountWorksheet({
             ))}
           </dl>
           <p>{s.countLimit}</p>
+          <p>{s.saveCountHelp}</p>
+          {!canSave && <p>{s.ownCountOnly}</p>}
+          <button
+            className="button"
+            disabled={saving || !note.trim() || start !== end || !canSave}
+            onClick={() => void save()}
+          >
+            {saving ? s.working : s.saveCount}
+          </button>
           <button className="button" onClick={download}>
             {s.countCsv}
+          </button>
+        </div>
+      )}
+      {saved && (
+        <div role="status">
+          <h4>{s.savedRecord}</h4>
+          <p>
+            {saved.recorded_at} · <span>{s[saved.status]}</span>
+          </p>
+          <dl className="sacco-facts">
+            {[
+              [s.remaining, countAmount(saved.expected_minor, saved.digits)],
+              [s.physical, countAmount(saved.counted_minor, saved.digits)],
+              [s.variance, countAmount(saved.variance_minor, saved.digits)],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>{s.savedAtRead}</p>
+          <p>{s.notClosed}</p>
+          <button
+            className="button"
+            onClick={() => downloadSavedCount(saved, org, teller, cashier)}
+          >
+            {s.savedCsv}
           </button>
         </div>
       )}

@@ -1401,6 +1401,70 @@ try {
     beforeAllocation + 60n,
     'Settlement replay must not duplicate cash returned',
   );
+  stage = 'saved physical counts and independent zero-variance recount';
+  const countUrl = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/counts`;
+  const expectedPhysical = fineractMinor((await cashSummary()).netCash, 0);
+  const offCount = await ok('maker', 'POST', countUrl, {
+    action: 'submit',
+    id: v7(),
+    currency: 'UGX',
+    digits: 0,
+    physical: (BigInt(expectedPhysical) + 1n).toString(),
+    note: 'Disposable deliberate discrepancy',
+  });
+  assert.equal(offCount.variance_minor, '1');
+  assert.equal(
+    (
+      await call('checker', 'POST', countUrl, {
+        action: 'verify',
+        id: offCount.id,
+        physical: (BigInt(expectedPhysical) + 1n).toString(),
+        note: 'Cannot accept this discrepancy',
+        review_hash: offCount.review_hash,
+      })
+    ).statusCode,
+    409,
+  );
+  await ok('checker', 'POST', countUrl, {
+    action: 'reject',
+    id: offCount.id,
+    note: 'Record a corrected physical count; no adjustment is posted',
+    review_hash: offCount.review_hash,
+  });
+  const countInput = {
+    action: 'submit',
+    id: v7(),
+    currency: 'UGX',
+    digits: 0,
+    physical: expectedPhysical,
+    note: 'Disposable zero-variance count',
+  };
+  const actualCount = await ok('maker', 'POST', countUrl, countInput);
+  assert.deepEqual(
+    await ok('maker', 'POST', countUrl, countInput),
+    actualCount,
+  );
+  assert.equal(
+    (
+      await call('maker', 'POST', countUrl, {
+        action: 'verify',
+        id: actualCount.id,
+        physical: expectedPhysical,
+        note: 'Self verification denied',
+        review_hash: actualCount.review_hash,
+      })
+    ).statusCode,
+    403,
+  );
+  const verifiedCount = await ok('checker', 'POST', countUrl, {
+    action: 'verify',
+    id: actualCount.id,
+    physical: expectedPhysical,
+    note: 'Independent physical recount matched',
+    review_hash: actualCount.review_hash,
+  });
+  assert.equal(verifiedCount.status, 'verified');
+  assert.equal(verifiedCount.closed, false);
   const afterCash = await ok(
     'checker',
     'POST',
@@ -1447,6 +1511,7 @@ try {
       loanOfficerAccountingReportsDenied: true,
       nativeCashAllocationAndSettlementWithIndependentApproval: true,
       cashierParentAndOwnStaffScopeEnforced: true,
+      immutableCountAndIndependentZeroVarianceVerification: true,
       withdrawalBalanceMatched: true,
       nativeSharesAndDividendApprovalVerified: true,
       nativeDividendSavingsCreditVerified: true,

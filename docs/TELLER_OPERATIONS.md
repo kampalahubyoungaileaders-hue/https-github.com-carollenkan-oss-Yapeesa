@@ -37,6 +37,37 @@ count, verify freshness against concurrent posting, provide a second verifier,
 settle cash, lock the drawer or close a day. Those controls remain required below.
 Never use a matching preview as evidence that a day has been independently closed.
 
+## Saved counts and independent recounts
+
+A one-day native assignment can record a durable physical count. Only its current
+native employee may submit it; a manager's ability to view other drawers does not
+allow recording a count as their employee. The API re-reads native book totals and
+stores exact signed 64-bit minor units at the confirmed precision, without
+rounding. Future assignment days and unsupported amounts/precision are rejected.
+Original observations, discrepancies, native identity/connection/scope, book totals,
+notes and review hashes remain append-only. A repeated request preserves the
+original observed book even if current totals have since moved.
+
+A different current verified manager must enter their own physical recount and
+explanation. Both the original variance and the recount variance must be zero,
+as explicitly selected by the founder on 6 December 2026. The server re-reads the
+book and rejects changed totals, assignment or connection evidence. A rejected
+count is retained; recording a new count never edits its predecessor. Native
+employee reuse cannot provide a second verifier. Direct table access, missing
+gateway authentication, cross-organisation access and self-verification are denied.
+
+The web distinguishes preview amounts from the saved server observation, reloads
+history from the API, and exports saved/reviewed evidence separately from transient
+worksheets. CSV includes original count, book cash, variance, identifiers, notes,
+review hash, independent recount and actual recording/review times. No counts or
+notes are persisted in browser storage. Money values remain exact strings.
+
+**A verified count is not a closed day.** This release returns `closed: false` and
+exposes no close action. Full posting locks, in-flight/uncertain-command handling
+and coverage of every supported physical-cash path must be completed before a
+close can be accepted. Verification does not freeze subsequent cash movement.
+Original timestamps and evidence must not be presented as today's live balance.
+
 ## Identity and branch boundaries
 
 The API re-authenticates the requesting native individual on every operation.

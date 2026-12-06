@@ -1,3 +1,9 @@
+import {
+  physicalCash,
+  cashCountEvidence,
+  cashCountAmounts,
+  sameCashEvidence,
+} from './sacco-cash-count.js';
 import { readCashierCash, cashierCashReport } from './sacco-cash-report.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -534,6 +540,250 @@ export function registerSacco(
       );
     },
   );
+  async function countContext(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+  ) {
+    const c = await staff(user, org);
+    if (
+      !c.permissions.includes('READ_REPORT') ||
+      !c.permissions.some((p) =>
+        [
+          `READ_${cashierCashReport.name}`,
+          'REPORTING_SUPER_USER',
+          'ALL_FUNCTIONS_READ',
+        ].includes(p),
+      )
+    )
+      throw new ApiError(403, 'PERMISSION_DENIED');
+    const read = (path: string) => c.client.request('GET', path);
+    const scope = await scopedTeller(
+      read,
+      c.officeId,
+      c.roles,
+      c.staffId,
+      teller,
+      cashier,
+    );
+    return { c, read, assignment: scope.cashier };
+  }
+  async function countBook(
+    org: string,
+    teller: string,
+    cashier: string,
+    c: Awaited<ReturnType<typeof staff>>,
+    read: (path: string) => Promise<unknown>,
+    assignment: unknown,
+    currency: string,
+    digits: number,
+  ) {
+    const row = object(assignment);
+    return cashCountEvidence(
+      {
+        organisation: org,
+        version: c.version,
+        endpoint_hash: textField(c.raw, 'endpoint_hash'),
+        teller,
+        cashier,
+        staff: id(row['staffId']),
+        currency,
+        digits,
+      },
+      assignment,
+      await readCashierCash(
+        read,
+        c.permissions,
+        teller,
+        cashier,
+        currency,
+        '0',
+      ),
+    );
+  }
+  const countParams = obj({
+    id: uuid,
+    teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+    cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+  });
+  app.get<{
+    Params: { id: string; teller: string; cashier: string };
+    Querystring: { offset?: string };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/counts',
+    {
+      schema: {
+        params: countParams,
+        querystring: obj(
+          { offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,6})$' } },
+          [],
+        ),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        p = request.params,
+        { c } = await countContext(user, p.id, p.teller, p.cashier);
+      return rpc(
+        'sacco_cash_counts',
+        {
+          p_org: p.id,
+          p_user: c.userId,
+          p_action: 'list',
+          p_teller: p.teller,
+          p_cashier: p.cashier,
+          p_reviewer_staff: typeof c.staffId === 'string' ? c.staffId : null,
+          p_offset: Number(request.query.offset ?? '0'),
+        },
+        user,
+      );
+    },
+  );
+  app.post<{
+    Params: { id: string; teller: string; cashier: string };
+    Body: {
+      action: 'submit' | 'verify' | 'reject';
+      id: string;
+      note: string;
+      physical?: string;
+      currency?: string;
+      digits?: number;
+      review_hash?: string;
+    };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/counts',
+    {
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      schema: {
+        params: countParams,
+        body: obj(
+          {
+            action: { type: 'string', enum: ['submit', 'verify', 'reject'] },
+            id: uuid,
+            note: { type: 'string', minLength: 1, maxLength: 500 },
+            physical: {
+              type: 'string',
+              maxLength: 40,
+              pattern: '^(0|[1-9][0-9]{0,29})(\\.[0-9]{1,6})?$',
+            },
+            currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+            digits: { type: 'integer', minimum: 0, maximum: 6 },
+            review_hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+          ['action', 'id', 'note'],
+        ),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        p = request.params,
+        b = request.body,
+        { c, read, assignment } = await countContext(
+          user,
+          p.id,
+          p.teller,
+          p.cashier,
+        );
+      const base = {
+        p_org: p.id,
+        p_user: c.userId,
+        p_action: b.action,
+        p_teller: p.teller,
+        p_cashier: p.cashier,
+        p_id: b.id,
+        p_note: b.note,
+        p_reviewer_staff: typeof c.staffId === 'string' ? c.staffId : null,
+      };
+      async function persist(args: Record<string, unknown>) {
+        await rpc('sacco_cash_counts', args, user);
+        const records = asArray(
+          await rpc('sacco_cash_counts', { ...base, p_action: 'get' }, user),
+        );
+        if (!records[0])
+          throw new ApiError(409, 'SACCO_CASH_COUNT_NOT_CONFIRMED');
+        return records[0];
+      }
+      if (b.action === 'submit') {
+        if (
+          b.currency === undefined ||
+          b.digits === undefined ||
+          b.physical === undefined ||
+          b.review_hash !== undefined
+        )
+          throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+        if (
+          typeof c.staffId !== 'string' ||
+          object(assignment)['staffId'] !== c.staffId
+        )
+          throw new ApiError(403, 'SACCO_OWN_CASHIER_REQUIRED');
+        const book = await countBook(
+            p.id,
+            p.teller,
+            p.cashier,
+            c,
+            read,
+            assignment,
+            b.currency,
+            b.digits,
+          ),
+          counted = physicalCash(b.physical, b.digits);
+        cashCountAmounts(book.totals['expected']!, counted);
+        return persist({ ...base, p_book: book, p_counted: counted });
+      }
+      if (!c.roles.includes('manager'))
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      if (
+        b.review_hash === undefined ||
+        b.currency !== undefined ||
+        b.digits !== undefined ||
+        (b.action === 'reject' && b.physical !== undefined)
+      )
+        throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+      const rows = asArray(
+          await rpc('sacco_cash_counts', { ...base, p_action: 'get' }, user),
+        ),
+        record = rows[0];
+      if (!record) throw new ApiError(404, 'SACCO_CASH_COUNT_NOT_AVAILABLE');
+      if (b.action === 'reject')
+        return persist({ ...base, p_review_hash: b.review_hash });
+      const digits = record['digits'];
+      if (typeof digits !== 'number' || b.physical === undefined)
+        throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+      if (['verified', 'rejected'].includes(String(record['status'])))
+        return persist({
+          ...base,
+          p_counted: physicalCash(b.physical, digits),
+          p_review_hash: b.review_hash,
+        });
+      const book = await countBook(
+          p.id,
+          p.teller,
+          p.cashier,
+          c,
+          read,
+          assignment,
+          textField(record, 'currency'),
+          digits,
+        ),
+        counted = physicalCash(b.physical, digits);
+      if (!sameCashEvidence(book, record['book']))
+        throw new ApiError(409, 'SACCO_CASH_COUNT_CHANGED');
+      if (
+        textField(record, 'variance_minor') !== '0' ||
+        textField(record, 'counted_minor') !== counted
+      )
+        throw new ApiError(409, 'SACCO_CASH_COUNT_VARIANCE');
+      return persist({
+        ...base,
+        p_book: book,
+        p_counted: counted,
+        p_review_hash: b.review_hash,
+      });
+    },
+  );
   app.get<{
     Params: { id: string; teller: string };
     Querystring: { cashier?: string; currency?: string; offset?: string };
@@ -583,6 +833,9 @@ export function registerSacco(
           ...result,
           assignment: scope.cashier,
           currency: q.currency,
+          can_record_count:
+            typeof c.staffId === 'string' &&
+            scope.cashier?.['staffId'] === c.staffId,
         };
       }
       const listed = object(await read(`tellers/${teller}/cashiers`));

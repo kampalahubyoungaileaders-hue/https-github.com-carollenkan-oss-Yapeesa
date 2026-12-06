@@ -1,4 +1,38 @@
 export const saccoTellerText = {
+  savedTitle: 'Saved cash counts',
+  ownCountOnly:
+    'Only the employee assigned to this drawer can record its count.',
+  savedHelp: 'Review recorded counts and independent recounts for this drawer.',
+  loadSaved: 'Load saved counts',
+  noSaved: 'No saved counts on this page.',
+  savedRecord: 'Saved count',
+  saveCount: 'Save count for independent review',
+  saveCountHelp:
+    'Saving requires an explanation and a one-day assignment. Current book totals are loaded again when you save.',
+  savedAtRead:
+    'These saved amounts use the book totals observed when the count was recorded.',
+  savedCsv: 'Export saved count',
+  savedCountError:
+    'The count action was not confirmed. Reload saved counts before retrying.',
+  countUnavailable: 'Amount unavailable',
+  reviewCount: 'Review saved count',
+  independentCount: 'Independent physical count',
+  reviewNote: 'Review explanation',
+  reviewedAt: 'Reviewed at',
+  reviewRequired:
+    'Enter a review explanation and your independent count before verification.',
+  verifyCount: 'Verify matching count',
+  rejectCount: 'Reject count',
+  countChanged:
+    'The book totals or assignment changed. Preserve this record and record a new count.',
+  zeroVariance:
+    'Both recorded and independently counted cash must exactly match book cash.',
+  notClosed: 'Count verification does not lock or close a day.',
+  awaiting_verification: 'Awaiting independent verification',
+  variance_unresolved: 'Unresolved cash variance',
+  verified: 'Count independently verified',
+  rejected: 'Count rejected',
+
   countTitle: 'Physical cash-count worksheet',
   countHelp:
     'Confirm the currency precision, count physical cash and compare it with the loaded assignment balance. Refresh totals after any cash movement.',
