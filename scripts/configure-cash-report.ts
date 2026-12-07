@@ -1,16 +1,24 @@
 import { Fineract } from '../apps/api/src/fineract.js';
 import {
+  cashCustodyReport,
+  inspectCashCustodyReport,
+  installCashCustodyReport,
+} from '../apps/api/src/sacco-cash-custody.js';
+import {
   inspectCashReport,
   installCashReport,
 } from '../apps/api/src/sacco-report-setup.js';
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--help') {
   console.log(
-    'Configure the versioned native cashier read report. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback development additionally requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
+    'Configure the versioned native cashier read report; add --custody for original-maker custody evidence. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback development additionally requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
   );
 } else {
   try {
-    if (args.length > 1 || (args.length === 1 && args[0] !== '--apply'))
+    if (
+      args.some((a) => !['--apply', '--custody'].includes(a)) ||
+      new Set(args).size !== args.length
+    )
       throw new Error('arguments');
     const url = process.env['CASH_REPORT_ENDPOINT'],
       tenant = process.env['CASH_REPORT_TENANT'],
@@ -24,13 +32,22 @@ if (args.length === 1 && args[0] === '--help') {
       { username, password },
     );
     const request = native.request.bind(native);
-    const result =
-      args[0] === '--apply'
-        ? await installCashReport(request)
-        : await inspectCashReport(request);
+    const result = args.includes('--apply')
+      ? await (
+          args.includes('--custody')
+            ? installCashCustodyReport
+            : installCashReport
+        )(request)
+      : await (
+          args.includes('--custody')
+            ? inspectCashCustodyReport
+            : inspectCashReport
+        )(request);
     console.log(
       JSON.stringify({
-        report: 'Yapesa Cashier Cash v1',
+        report: args.includes('--custody')
+          ? cashCustodyReport.name
+          : 'Yapesa Cashier Cash v1',
         status: result.status,
         ...('created' in result ? { created: result.created } : {}),
         financialRecordsPosted: 0,

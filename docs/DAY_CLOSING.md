@@ -10,6 +10,41 @@ The existing `Yapesa Cashier Cash v1` read adapter fixes the pinned native summa
 last-day return omission. Its creator-based customer cash attribution is not yet
 sufficient evidence for the original-teller custody decision.
 
+## Current original-maker review
+
+The cashier transaction list now offers a read-only custody review for supported
+savings deposits/withdrawals and loan disbursements/repayments. The versioned
+`Yapesa Cash Custody v1` report joins the actual domain transaction to its native
+command by action, entity, office, parent account and transaction reference. It
+requires native processed status `1`, result status `200` and matching serialized
+result references. A disbursement uses the loan resource and transaction
+subresource; a repayment uses its transaction resource. Ambiguous/missing audit
+rows, an unsettled result, reversals, transfers, a noncash/unspecified payment
+method or an out-of-assignment date cannot establish custody.
+
+The review identifies the original maker separately from the checker and domain
+row creator. It shows whether the maker's **current** native employee link matches
+the selected drawer. Parent teller, branch and own-employee access are checked
+before running the report. Only managers and tellers receive the dedicated report
+permission; the general report API cannot bypass the drawer check. Report name,
+SQL, enabled state and report type must exactly match the installed contract.
+
+This is observed identity/assignment evidence, not a historical employment
+snapshot or proof of a physical handover. In particular, a native administrator
+can change an employee link after a transaction. Durable admission-time staff and
+drawer snapshots remain required for close acceptance. The review does not alter
+the existing creator-based summary, count/recount records or any financial entry.
+Shares, client charges, correction/refund paths, missing-payment classifications
+and unknown native mappings remain outside this review and must block a complete
+day-close assessment until separately resolved. Do not silently omit them.
+
+Use the existing private operator environment described by
+`node --import tsx scripts/configure-cash-report.ts --help`. Add `--custody` to
+inspect this contract and `--custody --apply` to install it. Inspection is the
+default. Re-run the current staff permission plan after installation so eligible
+individual roles receive the new read permission. No setup changes financial
+records, and the tool never automatically retries a lost write acknowledgement.
+
 ## Confirmed native contracts
 
 The pinned 1.12.0 source supplies the following distinctions. Keep them explicit

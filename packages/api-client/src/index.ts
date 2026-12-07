@@ -394,6 +394,16 @@ export const api = {
     request<SaccoJson>(
       `/api/saccos/${id}/tellers/${teller}/cashiers?${new URLSearchParams(query)}`,
     ),
+  saccoCashCustody: (
+    id: string,
+    teller: string,
+    cashier: string,
+    source: 'savings' | 'loan',
+    transaction: string,
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/custody/${source}/${transaction}`,
+    ),
   saccoReportDefinition: (id: string, report: string) =>
     request<SaccoReportDefinition>(`/api/saccos/${id}/reports/${report}`),
   saccoRunReport: (

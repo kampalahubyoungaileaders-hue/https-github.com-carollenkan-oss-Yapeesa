@@ -10,6 +10,10 @@ import {
 } from '../apps/web/src/board-dashboard.ts';
 import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
 import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
+import {
+  cashCustodyReport,
+  installCashCustodyReport,
+} from '../apps/api/src/sacco-cash-custody.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
@@ -294,6 +298,8 @@ try {
   const reportRequest = root.request.bind(root);
   assert.equal((await installCashReport(reportRequest)).created, true);
   assert.equal((await installCashReport(reportRequest)).created, false);
+  assert.equal((await installCashCustodyReport(reportRequest)).created, true);
+  assert.equal((await installCashCustodyReport(reportRequest)).created, false);
   assert.equal((await installKycTable(root.request.bind(root))).created, true);
   assert.equal((await installKycTable(root.request.bind(root))).created, false);
   const allPermissions = await native(root, 'GET', 'permissions'),
@@ -338,6 +344,7 @@ try {
     ...kycNativePermissions,
     'READ_REPORT',
     `READ_${cashierCashReport.name}`,
+    `READ_${cashCustodyReport.name}`,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
     'READ_LOANPRODUCT',
@@ -723,7 +730,7 @@ try {
     deposit.command,
   );
   assert.deepEqual(replay, deposit.result);
-  await check(deposit);
+  const depositTransaction = await check(deposit);
   assert.equal(await balance(), '100000');
   await ok('maker', 'POST', `/api/saccos/${org}/commands`, deposit.command);
   assert.equal(await balance(), '100000', 'A replay must not duplicate cash');
@@ -794,7 +801,7 @@ try {
     fineractMinor((await loan()).summary.principalOutstanding, 0),
     '100000',
   );
-  await check(repayment);
+  const repaymentTransaction = await check(repayment);
   const settled = await loan();
   assert.equal(fineractMinor(settled.summary.totalOutstanding, 0), '0');
   assert.equal(settled.status.closedObligationsMet, true);
@@ -1309,6 +1316,95 @@ try {
   await native(root, 'PUT', `users/${checker.userId}`, {
     staffId: checker.staffId,
   });
+  stage =
+    'native original-maker custody evidence, distinct from transaction creator';
+  const custody = (
+    source,
+    transaction,
+    drawer = cashierId,
+    parent = tellerId,
+  ) =>
+    ok(
+      'checker',
+      'GET',
+      `/api/saccos/${org}/tellers/${parent}/cashiers/${drawer}/custody/${source}/${transaction}`,
+    );
+  const depositCustody = await custody('savings', depositTransaction);
+  assert.equal(depositCustody.maker, maker.userId);
+  assert.equal(depositCustody.checker, checker.userId);
+  assert.equal(depositCustody.transaction_creator, checker.userId);
+  assert.equal(depositCustody.maker_staff, maker.staffId);
+  assert.equal(depositCustody.belongs_to_drawer, true);
+  assert.equal(depositCustody.closed, false);
+  assert.equal(fineractMinor(depositCustody.amount, 0), '100000');
+  const checkerDrawer = await custody(
+    'savings',
+    depositTransaction,
+    otherCashierId,
+  );
+  assert.equal(
+    checkerDrawer.belongs_to_drawer,
+    false,
+    'A checker-created native row is not proof of physical custody in the checker drawer',
+  );
+  assert.equal(checkerDrawer.maker, maker.userId);
+  const repaymentCustody = await custody('loan', repaymentTransaction);
+  assert.equal(repaymentCustody.action, 'REPAYMENT');
+  assert.equal(repaymentCustody.account, loanId);
+  assert.equal(repaymentCustody.belongs_to_drawer, true);
+  const historicalTeller = await execute('teller.create', {
+    officeId: office,
+    name: `${prefix} history`,
+    startDate: start,
+    endDate: start,
+    status: '300',
+  });
+  const historicalCashier = await execute(
+    'cashier.assign',
+    {
+      staffId: maker.staffId,
+      startDate: start,
+      endDate: start,
+      isFullDay: 'true',
+    },
+    historicalTeller,
+  );
+  const disbursementTransaction = activeLoan.transactions.find(
+    (t) => t.type.id === '1',
+  )?.id;
+  assert.match(disbursementTransaction, /^[1-9]\d*$/);
+  const disbursementCustody = await custody(
+    'loan',
+    disbursementTransaction,
+    historicalCashier,
+    historicalTeller,
+  );
+  assert.equal(disbursementCustody.action, 'DISBURSE');
+  assert.equal(disbursementCustody.account, loanId);
+  assert.equal(disbursementCustody.transaction, disbursementTransaction);
+  assert.equal(fineractMinor(disbursementCustody.amount, 0), '100000');
+  assert.equal(
+    (
+      await call(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/custody/loan/${disbursementTransaction}`,
+      )
+    ).statusCode,
+    409,
+    'A movement outside the selected assignment dates is not attributed to that drawer',
+  );
+  assert.equal(
+    (
+      await call(
+        'member',
+        'GET',
+        `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/custody/savings/${depositTransaction}`,
+      )
+    ).statusCode,
+    403,
+  );
+  stage = 'native teller allocations, own drawer scope and settlement';
   const cashSummary = async () =>
     ok(
       'maker',

@@ -1,4 +1,5 @@
 import SavedCashCounts from './SavedCashCounts';
+import CashCustody from './CashCustody';
 import { useEffect, useRef, useState } from 'react';
 import CashCountWorksheet from './CashCountWorksheet';
 import { api, type SaccoJson } from '@yapesa/api-client';
@@ -181,6 +182,7 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
             end={text(assignment['endDate'])}
           />
           <SavedCashCounts org={org} teller={teller} cashier={cashier} />
+          <p>{s.custodyHelp}</p>
           <div className="table-wrap">
             <table>
               <thead>
@@ -189,6 +191,7 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
                   <th>{s.type}</th>
                   <th>{s.amount}</th>
                   <th>{s.note}</th>
+                  <th>{s.custodyTitle}</th>
                 </tr>
               </thead>
               <tbody>
@@ -198,6 +201,15 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
                     <td>{text(r['txnType'])}</td>
                     <td>{text(r['txnAmount'])}</td>
                     <td>{text(r['txnNote'])}</td>
+                    <td>
+                      <CashCustody
+                        key={`${org}:${teller}:${cashier}:${text(r['reference'])}`}
+                        org={org}
+                        teller={teller}
+                        cashier={cashier}
+                        reference={text(r['reference'])}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>

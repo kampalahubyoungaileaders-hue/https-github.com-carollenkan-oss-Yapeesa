@@ -1,4 +1,19 @@
 export const saccoTellerText = {
+  custody: 'Review cash custody',
+  custodyTitle: 'Cash movement custody',
+  custodyHelp:
+    'Identify the original recorder and approving manager for a customer cash movement before reconciling the drawer.',
+  custodyMaker: 'Originally recorded by',
+  custodyChecker: 'Approved by',
+  custodyMatch:
+    'The original recorder is currently linked to this drawer’s employee.',
+  custodyMismatch:
+    'The original maker is not the employee assigned to this drawer. Investigate this movement before using these totals for a cash count.',
+  custodyError:
+    'Cash custody could not be verified. Check the audit, payment method, transaction date and cashier assignment before counting this movement.',
+  custodyLimit:
+    'This review does not change the book totals, record a physical count or close a day.',
+  custodyReference: 'Evidence reference',
   savedTitle: 'Saved cash counts',
   ownCountOnly:
     'Only the employee assigned to this drawer can record its count.',

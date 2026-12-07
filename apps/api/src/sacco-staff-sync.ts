@@ -1,4 +1,5 @@
 import { kycNativePermissions } from './kyc-native.js';
+import { cashCustodyReport } from './sacco-cash-custody.js';
 import { createHash } from 'node:crypto';
 import { ApiError, object } from './backend.js';
 import { saccoOperations } from './sacco-catalog.js';
@@ -77,6 +78,11 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
     available.has(`READ_${cashierCashReport.name}`)
   )
     codes.add(`READ_${cashierCashReport.name}`);
+  if (
+    ['manager', 'teller'].includes(role) &&
+    available.has(`READ_${cashCustodyReport.name}`)
+  )
+    codes.add(`READ_${cashCustodyReport.name}`);
   for (const op of saccoOperations.filter(
     (o) => o.roles.includes(role) && !o.checker && !o.quote,
   )) {

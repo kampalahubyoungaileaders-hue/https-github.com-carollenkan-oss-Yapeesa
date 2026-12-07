@@ -1,4 +1,5 @@
 import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
+import { cashCustodyReport, readCashCustody } from './sacco-cash-custody.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
@@ -584,6 +585,7 @@ export function registerSacco(
           (row) =>
             typeof row['reportName'] === 'string' &&
             row['reportName'] !== cashierCashReport.name &&
+            row['reportName'] !== cashCustodyReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
               [
@@ -673,6 +675,48 @@ export function registerSacco(
     );
     return { c, read, assignment: scope.cashier };
   }
+  app.get<{
+    Params: {
+      id: string;
+      teller: string;
+      cashier: string;
+      source: string;
+      transaction: string;
+    };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/custody/:source/:transaction',
+    {
+      schema: {
+        params: obj({
+          id: uuid,
+          teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+          cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+          source: { type: 'string', enum: ['savings', 'loan'] },
+          transaction: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+        }),
+        response: {
+          200: { type: 'object', additionalProperties: true },
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) => {
+      const p = request.params;
+      const { c } = await countContext(
+        await authorise(request, reply),
+        p.id,
+        p.teller,
+        p.cashier,
+      );
+      return readCashCustody(
+        (method, path, body, key) => c.client.request(method, path, body, key),
+        c.permissions,
+        p.source,
+        p.transaction,
+        p.cashier,
+      );
+    },
+  );
   async function countBook(
     org: string,
     teller: string,
@@ -967,7 +1011,11 @@ export function registerSacco(
     )
       throw new ApiError(403, 'PERMISSION_DENIED');
     const raw = object(await c.client.request('GET', `reports/${id(report)}`));
-    if (raw['reportName'] === cashierCashReport.name)
+    if (
+      [cashierCashReport.name, cashCustodyReport.name].some(
+        (name) => name === raw['reportName'],
+      )
+    )
       throw new ApiError(403, 'PERMISSION_DENIED');
     const definition = reportDefinition(raw, c.permissions);
     if (!reportRoleAllowed(c.roles, definition.category))

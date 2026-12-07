@@ -49,6 +49,29 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
       });
     if (path.endsWith('/records/tellers'))
       return route.fulfill({ json: [{ id: '7', name: 'Fixture teller' }] });
+    if (path.includes('/custody/')) {
+      if (path.endsWith('/loan/123'))
+        return route.fulfill({
+          status: 409,
+          json: { error: 'SACCO_CASH_CUSTODY_UNVERIFIED' },
+        });
+      expect(path).toBe(
+        `/api/saccos/${org}/tellers/7/cashiers/${cashier}/custody/savings/9007199254740994`,
+      );
+      return route.fulfill({
+        json: {
+          source_contract: 'verified-native-cash-custody-v1',
+          belongs_to_drawer: true,
+          maker_name: 'Synthetic original maker',
+          checker_name: 'Synthetic approving manager',
+          amount: '0.25',
+          currency: 'UGX',
+          day: '2026-12-06',
+          evidence_hash: 'a'.repeat(64),
+          closed: false,
+        },
+      });
+    }
     if (path.endsWith('/tellers/7/cashiers')) {
       reads.push(url.search);
       const assignment = {
@@ -75,13 +98,22 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
           netCash: '5.20',
           cashierTransactions: {
             totalFilteredRecords: '51',
-            pageItems: Array.from({ length: offset === '0' ? 50 : 1 }, () => ({
-              txnDate: ['2026', '12', '6'],
-              txnType: { value: 'Allocation' },
-              txnAmount: offset === '0' ? '0.25' : '5.20',
-              txnNote:
-                offset === '0' ? 'First page fixture' : 'Final fixture row',
-            })),
+            pageItems: Array.from(
+              { length: offset === '0' ? 50 : 1 },
+              (_, i) => ({
+                reference:
+                  offset === '0'
+                    ? i === 0
+                      ? 'savings:9007199254740994'
+                      : `cashier:${i + 1}`
+                    : 'loan:123',
+                txnDate: ['2026', '12', '6'],
+                txnType: { value: 'Allocation' },
+                txnAmount: offset === '0' ? '0.25' : '5.20',
+                txnNote:
+                  offset === '0' ? 'First page fixture' : 'Final fixture row',
+              }),
+            ),
           },
         },
       });
@@ -132,7 +164,36 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   ).toHaveCount(0);
   await count.getByRole('button', { name: 'Compare cash count' }).click();
   await expect(count.getByText('Balanced', { exact: true })).toBeVisible();
+  await panel
+    .getByRole('button', { name: 'Review cash custody', exact: true })
+    .click();
+  const custody = panel.getByRole('region', {
+    name: 'Cash movement custody',
+    exact: true,
+  });
+  await expect(
+    custody.getByText('Synthetic original maker', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    custody.getByText('Synthetic approving manager', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    custody.getByText(
+      'This review does not change the book totals, record a physical count or close a day.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await panel.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(custody).toHaveCount(0);
+  await panel
+    .getByRole('button', { name: 'Review cash custody', exact: true })
+    .click();
+  await expect(
+    panel.getByText(
+      'Cash custody could not be verified. Check the audit, payment method, transaction date and cashier assignment before counting this movement.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   await expect(
     count.getByLabel('Physical cash counted', { exact: true }),
   ).toHaveValue('');
