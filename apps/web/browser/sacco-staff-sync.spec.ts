@@ -96,17 +96,12 @@ test('administrator preserves an interrupted staff plan and reconciles the saved
       exact: true,
     })
     .click();
-  const panel = page
-    .locator('section')
-    .filter({
-      has: page.getByRole('heading', {
-        name: 'Synchronise accounting staff access',
-        exact: true,
-      }),
-    })
-    .last();
+  const panel = page.getByRole('region', {
+    name: 'Synchronise accounting staff access',
+    exact: true,
+  });
   await panel
-    .getByLabel('Staff organisation', { exact: true })
+    .getByRole('combobox', { name: 'Staff organisation', exact: true })
     .selectOption(org);
   await panel.getByLabel('Staff person', { exact: true }).selectOption(person);
   await panel

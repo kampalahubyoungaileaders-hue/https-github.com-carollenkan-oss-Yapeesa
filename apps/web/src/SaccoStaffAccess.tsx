@@ -255,7 +255,7 @@ export default function SaccoStaffAccess(props: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <section>
+    <section aria-label={s.title}>
       <button
         className="button"
         aria-expanded={open}

@@ -7,7 +7,11 @@ import {
   staffStepKey,
   type StaffSyncPlan,
 } from './sacco-staff-sync.js';
-import { openStaffSecret, sealStaffSecret } from './sacco-staff-job.js';
+import {
+  openStaffSecret,
+  sealStaffSecret,
+  generatedNativePassword,
+} from './sacco-staff-job.js';
 import type { FineractValue } from './fineract.js';
 const plan: StaffSyncPlan = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -223,4 +227,10 @@ test('job secret encryption and step keys bind the exact job and operation', () 
     staffStepKey(plan.id, 'create-user'),
     staffStepKey(plan.id, 'revoke/3'),
   );
+});
+
+test('generated native credentials satisfy the pinned strong policy without relaxing it', () => {
+  const policy =
+    /^(?!.*(.)\1)(?!.*\s)(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[^\w\s]).{12,50}$/;
+  for (let i = 0; i < 128; i++) assert.match(generatedNativePassword(), policy);
 });

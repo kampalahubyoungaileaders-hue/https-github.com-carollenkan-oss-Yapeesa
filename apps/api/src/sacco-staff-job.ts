@@ -55,6 +55,13 @@ export function openStaffSecret(
     throw new ApiError(409, 'SACCO_STAFF_SECRET_UNAVAILABLE');
   }
 }
+export function generatedNativePassword() {
+  let value: string;
+  do {
+    value = `Q7!${randomBytes(18).toString('base64url')}a`;
+  } while (/(.)\1|\s/.test(value));
+  return value;
+}
 export async function runSaccoStaffJob(
   backend: Backend,
   token: string,
@@ -72,7 +79,7 @@ export async function runSaccoStaffJob(
       p_credential: sealStaffSecret(
         {
           username: `yp_${id.replaceAll('-', '')}`,
-          password: `Yp7!${randomBytes(32).toString('hex')}`,
+          password: generatedNativePassword(),
         },
         config.cookieKey,
         id,
