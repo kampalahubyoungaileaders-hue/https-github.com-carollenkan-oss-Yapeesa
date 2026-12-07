@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import {
   boardMetrics,
   boardBalanced,
@@ -1483,11 +1484,130 @@ try {
     ),
     'Native self-service must deny another client account',
   );
+  stage = 'private member identity evidence and independent KYC review';
+  const kycUrl = `/api/member/institutions/${org}/kyc`,
+    staffKycUrl = `/api/saccos/${org}/kyc/${clientId}`;
+  const documentBytes = Buffer.from(
+      '%PDF-1.7\nSynthetic local identity evidence only',
+    ),
+    uploadIdentity = {
+      request_id: v7(),
+      category: 'identity_front',
+      mime: 'application/pdf',
+      content: documentBytes.toString('base64'),
+      expires: null,
+    };
+  assert.equal(
+    (
+      await call('member', 'POST', kycUrl + '/documents', {
+        ...uploadIdentity,
+        mime: 'text/html',
+      })
+    ).statusCode,
+    400,
+  );
+  const identityDocument = await ok(
+    'member',
+    'POST',
+    kycUrl + '/documents',
+    uploadIdentity,
+  );
+  assert.deepEqual(
+    await ok('member', 'POST', kycUrl + '/documents', uploadIdentity),
+    identityDocument,
+  );
+  const documentCopy = await ok(
+    'checker',
+    'GET',
+    staffKycUrl + '/documents/' + identityDocument.id,
+  );
+  assert.deepEqual(Buffer.from(documentCopy.content, 'base64'), documentBytes);
+  const identitySubmission = {
+    request_id: v7(),
+    documents: [identityDocument.id],
+    profile: {
+      identity_type: 'national_id',
+      identity_number: '0000123456789',
+      address: 'Synthetic village',
+      town: 'Synthetic town',
+      country: 'UG',
+      next_of_kin: {
+        name: 'Synthetic contact',
+        phone: '+256700123456',
+        relationship: 'Sibling',
+        consent: true,
+      },
+      consent: true,
+    },
+  };
+  const submittedIdentity = await ok(
+    'member',
+    'POST',
+    kycUrl + '/submissions',
+    identitySubmission,
+  );
+  const identityReview = await ok(
+    'checker',
+    'GET',
+    staffKycUrl + '/submissions/' + submittedIdentity.id,
+  );
+  assert.equal(identityReview.profile.identity_number, '0000123456789');
+  assert.equal(identityReview.current_evidence, identityReview.evidence_hash);
+  assert.equal(
+    (
+      await call(
+        'checker',
+        'POST',
+        staffKycUrl + '/submissions/' + submittedIdentity.id + '/review',
+        {
+          review_hash: identityReview.review_hash,
+          approved: true,
+          note: 'Explicit comparison required',
+          identity_confirmed: false,
+        },
+      )
+    ).statusCode,
+    400,
+  );
+  const reviewIdentity = {
+    review_hash: identityReview.review_hash,
+    approved: true,
+    note: 'Independent synthetic identity and document comparison',
+    identity_confirmed: true,
+  };
+  await ok(
+    'checker',
+    'POST',
+    staffKycUrl + '/submissions/' + submittedIdentity.id + '/review',
+    reviewIdentity,
+  );
+  await ok(
+    'checker',
+    'POST',
+    staffKycUrl + '/submissions/' + submittedIdentity.id + '/review',
+    reviewIdentity,
+  );
+  const ownIdentity = await ok('member', 'GET', kycUrl);
+  assert.equal(ownIdentity.documents.length, 1);
+  assert.equal(ownIdentity.submissions[0].status, 'reviewed');
+  assert(!JSON.stringify(ownIdentity).includes('ciphertext'));
+  assert(!JSON.stringify(ownIdentity).includes('0000123456789'));
+  assert.equal(
+    (
+      await call(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/kyc/${otherClient}/documents/${identityDocument.id}`,
+      )
+    ).statusCode,
+    403,
+  );
   await ok('checker', 'POST', bindingUrl, {
     action: 'revoke',
     reason: 'Disposable member online access revocation',
   });
   assert.deepEqual(await ok('member', 'GET', '/api/member/institutions'), []);
+  assert.equal((await call('member', 'GET', kycUrl)).statusCode, 403);
   assert.equal(
     (
       await call(

@@ -1,3 +1,22 @@
+import {
+  kycPath,
+  type KycScope,
+  type KycList,
+  type KycDetail,
+  type KycUpload,
+  type KycSubmit,
+} from './kyc.js';
+export type {
+  KycScope,
+  KycList,
+  KycDetail,
+  KycUpload,
+  KycSubmit,
+  KycProfile,
+  KycDocument,
+  KycSubmission,
+  KycCategory,
+} from './kyc.js';
 import type {
   MemberInstitution,
   MemberCandidate,
@@ -219,6 +238,39 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  kycList: (scope: KycScope) => request<KycList>(kycPath(scope)),
+  kycUpload: (scope: KycScope, body: KycUpload) =>
+    request<{ id: string; hash: string; removed?: boolean }>(
+      kycPath(scope) + '/documents',
+      body,
+    ),
+  kycDocument: (scope: KycScope, id: string) =>
+    request<{ content: string; mime: string; size: number; filename: string }>(
+      kycPath(scope) + '/documents/' + encodeURIComponent(id),
+    ),
+  kycSubmit: (scope: KycScope, body: KycSubmit) =>
+    request<{ id: string; review_hash: string }>(
+      kycPath(scope) + '/submissions',
+      body,
+    ),
+  kycDetail: (scope: KycScope, id: string) =>
+    request<KycDetail>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id),
+    ),
+  kycReview: (
+    scope: KycScope,
+    id: string,
+    body: {
+      review_hash: string;
+      approved: boolean;
+      note: string;
+      identity_confirmed: boolean;
+    },
+  ) =>
+    request<{ id: string; reviewed: boolean }>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/review',
+      body,
+    ),
   memberStatementPdf: (
     org: string,
     kind: 'savings' | 'loans' | 'shares',

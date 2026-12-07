@@ -1,3 +1,4 @@
+import KycWorkspace from './KycWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import {
   api,
@@ -399,6 +400,7 @@ export default function MemberAccounts({
             })}
         </section>
       )}
+      {org && <KycWorkspace key={`kyc/${org}`} org={org} />}
       {detail && (
         <MemberRecordView
           key={`${org}/${detail.generated}`}

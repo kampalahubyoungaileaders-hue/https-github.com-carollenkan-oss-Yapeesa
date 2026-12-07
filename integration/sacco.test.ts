@@ -1195,6 +1195,218 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
   }[];
   assert.equal(own.length, 1);
   assert.equal(own[0]!.id, org);
+  // KYC payloads remain private; these are synthetic sealed placeholders for
+  // database-boundary tests. HTTP/native acceptance separately tests encryption.
+  const kycBase = { p_org: org, p_client: '123', p_evidence: 'a'.repeat(64) },
+    documentId = v7(),
+    submissionId = v7();
+  const uploadKyc = {
+    ...kycBase,
+    p_action: 'upload',
+    p_id: documentId,
+    p_category: 'identity_front',
+    p_mime: 'application/pdf',
+    p_size: 64,
+    p_file_hash: '1'.repeat(64),
+    p_metadata: '2'.repeat(64),
+    p_ciphertext: 'X'.repeat(128),
+  };
+  assert.equal((await rpc('sacco_kyc', uploadKyc, member, false)).status, 403);
+  assert.equal((await rpc('sacco_kyc', uploadKyc, foreign)).status, 403);
+  assert.equal(
+    (await rpc('sacco_kyc', { ...uploadKyc, p_client: '124' }, member)).status,
+    403,
+  );
+  assert.equal((await rpc('sacco_kyc', uploadKyc, member)).status, 200);
+  assert.equal((await rpc('sacco_kyc', uploadKyc, member)).status, 200);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...uploadKyc, p_file_hash: '3'.repeat(64) },
+        member,
+      )
+    ).status,
+    409,
+  );
+  const submitKyc = {
+    ...kycBase,
+    p_action: 'submit',
+    p_id: submissionId,
+    p_documents: [documentId],
+    p_profile_hash: '4'.repeat(64),
+    p_metadata: '5'.repeat(64),
+    p_ciphertext: 'Y'.repeat(128),
+  };
+  const submittedKyc = await rpc('sacco_kyc', submitKyc, member);
+  assert.equal(submittedKyc.status, 200);
+  assert.deepEqual(
+    (await rpc('sacco_kyc', submitKyc, member)).body,
+    submittedKyc.body,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...submitKyc, p_profile_hash: '6'.repeat(64) },
+        member,
+      )
+    ).status,
+    409,
+  );
+  const kycRead = await rpc(
+    'sacco_kyc',
+    { ...kycBase, p_action: 'list' },
+    member,
+  );
+  assert.equal(kycRead.status, 200);
+  assert(!JSON.stringify(kycRead.body).includes('ciphertext'));
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...kycBase, p_action: 'profile', p_id: submissionId },
+        foreign,
+      )
+    ).status,
+    403,
+  );
+  const reviewKyc = {
+    ...kycBase,
+    p_action: 'review',
+    p_id: submissionId,
+    p_review_hash: (submittedKyc.body as { review_hash: string }).review_hash,
+    p_approved: true,
+    p_note: 'Synthetic independent document comparison',
+  };
+  assert.equal((await rpc('sacco_kyc', reviewKyc, member)).status, 403);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...reviewKyc, p_user: '90002', p_evidence: 'b'.repeat(64) },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc', { ...reviewKyc, p_user: '90002' }, manager)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc', { ...reviewKyc, p_user: '90002' }, manager)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc', { ...reviewKyc, p_user: '88' }, teller)).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...reviewKyc, p_action: null, p_user: '90002' },
+        manager,
+      )
+    ).status,
+    400,
+  );
+  // A manager cannot review their own capture, including evidence they uploaded
+  // when another staff member assembled the submission.
+  const staffDocument = v7(),
+    staffSubmission = v7();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...uploadKyc, p_id: staffDocument, p_user: '88' },
+        teller,
+      )
+    ).status,
+    200,
+  );
+  const staffKyc = await rpc(
+    'sacco_kyc',
+    {
+      ...submitKyc,
+      p_id: staffSubmission,
+      p_documents: [staffDocument],
+      p_user: '88',
+    },
+    teller,
+  );
+  assert.equal(staffKyc.status, 200);
+  const staffKycReview = {
+    ...reviewKyc,
+    p_id: staffSubmission,
+    p_review_hash: (staffKyc.body as { review_hash: string }).review_hash,
+  };
+  assert.equal(
+    (await rpc('sacco_kyc', { ...staffKycReview, p_user: '88' }, teller))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc', { ...staffKycReview, p_user: '90002' }, manager))
+      .status,
+    200,
+  );
+  const expiredDocument = v7(),
+    expiredSubmission = v7();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...uploadKyc, p_id: expiredDocument, p_expires: '2000-01-01' },
+        member,
+      )
+    ).status,
+    200,
+  );
+  const expiredKyc = await rpc(
+    'sacco_kyc',
+    { ...submitKyc, p_id: expiredSubmission, p_documents: [expiredDocument] },
+    member,
+  );
+  assert.equal(expiredKyc.status, 200);
+  const expiredReview = {
+    ...reviewKyc,
+    p_id: expiredSubmission,
+    p_review_hash: (expiredKyc.body as { review_hash: string }).review_hash,
+    p_user: '90002',
+  };
+  assert.equal((await rpc('sacco_kyc', expiredReview, manager)).status, 409);
+  assert.equal(
+    (await rpc('sacco_kyc', { ...expiredReview, p_approved: false }, manager))
+      .status,
+    200,
+  );
+  for (const table of [
+    'sacco_kyc_document',
+    'sacco_kyc_submission',
+    'sacco_kyc_review',
+    'sacco_kyc_document_content',
+    'sacco_kyc_profile_content',
+  ]) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'SELECT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () =>
+        db.query(
+          `update private.${table} set ${table === 'sacco_kyc_review' ? 'note=note' : table.endsWith('_content') ? 'ciphertext=ciphertext' : 'client_id=client_id'}`,
+        ),
+      (e) => (e as { code: string }).code === '55000',
+    );
+  }
   assert(!JSON.stringify(own).includes('credential'));
   assert.deepEqual((await rpc('sacco_member_context', {}, foreign)).body, []);
   assert.equal(

@@ -1,3 +1,4 @@
+import KycWorkspace from './KycWorkspace';
 import MemberLinkAccess from './MemberLinkAccess';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -858,7 +859,10 @@ export default function SaccoWorkspace({
         )}
       {summary?.linked &&
         catalog?.operations.some((o) => o.id === 'checker.approve') && (
-          <MemberLinkAccess key={`member-access/${org}`} org={org} />
+          <>
+            <MemberLinkAccess key={`member-access/${org}`} org={org} />
+            <KycWorkspace key={`kyc/${org}`} org={org} staff />
+          </>
         )}
       {summary?.linked &&
         catalog?.resources.some((r) => r.id === 'tellers') && (

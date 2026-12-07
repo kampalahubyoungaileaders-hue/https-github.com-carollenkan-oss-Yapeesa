@@ -4,6 +4,7 @@ export interface ApiConfig {
   pinPepper: string;
   gatewayKey: string;
   cookieKey: Buffer;
+  kycKey?: Buffer;
   webOrigin: string;
   secureCookies: boolean;
   trustedProxyHops?: number;
@@ -54,6 +55,8 @@ export function readConfig(): ApiConfig | undefined {
     throw new Error('Invalid TRUSTED_PROXY_HOPS');
   if (env['NODE_ENV'] === 'production' && !origin.startsWith('https://'))
     throw new Error('Production WEB_ORIGIN requires HTTPS');
+  if (env['KYC_STORAGE_KEY'] && !/^[a-f0-9]{64}$/i.test(env['KYC_STORAGE_KEY']))
+    throw new Error('KYC_STORAGE_KEY must be 32 random bytes in hex');
   let fineractInstances: ApiConfig['fineractInstances'];
   if (env['FINERACT_INSTANCES']) {
     const raw: unknown = JSON.parse(env['FINERACT_INSTANCES']);
@@ -135,6 +138,9 @@ export function readConfig(): ApiConfig | undefined {
     pinPepper: env['PIN_PEPPER']!,
     gatewayKey: env['AUTH_GATEWAY_KEY']!,
     cookieKey: Buffer.from(env['SESSION_COOKIE_KEY']!, 'hex'),
+    ...(env['KYC_STORAGE_KEY']
+      ? { kycKey: Buffer.from(env['KYC_STORAGE_KEY'], 'hex') }
+      : {}),
     webOrigin: origin,
     secureCookies: env['NODE_ENV'] === 'production',
     trustedProxyHops,

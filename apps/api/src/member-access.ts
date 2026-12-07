@@ -1,3 +1,4 @@
+import { registerKyc } from './kyc.js';
 import { memberStatement } from './member-statement.js';
 import { renderNativeReport } from './sacco-reports.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -23,6 +24,7 @@ type Authorise = (
   reply: FastifyReply,
 ) => Promise<MemberSession>;
 interface NativeStaff {
+  version: string;
   roles: string[];
   userId: string;
   officeId: unknown;
@@ -365,6 +367,7 @@ export function registerMemberAccess(
       client,
       bound,
       organisationName: textField(c, 'organisation_name'),
+      version: textField(c, 'version'),
     };
   }
   app.get<{
@@ -430,6 +433,13 @@ export function registerMemberAccess(
         .send(pdf);
     },
   );
+  registerKyc(app, config, {
+    authorise,
+    manager,
+    member,
+    profile,
+    rpc: deps.rpc,
+  });
   app.get(
     '/api/member/institutions',
     { schema: { response: { 200: result, ...errors } } },
