@@ -156,6 +156,15 @@ export function registerSacco(
       (auth['permissions'] as string[]).includes('ALL_FUNCTIONS')
     )
       throw new ApiError(403, 'FINERACT_INDIVIDUAL_STAFF_REQUIRED');
+    if (c.raw['managed_assignment']) {
+      const expected = object(c.raw['managed_assignment']);
+      if (
+        expected['person_id'] !== user.context.person_id ||
+        expected['version'] !== c.version
+      )
+        throw new ApiError(403, 'SACCO_MANAGED_IDENTITY_CHANGED');
+      verifyManagedReconnect(auth, expected);
+    }
     return {
       ...c,
       client,

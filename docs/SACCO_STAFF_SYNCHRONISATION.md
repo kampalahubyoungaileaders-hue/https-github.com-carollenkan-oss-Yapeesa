@@ -68,3 +68,11 @@ checks the employee, office and exact permission bounds before restoring the lin
 Role-job creation erases recovery material in the same transaction as quarantine.
 Restoring a link consumes the recovery copy. Manual staff accounts retain their
 existing password-based reconnect; no credential is returned to the browser.
+
+Managed assignment bounds also remain live on every brokered staff request. The
+core context supplies the latest completed role job and its office/employee
+bindings; native authentication must match the exact current role permission
+bounds. External native privilege changes are denied until they are reconciled
+through an explicit staff synchronisation. The native acceptance fixture adds an
+unrequested user-management privilege, verifies denial and restores the original
+role before continuing.

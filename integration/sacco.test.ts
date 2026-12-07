@@ -1047,10 +1047,59 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).status,
     409,
   );
-  const finish = {
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        { p_action: 'release', p_id: staffPlan.request_id, p_lease: lease },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const releasedFinish = {
     p_action: 'finish',
     p_id: staffPlan.request_id,
     p_lease: lease,
+    p_user: '88',
+    p_username: `yp_${staffPlan.request_id.replaceAll('-', '')}`,
+    p_link: 'X'.repeat(64),
+  };
+  assert.equal(
+    (await rpc('sacco_staff_sync', releasedFinish, admin)).status,
+    409,
+    'A released lease cannot grant access',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        { ...releasedFinish, p_action: null },
+        admin,
+      )
+    ).status,
+    400,
+  );
+  const activeStaffLease = v7();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        {
+          p_action: 'claim',
+          p_id: staffPlan.request_id,
+          p_lease: activeStaffLease,
+          p_credential: 'Z'.repeat(64),
+        },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const finish = {
+    p_action: 'finish',
+    p_id: staffPlan.request_id,
+    p_lease: activeStaffLease,
     p_user: '88',
     p_username: `yp_${staffPlan.request_id.replaceAll('-', '')}`,
     p_link: 'X'.repeat(64),
@@ -1148,6 +1197,23 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).rows[0].p,
     false,
   );
+  const assignedContext = await rpc('sacco_context', { p_org: org }, teller);
+  assert.equal(assignedContext.status, 200);
+  const liveAssignment = (
+    assignedContext.body as {
+      managed_assignment: {
+        user_id: string;
+        office: string;
+        staff: string;
+        roles: string[];
+      };
+    }
+  ).managed_assignment;
+  assert.equal(liveAssignment.user_id, '88');
+  assert.equal(liveAssignment.office, staffPlan.office);
+  assert.equal(liveAssignment.staff, staffPlan.staff);
+  assert.deepEqual(liveAssignment.roles, staffPlan.roles);
+  assert(!JSON.stringify(liveAssignment).includes('credential'));
   const stored = await db.query(
     'select completed_at,credential from private.sacco_staff_sync where id=$1',
     [staffPlan.request_id],

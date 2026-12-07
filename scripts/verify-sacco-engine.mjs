@@ -1908,6 +1908,40 @@ try {
   });
   assert.equal((await ok('maker', 'GET', `/api/saccos/${org}`)).linked, true);
   await ok('maker', 'GET', `/api/saccos/${org}/catalog`);
+  stage = 'live managed native permission drift denial';
+  const managedNativeUser = (await native(root, 'GET', 'users')).find(
+    (u) => u.username === generatedName,
+  );
+  const managedDetails = await native(
+    root,
+    'GET',
+    `users/${managedNativeUser.id}`,
+  );
+  assert.equal(managedDetails.selectedRoles.length, 1);
+  const managedRoleId = managedDetails.selectedRoles[0].id;
+  const managedRolePermissions = await native(
+    root,
+    'GET',
+    `roles/${managedRoleId}/permissions`,
+  );
+  const managedPermissionFlags = Object.fromEntries(
+    managedRolePermissions.permissionUsageData.map((p) => [p.code, p.selected]),
+  );
+  try {
+    await native(root, 'PUT', `roles/${managedRoleId}/permissions`, {
+      permissions: { ...managedPermissionFlags, CREATE_USER: true },
+    });
+    assert.equal(
+      (await call('maker', 'GET', `/api/saccos/${org}/catalog`)).statusCode,
+      403,
+      'Managed staff cannot retain undeclared native powers',
+    );
+  } finally {
+    await native(root, 'PUT', `roles/${managedRoleId}/permissions`, {
+      permissions: managedPermissionFlags,
+    });
+  }
+  await ok('maker', 'GET', `/api/saccos/${org}/catalog`);
   // Queueing a role revocation must erase the disconnected recovery material.
   await ok('maker', 'POST', `/api/saccos/${org}/disconnect`, {
     device_id: v7(),
