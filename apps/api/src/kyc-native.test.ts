@@ -54,12 +54,17 @@ function fixture() {
     if (path === 'datatables?apptable=m_client')
       return installed ? [{ registeredTableName: kycTableName }] : [];
     if (path === 'datatables' && method === 'POST') {
+      assert.equal(
+        (body as Record<string, unknown>)['entitySubType'],
+        'PERSON',
+      );
       installed = true;
       return { resourceId: '1' };
     }
     if (path === `datatables/${kycTableName}`)
       return {
         applicationTableName: 'm_client',
+        entitySubType: 'PERSON',
         registeredTableName: kycTableName,
         columnHeaderData: headers,
       };

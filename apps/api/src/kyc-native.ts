@@ -36,6 +36,7 @@ export async function inspectKycTable(request: KycNativeRequest) {
   const names = headers.map((c) => c['columnName']);
   if (
     table['applicationTableName'] !== 'm_client' ||
+    table['entitySubType'] !== 'PERSON' ||
     table['registeredTableName'] !== kycTableName ||
     names.length !== kycNativeColumns.length + 4 ||
     new Set(names).size !== names.length ||
@@ -85,6 +86,7 @@ export async function installKycTable(request: KycNativeRequest) {
       {
         datatableName: kycTableName,
         apptableName: 'm_client',
+        entitySubType: 'PERSON',
         multiRow: true,
         columns: kycNativeColumns.map((c) => ({
           name: c.name,
