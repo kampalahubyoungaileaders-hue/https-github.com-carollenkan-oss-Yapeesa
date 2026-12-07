@@ -1,4 +1,8 @@
 import {
+  registerKycRetentionPolicy,
+  registerKycRetentionStaff,
+} from './kyc-retention.js';
+import {
   inspectKycTable,
   kycNativePermissions,
   reconcileNativeKyc,
@@ -102,6 +106,7 @@ export function registerKyc(
   config: ApiConfig | undefined,
   deps: Dependencies,
 ) {
+  registerKycRetentionPolicy(app, deps);
   for (const staff of [false, true]) {
     const base = staff
       ? '/api/saccos/:id/kyc/:client'
@@ -121,7 +126,8 @@ export function registerKyc(
         evidence: string,
         nativeUser: string | null = null,
         nativeClient: Fineract | null = null,
-        permissions: string[] = [];
+        permissions: string[] = [],
+        nativeProfile: Record<string, unknown> | null = null;
       if (staff) {
         if (!p.client) throw new ApiError(400, 'CLIENT_REFERENCE_REQUIRED');
         const a = await deps.manager(request, reply, p.id);
@@ -131,7 +137,8 @@ export function registerKyc(
         nativeUser = a.c.userId;
         nativeClient = a.c.client;
         permissions = a.c.permissions;
-        evidence = memberFingerprint(await deps.profile(a.c, client));
+        nativeProfile = await deps.profile(a.c, client);
+        evidence = memberFingerprint(nativeProfile);
       } else {
         user = await deps.authorise(request, reply);
         const c = await deps.member(user, p.id);
@@ -176,10 +183,12 @@ export function registerKyc(
         scope,
         nativeClient,
         nativeUser,
+        nativeProfile,
         permissions,
         key: config.kycKey,
       };
     }
+    if (staff) registerKycRetentionStaff(app, { ...deps, actor });
     app.get<{ Params: Params }>(
       base,
       { schema: { params, response: { 200: result, ...errors } } },

@@ -1,3 +1,18 @@
+import type {
+  KycRetentionPolicy,
+  KycPolicyCommand,
+  KycRetentionView,
+  KycRetentionReview,
+  KycRetentionCommand,
+} from './kyc-retention.js';
+export type {
+  KycRetentionPolicy,
+  KycPolicyCommand,
+  KycRetentionView,
+  KycRetentionReview,
+  KycRetentionCommand,
+  KycBundle,
+} from './kyc-retention.js';
 import type { KycNativeReceipt } from './kyc.js';
 export type { KycNativeReceipt } from './kyc.js';
 import {
@@ -240,6 +255,23 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  kycRetentionPolicy: (org: string) =>
+    request<KycRetentionPolicy | null>(
+      `/api/admin/saccos/${encodeURIComponent(org)}/kyc-retention-policy`,
+    ),
+  kycSetRetentionPolicy: (org: string, body: KycPolicyCommand) =>
+    request<KycRetentionPolicy>(
+      `/api/admin/saccos/${encodeURIComponent(org)}/kyc-retention-policy`,
+      body,
+    ),
+  kycRetention: (scope: KycScope) =>
+    request<KycRetentionView>(kycPath(scope) + '/retention'),
+  kycRetentionReview: (scope: KycScope, id: string) =>
+    request<KycRetentionReview>(
+      kycPath(scope) + '/retention/' + encodeURIComponent(id),
+    ),
+  kycRetentionCommand: (scope: KycScope, body: KycRetentionCommand) =>
+    request<Record<string, unknown>>(kycPath(scope) + '/retention', body),
   kycNativeStatus: (scope: KycScope, id: string) =>
     request<KycNativeReceipt>(
       kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/native',

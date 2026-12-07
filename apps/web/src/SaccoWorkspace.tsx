@@ -84,6 +84,7 @@ function errorText(error: unknown) {
 }
 const optionsByField: Record<string, string[]> = {
   productId: ['productOptions'],
+  closureReasonId: ['narrations'],
   officeId: ['officeOptions', 'allowedOffices'],
   fieldOfficerId: ['fieldOfficerOptions', 'staffOptions'],
   paymentTypeId: ['paymentTypeOptions'],
@@ -641,6 +642,7 @@ export default function SaccoWorkspace({
     }
     let active = true;
     const query: Record<string, string> = { template: 'true' };
+    if (operation.id === 'member.close') query['operation'] = 'member.close';
     if (values['clientId']) query['client'] = values['clientId'];
     if (values['productId']) query['product'] = values['productId'];
     void api

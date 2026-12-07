@@ -1677,6 +1677,494 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       (e) => (e as { code: string }).code === '55000',
     );
   }
+  // Synthetic policy values exercise the mechanism; they are not legal defaults.
+  const retentionDay = new Date().toISOString().slice(0, 10),
+    retentionBase = {
+      p_org: org,
+      p_client: '123',
+      p_user: '88',
+      p_evidence: 'a'.repeat(64),
+      p_closed: retentionDay,
+    };
+  const policyArgs = {
+    p_org: org,
+    p_id: v7(),
+    p_days: 1,
+    p_reference: 'SYNTHETIC retention fixture; not a legal default',
+    p_reason: 'Disposable boundary acceptance',
+  };
+  assert.equal(
+    (await rpc('sacco_kyc_policy', policyArgs, manager)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_policy', policyArgs, admin, false)).status,
+    403,
+  );
+  const savedPolicy = await rpc('sacco_kyc_policy', policyArgs, admin);
+  assert.equal(savedPolicy.status, 200);
+  assert.deepEqual(
+    (await rpc('sacco_kyc_policy', policyArgs, admin)).body,
+    savedPolicy.body,
+  );
+  const retentionView = async () => {
+    const r = await rpc(
+      'sacco_kyc_retention',
+      { ...retentionBase, p_action: 'list' },
+      teller,
+    );
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body as {
+      view_hash: string;
+      can_propose: boolean;
+      held: boolean;
+      native_pending: boolean;
+      bundle: { documents: unknown[]; profiles: unknown[] };
+      proposals: { id: string; status: string }[];
+    };
+  };
+  const freshDisposal = async () => {
+    const view = await retentionView(),
+      args = {
+        ...retentionBase,
+        p_action: 'propose',
+        p_id: v7(),
+        p_reason: 'Synthetic closed-client retention basis',
+        p_hash: view.view_hash,
+      };
+    const r = await rpc('sacco_kyc_retention', args, teller);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return { args, hash: (r.body as { review_hash: string }).review_hash };
+  };
+  assert.equal((await retentionView()).can_propose, false);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        {
+          ...retentionBase,
+          p_action: 'propose',
+          p_id: v7(),
+          p_reason: 'Too early',
+          p_hash: (await retentionView()).view_hash,
+        },
+        teller,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_policy',
+        { ...policyArgs, p_id: v7(), p_days: 0 },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        { ...retentionBase, p_action: 'list' },
+        foreign,
+      )
+    ).status,
+    403,
+  );
+  let retentionCurrent = await retentionView();
+  assert.equal(retentionCurrent.can_propose, true);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        {
+          ...retentionBase,
+          p_action: 'propose',
+          p_id: v7(),
+          p_reason: 'Stale screen',
+          p_hash: '0'.repeat(64),
+        },
+        teller,
+      )
+    ).status,
+    409,
+  );
+  const holdArgs = {
+    ...retentionBase,
+    p_action: 'hold',
+    p_id: v7(),
+    p_reason: 'SYNTHETIC case hold',
+  };
+  assert.equal(
+    (await rpc('sacco_kyc_retention', holdArgs, teller)).status,
+    200,
+  );
+  assert.equal((await retentionView()).held, true);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        { ...holdArgs, p_action: 'release_hold' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        {
+          ...holdArgs,
+          p_action: 'release_hold',
+          p_user: '90002',
+          p_reason: 'Independent synthetic case clearance',
+        },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const awaitingNativeId = v7();
+  const extraKyc = await rpc(
+    'sacco_kyc',
+    {
+      ...submitKyc,
+      p_id: awaitingNativeId,
+      p_documents: [staffDocument],
+      p_user: '88',
+    },
+    teller,
+  );
+  assert.equal(extraKyc.status, 200);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        {
+          ...reviewKyc,
+          p_id: awaitingNativeId,
+          p_review_hash: (extraKyc.body as { review_hash: string }).review_hash,
+          p_user: '90002',
+        },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const pendingNativeArgs = {
+    ...nativeKycArgs,
+    p_id: awaitingNativeId,
+    p_action: 'claim',
+  };
+  assert.equal(
+    (await rpc('sacco_kyc_native', pendingNativeArgs, manager)).status,
+    200,
+  );
+  retentionCurrent = await retentionView();
+  assert.equal(retentionCurrent.native_pending, true);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        {
+          ...retentionBase,
+          p_action: 'propose',
+          p_id: v7(),
+          p_reason: 'Unresolved native attempt',
+          p_hash: retentionCurrent.view_hash,
+        },
+        teller,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(retentionCurrent.can_propose, false);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...pendingNativeArgs, p_action: 'finish', p_native_id: '1001' },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const policyStale = await freshDisposal();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_policy',
+        { ...policyArgs, p_id: v7(), p_days: 0 },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const decide = (
+    proposal: { args: { p_id: string }; hash: string },
+    approved = true,
+  ) => ({
+    ...retentionBase,
+    p_action: 'decide',
+    p_id: proposal.args.p_id,
+    p_hash: proposal.hash,
+    p_user: '90002',
+    p_approved: approved,
+    p_reason: 'Independent synthetic retention and backup review',
+  });
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(policyStale), manager)).status,
+    409,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(policyStale, false), manager))
+      .status,
+    200,
+  );
+  const evidenceStale = await freshDisposal();
+  assert.equal(
+    (await rpc('sacco_kyc', { ...uploadKyc, p_id: v7() }, member)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(evidenceStale), manager)).status,
+    409,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(evidenceStale, false), manager))
+      .status,
+    200,
+  );
+  const disposal = await freshDisposal();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        { ...decide(disposal), p_user: '88' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(disposal), member)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(disposal), manager, false)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        { ...decide(disposal), p_evidence: 'b'.repeat(64) },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  const afterProposalHold = { ...holdArgs, p_id: v7() };
+  assert.equal(
+    (await rpc('sacco_kyc_retention', afterProposalHold, teller)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(disposal), manager)).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_retention',
+        {
+          ...afterProposalHold,
+          p_action: 'release_hold',
+          p_user: '90002',
+          p_reason: 'Independent release',
+        },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const beforeRemoval = await retentionView(),
+    financialBefore = (
+      await db.query('select count(*)::text n from public.journal')
+    ).rows[0].n;
+  const removal = await rpc('sacco_kyc_retention', decide(disposal), manager);
+  assert.equal(removal.status, 200, JSON.stringify(removal.body));
+  assert.equal(
+    (removal.body as { documents_removed: number }).documents_removed,
+    beforeRemoval.bundle.documents.length,
+  );
+  assert.equal(
+    (removal.body as { profiles_removed: number }).profiles_removed,
+    beforeRemoval.bundle.profiles.length,
+  );
+  assert.deepEqual(
+    (await rpc('sacco_kyc_retention', decide(disposal), manager)).body,
+    removal.body,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_retention', decide(disposal, false), manager)).status,
+    409,
+  );
+  const afterRemoval = await retentionView();
+  assert.equal(afterRemoval.bundle.documents.length, 0);
+  assert.equal(afterRemoval.bundle.profiles.length, 0);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...kycBase, p_action: 'file', p_id: documentId },
+        member,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      (
+        await rpc(
+          'sacco_kyc',
+          { ...kycBase, p_action: 'file', p_id: documentId },
+          member,
+        )
+      ).body as { removed: boolean }
+    ).removed,
+    true,
+  );
+  assert.equal(
+    (await db.query('select count(*)::text n from public.journal')).rows[0].n,
+    financialBefore,
+  );
+  for (const table of [
+    'sacco_kyc_retention_policy',
+    'sacco_kyc_hold',
+    'sacco_kyc_hold_release',
+    'sacco_kyc_disposal',
+    'sacco_kyc_disposal_decision',
+  ]) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'SELECT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () => db.query(`delete from private.${table}`),
+      (e) => (e as { code: string }).code === '55000',
+    );
+  }
+  // An admitted native write waiting on erasure must recheck payloads after
+  // taking the common lock, even if its earlier snapshot saw the documents.
+  const raceDocument = v7(),
+    raceSubmission = v7();
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        { ...uploadKyc, p_id: raceDocument, p_user: '88' },
+        teller,
+      )
+    ).status,
+    200,
+  );
+  const raceKyc = await rpc(
+    'sacco_kyc',
+    {
+      ...submitKyc,
+      p_id: raceSubmission,
+      p_documents: [raceDocument],
+      p_user: '88',
+    },
+    teller,
+  );
+  assert.equal(raceKyc.status, 200);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc',
+        {
+          ...reviewKyc,
+          p_id: raceSubmission,
+          p_review_hash: (raceKyc.body as { review_hash: string }).review_hash,
+          p_user: '90002',
+        },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const waiter = new pg.Client({
+    connectionString: process.env['TEST_DB_URL'],
+  });
+  await waiter.connect();
+  try {
+    const pid = (await waiter.query('select pg_backend_pid() pid')).rows[0].pid;
+    await db.query('begin');
+    await db.query('select pg_advisory_xact_lock(hashtextextended($1,115))', [
+      org,
+    ]);
+    let finished = false;
+    const admission = waiter
+      .query(
+        "insert into private.sacco_kyc_native_attempt(submission_id,dispatch_id,actor_id,engine_user,row_data,row_hash) select $1,$2,actor_id,engine_user,'{}'::jsonb,$3 from private.sacco_kyc_review where submission_id=$1",
+        [raceSubmission, v7(), 'c'.repeat(64)],
+      )
+      .then(
+        () => {
+          finished = true;
+          return null;
+        },
+        (e) => {
+          finished = true;
+          return e as { code: string };
+        },
+      );
+    let waiting = false;
+    for (let i = 0; i < 100; i++) {
+      waiting = (
+        await db.query(
+          'select exists(select 1 from pg_locks where pid=$1 and not granted) waiting',
+          [pid],
+        )
+      ).rows[0].waiting;
+      if (waiting || finished) break;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    assert(waiting, 'Native admission must wait for the erasure lock');
+    await db.query(
+      'delete from private.sacco_kyc_profile_content where submission_id=$1',
+      [raceSubmission],
+    );
+    await db.query(
+      'delete from private.sacco_kyc_document_content where document_id=$1',
+      [raceDocument],
+    );
+    await db.query('commit');
+    assert.equal((await admission)?.code, '23505');
+    assert.equal(
+      (
+        await db.query(
+          'select count(*)::text n from private.sacco_kyc_native_attempt where submission_id=$1',
+          [raceSubmission],
+        )
+      ).rows[0].n,
+      '0',
+    );
+  } finally {
+    await db.query('rollback');
+    await waiter.end();
+  }
   assert(!JSON.stringify(own).includes('credential'));
   assert.deepEqual((await rpc('sacco_member_context', {}, foreign)).body, []);
   assert.equal(

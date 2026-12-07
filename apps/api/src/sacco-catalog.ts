@@ -97,6 +97,16 @@ export const saccoOperations: SaccoOperation[] = [
     true,
   ),
   op(
+    'member.close',
+    saccoOperationLabels['member.close']!,
+    'members',
+    managers,
+    'clients/{id}?command=close',
+    'CLOSE_CLIENT',
+    'closureDate:date closureReasonId:id',
+    true,
+  ),
+  op(
     'member.identifier',
     saccoOperationLabels['member.identifier']!,
     'members',

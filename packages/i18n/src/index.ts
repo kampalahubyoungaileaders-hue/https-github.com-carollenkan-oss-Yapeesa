@@ -41,3 +41,5 @@ export { saccoStaffText } from './sacco-staff';
 export { memberText } from './sacco-member';
 
 export { kycText } from './kyc';
+
+export { kycRetentionText } from './kyc-retention';

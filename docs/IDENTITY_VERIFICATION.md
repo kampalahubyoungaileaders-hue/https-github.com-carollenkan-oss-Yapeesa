@@ -27,8 +27,8 @@ Set a separate server-only `KYC_STORAGE_KEY` to 32 random bytes in hex. Local te
 provisioning generates it independently of the session-cookie key. Without this
 key the KYC routes fail closed with 503; unrelated workflows remain available.
 Preserve the key in the institution's secured backup process. Do not replace it
-on a deployment: existing evidence requires its original key. Managed key rotation
-and a formally approved retention/disposal workflow remain outstanding.
+on a deployment: existing evidence requires its original key. Managed key rotation remains outstanding. Institution-approved retention periods,
+holds and independent disposal are described in KYC_RETENTION.md.
 
 Profiles and documents use AES-256-GCM with independently derived purpose keys.
 Associated data binds organisation, connection version, client, uploader, record,
@@ -50,8 +50,9 @@ copies need their own secure handling.
 The current storage budget is 20 live documents per client and 128 MiB of raw
 document bytes per institution, plus bounded profiles. No public object bucket,
 new paid resource, outbound message or third-party identity check is used. These
-limits are explicit capacity controls, not a retention policy. Existing encrypted
-payloads are retained until an approved disposal process is implemented.
+limits are explicit capacity controls, not a retention policy. Encrypted payloads are retained until an eligible closed-client removal request
+is approved by a different verified manager under a configured institution policy.
+Backups and downloaded copies require their own retention handling.
 
 ## Scope and verification
 
@@ -103,3 +104,8 @@ lowercases unique-index prefixes but its metadata reader compares index names
 case-sensitively. A mixed-case name therefore cannot prove uniqueness through
 that reader. The adapter preserves the strict native uniqueness check rather
 than accepting an unverified schema.
+
+Client closure is available through the member workspace with native independent
+approval. Closure reasons come from the native closure template; the engine
+continues to enforce its account/obligation preconditions. Retention cannot be
+used to close a client, adjust a balance or erase a financial journal.

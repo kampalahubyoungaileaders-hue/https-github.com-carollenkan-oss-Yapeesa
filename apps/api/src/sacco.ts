@@ -514,6 +514,7 @@ export function registerSacco(
       from?: string;
       to?: string;
       office?: string;
+      operation?: 'member.close';
     };
   }>(
     '/api/saccos/:id/records/:resource',
@@ -524,6 +525,7 @@ export function registerSacco(
           {
             record: string,
             template: { type: 'string', enum: ['true'] },
+            operation: { type: 'string', enum: ['member.close'] },
             offset: { type: 'string', pattern: '^(0|[1-9][0-9]{0,6})$' },
             client: string,
             product: string,
@@ -601,6 +603,16 @@ export function registerSacco(
       }
       if (q.record) path = path.replace('{id}', id(q.record));
       const params = new URLSearchParams();
+      if (q.operation) {
+        if (
+          request.params.resource !== 'members' ||
+          !q.template ||
+          !c.roles.includes('manager') ||
+          !c.permissions.includes('CLOSE_CLIENT')
+        )
+          throw new ApiError(403, 'PERMISSION_DENIED');
+        params.set('commandParam', 'close');
+      }
       if (r.page && !q.record && !q.template) {
         params.set('limit', '50');
         params.set('offset', q.offset ?? '0');

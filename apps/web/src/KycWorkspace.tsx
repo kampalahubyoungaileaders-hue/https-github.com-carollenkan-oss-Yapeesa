@@ -1,3 +1,4 @@
+import KycRetention from './KycRetention';
 import KycNativeSync from './KycNativeSync';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -150,6 +151,7 @@ function KycForm({ scope }: { scope: KycScope }) {
   const disabled = busy || !!pending;
   return (
     <section className="panel kyc-workspace">
+      {scope.client && <KycRetention scope={scope} />}
       <p>{scope.client ? s.staffHelp : s.help}</p>
       <p>{s.privateHelp}</p>
       {error && <p role="alert">{error}</p>}

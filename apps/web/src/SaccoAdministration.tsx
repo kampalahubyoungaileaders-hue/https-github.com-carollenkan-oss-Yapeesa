@@ -1,3 +1,4 @@
+import KycRetentionPolicy from './KycRetentionPolicy';
 import SaccoStaffAccess from './SaccoStaffAccess';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -89,6 +90,7 @@ export default function SaccoAdministration({
     <section className="admin-card sacco-admin" aria-label={s.setup}>
       <h2>{s.setup}</h2>
       <p>{s.controlHelp}</p>
+      {data && <KycRetentionPolicy organisations={data.saccos} />}
       {data && (
         <SaccoStaffAccess
           people={workspace.people}

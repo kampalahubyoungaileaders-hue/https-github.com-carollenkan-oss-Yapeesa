@@ -305,6 +305,7 @@ try {
     'SETTLECASHFROMCASHIER_TELLER',
     'CREATE_CLIENT',
     'ACTIVATE_CLIENT',
+    'CLOSE_CLIENT',
     'CREATE_SAVINGSACCOUNT',
     'APPROVE_SAVINGSACCOUNT',
     'ACTIVATE_SAVINGSACCOUNT',
@@ -1640,6 +1641,154 @@ try {
       )
     ).statusCode,
     403,
+  );
+  stage =
+    'closed-client retention policy, independent removal and preserved audit';
+  const retentionClient = await execute('member.create', {
+    officeId: office,
+    firstname: 'Retention',
+    lastname: 'Synthetic',
+    submittedOnDate: start,
+  });
+  await execute('member.activate', { activationDate: start }, retentionClient);
+  const retentionKycUrl = `/api/saccos/${org}/kyc/${retentionClient}`;
+  const retentionDocument = await ok(
+    'maker',
+    'POST',
+    retentionKycUrl + '/documents',
+    { ...uploadIdentity, request_id: v7() },
+  );
+  const retentionSubmission = await ok(
+    'maker',
+    'POST',
+    retentionKycUrl + '/submissions',
+    {
+      ...identitySubmission,
+      request_id: v7(),
+      documents: [retentionDocument.id],
+    },
+  );
+  const retentionIdentityReview = await ok(
+    'checker',
+    'GET',
+    retentionKycUrl + '/submissions/' + retentionSubmission.id,
+  );
+  await ok(
+    'checker',
+    'POST',
+    retentionKycUrl + '/submissions/' + retentionSubmission.id + '/review',
+    { ...reviewIdentity, review_hash: retentionIdentityReview.review_hash },
+  );
+  await ok('root', 'POST', `/api/admin/saccos/${org}/kyc-retention-policy`, {
+    request_id: v7(),
+    minimum_days: 0,
+    policy_reference: 'SYNTHETIC POLICY ONLY; not a legal default',
+    reason: 'Disposable closed-client evidence removal acceptance',
+    policy_attested: true,
+  });
+  const retentionPath = retentionKycUrl + '/retention';
+  assert.equal(
+    (await ok('maker', 'GET', retentionPath)).can_propose,
+    false,
+    'An active client cannot lose identity payloads through retention',
+  );
+  const closureCode = (await native(root, 'GET', 'codes')).find(
+    (c) => c.name === 'ClientClosureReason',
+  );
+  assert(closureCode);
+  const closureReason = scalarId(
+    await native(root, 'POST', `codes/${closureCode.id}/codevalues`, {
+      name: `${prefix}_retention`,
+      position: 1,
+    }),
+  );
+  const closureTemplate = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/records/members?template=true&operation=member.close`,
+  );
+  assert(
+    closureTemplate.narrations.some((r) => r.id === closureReason),
+    'Client closure reasons must be selectable',
+  );
+  await execute(
+    'member.close',
+    { closureDate: today, closureReasonId: closureReason },
+    retentionClient,
+  );
+  const closedNative = await native(root, 'GET', `clients/${retentionClient}`);
+  assert.equal(closedNative.status.id, '600');
+  let retentionEvidence = await ok('maker', 'GET', retentionPath);
+  assert.equal(retentionEvidence.can_propose, true);
+  const disposalRequest = {
+    action: 'propose',
+    request_id: v7(),
+    reason: 'Synthetic policy and closed-client review',
+    view_hash: retentionEvidence.view_hash,
+    confirmed: true,
+  };
+  const disposalProposal = await ok(
+    'maker',
+    'POST',
+    retentionPath,
+    disposalRequest,
+  );
+  const disposalReview = await ok(
+    'checker',
+    'GET',
+    retentionPath + '/' + disposalProposal.id,
+  );
+  assert.equal(disposalReview.can_approve, true);
+  const disposeBody = {
+    action: 'decide',
+    request_id: disposalProposal.id,
+    reason: 'Independent synthetic policy, hold and backup handling check',
+    review_hash: disposalReview.review_hash,
+    approved: true,
+    confirmed: true,
+  };
+  assert.equal(
+    (await call('maker', 'POST', retentionPath, disposeBody)).statusCode,
+    403,
+    'A maker cannot approve disposal',
+  );
+  const disposed = await ok('checker', 'POST', retentionPath, disposeBody);
+  assert.equal(disposed.documents_removed, 1);
+  assert.equal(disposed.profiles_removed, 1);
+  assert.deepEqual(
+    await ok('checker', 'POST', retentionPath, disposeBody),
+    disposed,
+  );
+  assert.equal(
+    (
+      await call(
+        'maker',
+        'GET',
+        retentionKycUrl + '/documents/' + retentionDocument.id,
+      )
+    ).statusCode,
+    410,
+  );
+  assert.equal(
+    (
+      await call(
+        'maker',
+        'GET',
+        retentionKycUrl + '/submissions/' + retentionSubmission.id,
+      )
+    ).statusCode,
+    410,
+  );
+  const removedIdentity = await ok('maker', 'GET', retentionKycUrl);
+  assert.equal(removedIdentity.documents[0].removed, true);
+  assert.equal(removedIdentity.submissions[0].status, 'evidence_removed');
+  retentionEvidence = await ok('maker', 'GET', retentionPath);
+  assert.equal(retentionEvidence.bundle.documents.length, 0);
+  assert.equal(retentionEvidence.proposals[0].status, 'approved');
+  assert.equal(
+    (await ok('member', 'GET', kycUrl)).documents[0].removed,
+    false,
+    'Another client evidence must remain intact',
   );
   await ok('checker', 'POST', bindingUrl, {
     action: 'revoke',
