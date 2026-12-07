@@ -1,3 +1,5 @@
+import MemberAccounts from './MemberAccounts';
+import { memberText } from '@yapesa/i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
@@ -92,6 +94,7 @@ export default function SecureApp() {
   const [programmeOpen, setProgrammeOpen] = useState(false);
   const [saccos, setSaccos] = useState<SaccoList>([]);
   const [saccoOpen, setSaccoOpen] = useState(false);
+  const [memberOpen, setMemberOpen] = useState(false);
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
   const [selected, setSelected] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
@@ -600,6 +603,13 @@ export default function SecureApp() {
         </div>
       </div>
     );
+  if (memberOpen)
+    return (
+      <MemberAccounts
+        onBack={() => setMemberOpen(false)}
+        onSignOut={() => void signOut()}
+      />
+    );
   if (saccoOpen && saccos.length)
     return (
       <SaccoWorkspace
@@ -740,6 +750,16 @@ export default function SecureApp() {
               {t('programmeTitle')}
             </button>
           )}
+          <button
+            className="live-nav"
+            onClick={() => {
+              setMenu(false);
+              setMemberOpen(true);
+            }}
+          >
+            <Icon name="people" />
+            {memberText.title}
+          </button>
           {session.user.can_administer && (
             <button
               className="live-nav"

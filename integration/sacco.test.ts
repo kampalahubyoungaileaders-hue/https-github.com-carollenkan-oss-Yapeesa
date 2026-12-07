@@ -949,7 +949,7 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     person: tellerPerson,
     office: '1',
     staff: '2',
-    roles: ['teller'],
+    roles: ['teller', 'manager'],
     reason: 'Synthetic staff lifecycle acceptance',
   };
   const staffPath = `/api/admin/saccos/${org}/staff-sync`;
@@ -1083,6 +1083,165 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).rows[0].p,
     false,
   );
+  const ownMember = (await call(member, 'GET', '/api/session')).json().user
+    .person_id;
+  assert.deepEqual((await rpc('sacco_member_context', {}, member)).body, []);
+  const binding = {
+    p_org: org,
+    p_user: '88',
+    p_action: 'propose',
+    p_id: v7(),
+    p_person: ownMember,
+    p_client: '123',
+    p_office: '1',
+    p_evidence: 'a'.repeat(64),
+    p_reason: 'Synthetic identity evidence reference',
+  };
+  assert.equal((await rpc('sacco_member_access', binding, member)).status, 403);
+  assert.equal(
+    (await rpc('sacco_member_access', binding, teller, false)).status,
+    403,
+  );
+  const proposed = await rpc('sacco_member_access', binding, teller);
+  assert.equal(proposed.status, 200);
+  assert.deepEqual(
+    (await rpc('sacco_member_access', binding, teller)).body,
+    proposed.body,
+  );
+  assert.equal(
+    (await rpc('sacco_member_access', { ...binding, p_id: v7() }, teller))
+      .status,
+    409,
+  );
+  const review = {
+    p_org: org,
+    p_id: binding.p_id,
+    p_action: 'decide',
+    p_hash: (proposed.body as { review_hash: string }).review_hash,
+    p_evidence: binding.p_evidence,
+    p_approved: true,
+    p_reason: 'Independent synthetic member identity review',
+  };
+  assert.equal(
+    (await rpc('sacco_member_access', { ...review, p_user: '88' }, teller))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_member_access',
+        { ...review, p_user: '90002', p_evidence: 'b'.repeat(64) },
+        manager,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_member_access', { ...review, p_user: '90002' }, manager))
+      .status,
+    200,
+  );
+  const memberLease = v7(),
+    memberClaim = {
+      p_org: org,
+      p_user: '90002',
+      p_id: binding.p_id,
+      p_action: 'claim',
+      p_credential: 'X'.repeat(64),
+      p_lease: memberLease,
+    };
+  assert.equal(
+    (await rpc('sacco_member_access', memberClaim, manager)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_member_context', { p_org: org }, member)).status,
+    403,
+    'Approval alone cannot disclose native accounts',
+  );
+  const memberFinish = {
+    p_org: org,
+    p_user: '90002',
+    p_id: binding.p_id,
+    p_action: 'finish',
+    p_lease: memberLease,
+    p_evidence: binding.p_evidence,
+    p_native_user: '99001',
+    p_username: `ym_${binding.p_id.replaceAll('-', '')}`,
+    p_link: 'X'.repeat(64),
+  };
+  assert.equal(
+    (await rpc('sacco_member_access', memberFinish, manager)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_member_access', memberFinish, manager)).status,
+    200,
+  );
+  const own = (await rpc('sacco_member_context', {}, member)).body as {
+    id: string;
+  }[];
+  assert.equal(own.length, 1);
+  assert.equal(own[0]!.id, org);
+  assert(!JSON.stringify(own).includes('credential'));
+  assert.deepEqual((await rpc('sacco_member_context', {}, foreign)).body, []);
+  assert.equal(
+    (await rpc('sacco_member_context', { p_org: org }, foreign)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_member_access',
+        {
+          p_org: org,
+          p_user: '90002',
+          p_id: binding.p_id,
+          p_action: 'revoke',
+          p_reason: 'Synthetic access revocation',
+        },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  assert.deepEqual((await rpc('sacco_member_context', {}, member)).body, []);
+  assert.equal(
+    (await rpc('sacco_member_context', { p_org: org }, member)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_member_access',
+        { ...memberFinish, p_action: 'cleanup_finish', p_native_user: '99002' },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  for (const table of [
+    'sacco_member_proposal',
+    'sacco_member_decision',
+    'sacco_member_grant',
+    'sacco_member_revocation',
+  ]) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'SELECT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () => db.query(`delete from private.${table}`),
+      (e) => (e as { code: string }).code === '55000',
+    );
+  }
   assert.equal(
     (
       await db.query(

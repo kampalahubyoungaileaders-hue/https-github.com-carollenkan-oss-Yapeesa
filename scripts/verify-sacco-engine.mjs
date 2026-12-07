@@ -89,7 +89,7 @@ async function call(label, method, url, payload) {
       ...(cookies.has(label) ? { cookie: cookies.get(label) } : {}),
     },
     ...(payload ? { payload } : {}),
-    remoteAddress: `127.0.2.${{ root: 101, maker: 102, checker: 103 }[label]}`,
+    remoteAddress: `127.0.2.${{ root: 101, maker: 102, checker: 103, member: 104 }[label]}`,
   });
   for (const c of r.cookies)
     if (c.name === 'yapesa_session') cookies.set(label, `${c.name}=${c.value}`);
@@ -1334,6 +1334,166 @@ try {
     beforeAllocation + 100n,
     'Allocation replay must not duplicate drawer cash',
   );
+  stage = 'individual member self-service and native client isolation';
+  await ok('member', 'POST', '/api/auth/login', {
+    phone: process.env.TEST_MEETING_MEMBER_PHONE,
+    pin: process.env.TEST_PIN,
+  });
+  const memberSession = await ok('member', 'GET', '/api/session');
+  assert.equal(
+    memberSession.user.requires_mfa,
+    false,
+    'A member must retain the approved phone/PIN sign-in flow',
+  );
+  assert.deepEqual(await ok('member', 'GET', '/api/member/institutions'), []);
+  const candidate = await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/member-candidate`,
+    { phone: process.env.TEST_MEETING_MEMBER_PHONE },
+  );
+  assert.equal(candidate.id, memberSession.user.person_id);
+  const preview = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/member-client/${clientId}`,
+  );
+  const memberProposal = await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/member-access`,
+    {
+      request_id: v7(),
+      person: candidate.id,
+      client: clientId,
+      reason: 'Synthetic in-person member identity comparison',
+      identity_confirmed: true,
+      evidence_hash: preview.evidence,
+    },
+  );
+  const bindingUrl = `/api/saccos/${org}/member-access/${memberProposal.id}`;
+  const reviewed = await ok('checker', 'GET', bindingUrl);
+  assert.equal(reviewed.current_evidence, preview.evidence);
+  assert.equal(
+    (
+      await call('maker', 'POST', bindingUrl, {
+        action: 'approve',
+        review_hash: reviewed.review_hash,
+        reason: 'Self review must fail',
+        identity_confirmed: true,
+      })
+    ).statusCode,
+    403,
+  );
+  await ok('checker', 'POST', bindingUrl, {
+    action: 'approve',
+    review_hash: reviewed.review_hash,
+    reason: 'Independent synthetic identity confirmation',
+    identity_confirmed: true,
+  });
+  await ok('checker', 'POST', bindingUrl, { action: 'activate' });
+  await ok('checker', 'POST', bindingUrl, { action: 'activate' });
+  assert.equal(
+    (await native(root, 'GET', 'users')).filter(
+      (u) => u.username === `ym_${memberProposal.id.replaceAll('-', '')}`,
+    ).length,
+    1,
+  );
+  const institutions = await ok('member', 'GET', '/api/member/institutions');
+  assert.equal(institutions.length, 1);
+  assert.equal(institutions[0].id, org);
+  const accounts = await ok(
+    'member',
+    'GET',
+    `/api/member/institutions/${org}/records/accounts`,
+  );
+  assert(accounts.generated);
+  assert(accounts.data.savingsAccounts.some((a) => a.id === savingsId));
+  const ownSavings = await ok(
+    'member',
+    'GET',
+    `/api/member/institutions/${org}/records/savings?record=${savingsId}`,
+  );
+  assert.equal(
+    fineractMinor(ownSavings.data.summary.accountBalance, 0),
+    await balance(),
+  );
+  const ownLoan = await ok(
+    'member',
+    'GET',
+    `/api/member/institutions/${org}/records/loans?record=${loanId}`,
+  );
+  assert.equal(ownLoan.data.clientId, clientId);
+  const ownShares = await ok(
+    'member',
+    'GET',
+    `/api/member/institutions/${org}/records/shares?record=${shareId}`,
+  );
+  assert.equal(ownShares.data.clientId, clientId);
+  assert(
+    !JSON.stringify(ownSavings).includes('base64EncodedAuthenticationKey'),
+  );
+  assert.equal(
+    (
+      await call('member', 'POST', `/api/saccos/${org}/commands`, {
+        request_id: v7(),
+        operation: 'savings.deposit',
+        record: savingsId,
+        values: {
+          transactionDate: today,
+          transactionAmount: '1',
+          paymentTypeId,
+        },
+      })
+    ).statusCode,
+    403,
+  );
+  const otherClient = await execute('member.create', {
+    officeId: office,
+    firstname: 'Other',
+    lastname: 'SyntheticMember',
+    submittedOnDate: start,
+  });
+  await execute('member.activate', { activationDate: start }, otherClient);
+  const otherSavings = await execute('savings.apply', {
+    clientId: otherClient,
+    productId: product,
+    submittedOnDate: start,
+  });
+  assert(
+    [403, 422].includes(
+      (
+        await call(
+          'member',
+          'GET',
+          `/api/member/institutions/${org}/records/savings?record=${otherSavings}`,
+        )
+      ).statusCode,
+    ),
+    'Native self-service must deny another client account',
+  );
+  await ok('checker', 'POST', bindingUrl, {
+    action: 'revoke',
+    reason: 'Disposable member online access revocation',
+  });
+  assert.deepEqual(await ok('member', 'GET', '/api/member/institutions'), []);
+  assert.equal(
+    (
+      await call(
+        'member',
+        'GET',
+        `/api/member/institutions/${org}/records/savings?record=${savingsId}`,
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (await native(root, 'GET', 'users')).some(
+      (u) => u.username === `ym_${memberProposal.id.replaceAll('-', '')}`,
+    ),
+    false,
+  );
+  stage = 'cash count and physical recount';
   const makerSession = await ok('maker', 'GET', '/api/session');
   await setup('role', {
     org,
@@ -1588,6 +1748,7 @@ try {
       fineractVersion: '1.12.0',
       actualVerifiedYapesaStaff: true,
       assignedIndividualEngineIdentities: true,
+      memberPhonePinClientBoundReadOnlyAccessAndRevocation: true,
       automaticStaffCreationQuarantineReplayAndNativeRevocation: true,
       requesterSelfCheckRejected: true,
       pendingCashNotPosted: true,

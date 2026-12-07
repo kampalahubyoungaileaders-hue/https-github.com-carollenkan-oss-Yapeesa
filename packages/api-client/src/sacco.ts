@@ -132,3 +132,62 @@ export interface SaccoStaffJob {
   recorded_at: string;
   completed_at: string | null;
 }
+export interface MemberInstitution {
+  id: string;
+  name: string;
+  currency: string;
+  kind: 'sacco' | 'lender';
+}
+export interface MemberCandidate {
+  id: string;
+  name: string;
+  phone: string;
+}
+export interface MemberPreview {
+  profile: Record<string, SaccoJson>;
+  evidence: string;
+}
+export interface MemberBinding {
+  id: string;
+  person: string;
+  name: string;
+  client: string;
+  office: string;
+  evidence_hash: string;
+  reason: string;
+  review_hash: string;
+  actor: string;
+  created: string;
+  status: 'awaiting_review' | 'approved' | 'active' | 'rejected' | 'revoked';
+  can_review: boolean;
+  native_cleanup: boolean;
+  decision_note: string | null;
+  reviewer: string | null;
+}
+export interface MemberReview {
+  id: string;
+  person: string;
+  client: string;
+  office: string;
+  evidence_hash: string;
+  review_hash: string;
+  person_name: string;
+  person_phone: string;
+  profile: Record<string, SaccoJson>;
+  current_evidence: string;
+}
+export interface MemberProposal {
+  request_id: string;
+  person: string;
+  client: string;
+  reason: string;
+  identity_confirmed: true;
+  evidence_hash: string;
+}
+export type MemberRecordKind =
+  'profile' | 'accounts' | 'savings' | 'loans' | 'shares';
+export interface MemberRecord {
+  generated: string;
+  kind: MemberRecordKind;
+  data: SaccoJson;
+}

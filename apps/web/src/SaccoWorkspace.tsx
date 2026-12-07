@@ -1,3 +1,4 @@
+import MemberLinkAccess from './MemberLinkAccess';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
@@ -854,6 +855,10 @@ export default function SaccoWorkspace({
             />
             <FinancialReports key={`reports/${org}`} org={org} />
           </>
+        )}
+      {summary?.linked &&
+        catalog?.operations.some((o) => o.id === 'checker.approve') && (
+          <MemberLinkAccess key={`member-access/${org}`} org={org} />
         )}
       {summary?.linked &&
         catalog?.resources.some((r) => r.id === 'tellers') && (

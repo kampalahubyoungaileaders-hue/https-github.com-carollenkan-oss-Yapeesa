@@ -366,3 +366,20 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.member-access-panel p {
+  overflow-wrap: anywhere;
+}
+.member-access-panel input[type='checkbox'] {
+  width: 20px;
+}
+.member-account-row {
+  flex-wrap: wrap;
+}
+.member-account-row p {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.member-account-row .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

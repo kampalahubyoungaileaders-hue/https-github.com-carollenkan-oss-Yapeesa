@@ -38,3 +38,4 @@ export { saccoReportText } from './sacco-reports';
 export { saccoTellerText } from './sacco-teller';
 export { saccoBoardText } from './sacco-board';
 export { saccoStaffText } from './sacco-staff';
+export { memberText } from './sacco-member';

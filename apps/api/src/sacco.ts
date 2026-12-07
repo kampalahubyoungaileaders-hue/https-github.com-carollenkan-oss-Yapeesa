@@ -1,3 +1,4 @@
+import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
   physicalCash,
@@ -235,6 +236,7 @@ export function registerSacco(
       }),
     ];
   }
+  registerMemberAccess(app, config, authorise, { staff, rpc });
   app.get(
     '/api/saccos',
     {

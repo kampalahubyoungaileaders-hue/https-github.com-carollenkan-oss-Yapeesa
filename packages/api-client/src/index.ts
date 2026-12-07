@@ -1,3 +1,23 @@
+import type {
+  MemberInstitution,
+  MemberCandidate,
+  MemberPreview,
+  MemberBinding,
+  MemberReview,
+  MemberProposal,
+  MemberRecordKind,
+  MemberRecord,
+} from './sacco.js';
+export type {
+  MemberInstitution,
+  MemberCandidate,
+  MemberPreview,
+  MemberBinding,
+  MemberReview,
+  MemberProposal,
+  MemberRecordKind,
+  MemberRecord,
+} from './sacco.js';
 import type { SaccoStaffJob, SaccoStaffPlan } from './sacco.js';
 export type { SaccoStaffJob, SaccoStaffPlan, SaccoStaffRole } from './sacco.js';
 import type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
@@ -199,6 +219,43 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  memberInstitutions: () =>
+    request<MemberInstitution[]>('/api/member/institutions'),
+  memberRecord: (org: string, kind: MemberRecordKind, record?: string) =>
+    request<MemberRecord>(
+      `/api/member/institutions/${org}/records/${kind}${record ? '?record=' + encodeURIComponent(record) : ''}`,
+    ),
+  memberBindings: (org: string) =>
+    request<MemberBinding[]>(`/api/saccos/${org}/member-access`),
+  memberCandidate: (org: string, phone: string) =>
+    request<MemberCandidate | null>(`/api/saccos/${org}/member-candidate`, {
+      phone,
+    }),
+  memberPreview: (org: string, client: string) =>
+    request<MemberPreview>(
+      `/api/saccos/${org}/member-client/${encodeURIComponent(client)}`,
+    ),
+  memberPropose: (org: string, body: MemberProposal) =>
+    request<{ id: string; status: string }>(
+      `/api/saccos/${org}/member-access`,
+      body,
+    ),
+  memberReview: (org: string, id: string) =>
+    request<MemberReview>(`/api/saccos/${org}/member-access/${id}`),
+  memberAccessDecision: (
+    org: string,
+    id: string,
+    body: {
+      action: 'approve' | 'reject' | 'activate' | 'revoke';
+      review_hash?: string;
+      reason?: string;
+      identity_confirmed?: boolean;
+    },
+  ) =>
+    request<{ id: string; status: string }>(
+      `/api/saccos/${org}/member-access/${id}`,
+      body,
+    ),
   saccoStaffJobs: () => request<SaccoStaffJob[]>('/api/admin/sacco-staff-sync'),
   saccoStaffQueue: (org: string, body: SaccoStaffPlan) =>
     request<{ id: string; status: string }>(
