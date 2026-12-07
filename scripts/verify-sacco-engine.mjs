@@ -15,6 +15,7 @@ import {
   installCashCustodyReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
 import assert from 'node:assert/strict';
+import https from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
@@ -444,11 +445,89 @@ try {
     'custody report permission and SQL preflight before financial fixtures';
   // No drawer or financial transaction exists yet; the authorised read must
   // still execute successfully and return no movements.
-  const custodyPreflight = await native(
-    checker.client,
-    'GET',
-    `runreports/${encodeURIComponent(cashCustodyReport.name)}?R_source=savings&R_transactionId=1&R_cashierId=1`,
-  );
+  const preflightPath = `runreports/${encodeURIComponent(cashCustodyReport.name)}?R_source=savings&R_transactionId=1&R_cashierId=1`;
+  let custodyPreflight;
+  try {
+    custodyPreflight = await native(checker.client, 'GET', preflightPath);
+  } catch (error) {
+    // Disposable loopback-only diagnostic. Never print headers, credentials,
+    // arbitrary response bodies or customer data. This is an additional read.
+    const target = new URL(
+      preflightPath,
+      endpoint.url.endsWith('/') ? endpoint.url : endpoint.url + '/',
+    );
+    assert(['127.0.0.1', 'localhost'].includes(target.hostname));
+    const diagnostic = await new Promise((resolve, reject) => {
+      const req = https.request(
+        target,
+        {
+          method: 'GET',
+          rejectUnauthorized: false,
+          timeout: 20000,
+          headers: {
+            Accept: 'application/json',
+            'Fineract-Platform-TenantId': 'default',
+            Authorization: `Basic ${Buffer.from(`${checker.credentials.username}:${checker.credentials.password}`).toString('base64')}`,
+          },
+        },
+        (res) => {
+          let content = '';
+          res.on('data', (c) => {
+            content += c;
+            if (content.length > 8192)
+              req.destroy(Error('Diagnostic response limit'));
+          });
+          res.on('end', () => {
+            let message = {};
+            try {
+              const parsed = JSON.parse(content);
+              message = {
+                message:
+                  typeof parsed.defaultUserMessage === 'string'
+                    ? parsed.defaultUserMessage.slice(0, 500)
+                    : null,
+                errors: Array.isArray(parsed.errors)
+                  ? parsed.errors.map((e) => ({
+                      code: e.userMessageGlobalisationCode,
+                      message:
+                        typeof e.defaultUserMessage === 'string'
+                          ? e.defaultUserMessage.slice(0, 500)
+                          : null,
+                    }))
+                  : [],
+              };
+            } catch {
+              /* only structured messages */
+            }
+            resolve({
+              proof: 'disposable-custody-read-response',
+              status: res.statusCode,
+              ...message,
+            });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.on('timeout', () => req.destroy(Error('Diagnostic timeout')));
+      req.end();
+    });
+    console.error(JSON.stringify(diagnostic));
+    const observed = await native(
+      checker.client,
+      'POST',
+      'authentication',
+      checker.credentials,
+    );
+    console.error(
+      JSON.stringify({
+        proof: 'disposable-custody-permission',
+        granted: observed.permissions.includes(
+          `READ_${cashCustodyReport.name}`,
+        ),
+      }),
+    );
+    throw error;
+  }
   assert.deepEqual(custodyPreflight.data, []);
   // The pinned posting job is tenant-wide, not a per-product staff command.
   // Keep its broad scheduler permission out of customer actors and the API.
