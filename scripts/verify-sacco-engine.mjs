@@ -1888,6 +1888,30 @@ try {
   await assert.rejects(() =>
     maker.client.request('POST', 'authentication', maker.credentials),
   );
+  stage = 'managed staff disconnect and password-free verified reconnect';
+  await ok('maker', 'POST', `/api/saccos/${org}/disconnect`, {
+    device_id: v7(),
+  });
+  const disconnectedManaged = await ok('maker', 'GET', `/api/saccos/${org}`);
+  assert.equal(disconnectedManaged.linked, false);
+  assert.equal(disconnectedManaged.can_reconnect, true);
+  assert(!JSON.stringify(disconnectedManaged).includes('credential'));
+  assert.equal(
+    (await call('maker', 'GET', `/api/saccos/${org}/catalog`)).statusCode,
+    403,
+  );
+  await ok('maker', 'POST', `/api/saccos/${org}/reconnect`, {
+    device_id: v7(),
+  });
+  await ok('maker', 'POST', `/api/saccos/${org}/reconnect`, {
+    device_id: v7(),
+  });
+  assert.equal((await ok('maker', 'GET', `/api/saccos/${org}`)).linked, true);
+  await ok('maker', 'GET', `/api/saccos/${org}/catalog`);
+  // Queueing a role revocation must erase the disconnected recovery material.
+  await ok('maker', 'POST', `/api/saccos/${org}/disconnect`, {
+    device_id: v7(),
+  });
   const revokeJob = {
     ...staffJob,
     request_id: v7(),
@@ -1911,6 +1935,14 @@ try {
     ),
     false,
     'The native staff identity must also be revoked',
+  );
+  assert.equal(
+    (
+      await call('maker', 'POST', `/api/saccos/${org}/reconnect`, {
+        device_id: v7(),
+      })
+    ).statusCode,
+    403,
   );
   console.log(
     JSON.stringify({

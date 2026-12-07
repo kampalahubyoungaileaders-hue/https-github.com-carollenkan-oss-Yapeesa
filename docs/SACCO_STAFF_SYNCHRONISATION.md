@@ -58,3 +58,13 @@ its read/create permissions. The operator therefore also needs native data-table
 setup and the narrowly scoped permission-configuration capability for that table.
 See `IDENTITY_VERIFICATION.md` for the separate immutable KYC review and native
 receipt workflow.
+
+Managed staff can disconnect and reconnect without receiving a native password.
+Disconnect removes the active link so all financial RPCs and catalogue reads stop.
+Only a sealed recovery copy for a completed managed identity is kept privately.
+Reconnect requires a current MFA session, unchanged membership/job/connection and
+assigned identity; the server authenticates that individual native account and
+checks the employee, office and exact permission bounds before restoring the link.
+Role-job creation erases recovery material in the same transaction as quarantine.
+Restoring a link consumes the recovery copy. Manual staff accounts retain their
+existing password-based reconnect; no credential is returned to the browser.

@@ -802,8 +802,28 @@ export default function SaccoWorkspace({
           <p>{s.identityRequired}</p>
         </section>
       )}
+      {summary?.configured && !summary.linked && summary.can_reconnect && (
+        <section className="panel sacco-connect">
+          <h2>{s.reconnect}</h2>
+          <p>{s.reconnectHelp}</p>
+          <button
+            className="button primary"
+            disabled={busy}
+            onClick={() =>
+              void perform(async () => {
+                await api.saccoReconnect(org, newTransactionId());
+                setSummary(await api.saccoSummary(org));
+                setCatalog(await api.saccoCatalog(org));
+              })
+            }
+          >
+            {s.reconnect}
+          </button>
+        </section>
+      )}
       {summary?.configured &&
         !summary.linked &&
+        !summary.can_reconnect &&
         !!summary.expected_username && (
           <form
             className="panel sacco-connect"

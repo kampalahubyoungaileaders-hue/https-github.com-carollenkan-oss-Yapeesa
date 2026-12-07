@@ -1061,6 +1061,93 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     (await call(teller, 'GET', `/api/saccos/${org}`)).statusCode,
     200,
   );
+  const disconnectBody = { device_id: device };
+  assert.equal(
+    (
+      await call(
+        teller,
+        'POST',
+        `/api/saccos/${org}/disconnect`,
+        disconnectBody,
+      )
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).json().linked,
+    false,
+  );
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).json().can_reconnect,
+    true,
+  );
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}/catalog`)).statusCode,
+    403,
+  );
+  const reconnectArgs = { p_org: org, p_action: 'context' };
+  assert.equal(
+    (await rpc('sacco_managed_reconnect', reconnectArgs, teller, false)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_managed_reconnect', reconnectArgs, foreign)).status,
+    403,
+  );
+  const savedManaged = await rpc(
+    'sacco_managed_reconnect',
+    reconnectArgs,
+    teller,
+  );
+  assert.equal(savedManaged.status, 200);
+  const managedSnapshot = savedManaged.body as {
+    user_id: string;
+    username: string;
+    version: string;
+  };
+  const reconnectFinish = {
+    p_org: org,
+    p_action: 'finish',
+    p_user: managedSnapshot.user_id,
+    p_username: managedSnapshot.username,
+    p_version: managedSnapshot.version,
+    p_device: device,
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_managed_reconnect',
+        { ...reconnectFinish, p_user: '89' },
+        teller,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await rpc('sacco_managed_reconnect', reconnectFinish, teller)).status,
+    200,
+  );
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).json().linked,
+    true,
+  );
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.sacco_managed_disconnected where organisation_id=$1',
+        [org],
+      )
+    ).rows[0].n,
+    '0',
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select has_table_privilege('authenticated','private.sacco_managed_disconnected','SELECT') p",
+      )
+    ).rows[0].p,
+    false,
+  );
   const stored = await db.query(
     'select completed_at,credential from private.sacco_staff_sync where id=$1',
     [staffPlan.request_id],

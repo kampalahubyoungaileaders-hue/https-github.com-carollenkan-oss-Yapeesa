@@ -1,3 +1,4 @@
+import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
@@ -269,13 +270,17 @@ export function registerSacco(
       schema: {
         params: obj({ id: uuid }),
         response: {
-          200: obj({
-            configured: { type: 'boolean' },
-            linked: { type: 'boolean' },
-            roles: { type: 'array', items: string },
-            username: { type: ['string', 'null'] },
-            expected_username: { type: ['string', 'null'] },
-          }),
+          200: obj(
+            {
+              configured: { type: 'boolean' },
+              linked: { type: 'boolean' },
+              roles: { type: 'array', items: string },
+              username: { type: ['string', 'null'] },
+              expected_username: { type: ['string', 'null'] },
+              can_reconnect: { type: 'boolean' },
+            },
+            ['configured', 'linked', 'roles', 'username', 'expected_username'],
+          ),
           ...errors,
         },
       },
@@ -286,6 +291,15 @@ export function registerSacco(
       return {
         configured: !!c.endpoint,
         linked: !!c.raw['link'],
+        can_reconnect:
+          !c.raw['link'] &&
+          object(
+            await rpc(
+              'sacco_managed_reconnect',
+              { p_org: request.params.id, p_action: 'status' },
+              user,
+            ),
+          )['available'] === true,
         roles: c.roles,
         expected_username: c.raw['expected_identity']
           ? textField(object(c.raw['expected_identity']), 'username')
@@ -355,6 +369,66 @@ export function registerSacco(
             c.version,
             userId,
           ),
+          p_version: c.version,
+          p_device: request.body.device_id,
+        },
+        user,
+      );
+    },
+  );
+  app.post<{ Params: { id: string }; Body: { device_id: string } }>(
+    '/api/saccos/:id/reconnect',
+    {
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      schema: {
+        params: obj({ id: uuid }),
+        body: obj({ device_id: uuid }),
+        response: { 200: obj({ id: uuid }), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        org = request.params.id,
+        c = await context(user, org);
+      if (!config || !c.endpoint)
+        throw new ApiError(503, 'FINERACT_NOT_CONFIGURED');
+      if (c.raw['link']) {
+        await staff(user, org);
+        return { id: user.context.person_id };
+      }
+      const saved = object(
+        await rpc(
+          'sacco_managed_reconnect',
+          { p_org: org, p_action: 'context' },
+          user,
+        ),
+      );
+      if (
+        saved['person_id'] !== user.context.person_id ||
+        saved['version'] !== c.version
+      )
+        throw new ApiError(409, 'FINERACT_CONNECTION_CHANGED');
+      const nativeUser = textField(saved, 'user_id'),
+        credentials = openFineract(
+          textField(saved, 'credential'),
+          config.cookieKey,
+          user.context.person_id,
+          org,
+          c.version,
+          nativeUser,
+        ),
+        native = new Fineract(c.endpoint, c.tenant, credentials);
+      const verified = verifyManagedReconnect(
+        await native.request('POST', 'authentication', credentials),
+        saved,
+      );
+      return rpc(
+        'sacco_managed_reconnect',
+        {
+          p_org: org,
+          p_action: 'finish',
+          p_user: verified.user,
+          p_username: verified.username,
           p_version: c.version,
           p_device: request.body.device_id,
         },

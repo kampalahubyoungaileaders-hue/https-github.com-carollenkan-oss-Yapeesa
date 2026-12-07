@@ -405,6 +405,8 @@ export const api = {
     id: string,
     body: { username: string; password: string; device_id: string },
   ) => request(`/api/saccos/${id}/connect`, body),
+  saccoReconnect: (id: string, device_id: string) =>
+    request(`/api/saccos/${id}/reconnect`, { device_id }),
   saccoDisconnect: (id: string, device_id: string) =>
     request(`/api/saccos/${id}/disconnect`, { device_id }),
   saccoCatalog: (id: string) =>

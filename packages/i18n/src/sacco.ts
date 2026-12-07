@@ -43,6 +43,9 @@ export const saccoText = {
   password: 'Staff password',
   connected: 'Your individual staff account is connected.',
   disconnect: 'Disconnect my staff account',
+  reconnect: 'Reconnect my managed staff account',
+  reconnectHelp:
+    'Use your current verified sign-in to reconnect the individual staff account managed for you. Your access and assignment will be checked again.',
   linkHelp:
     'Connect the individual account assigned to you for this SACCO. Its current permissions and approval controls apply to every action.',
   cashHelp:
