@@ -219,6 +219,15 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  memberStatementPdf: (
+    org: string,
+    kind: 'savings' | 'loans' | 'shares',
+    record: string,
+    range?: { from: string; to: string },
+  ) =>
+    downloadPdf(
+      `/api/member/institutions/${org}/statements/${kind}/${record}.pdf${range ? '?' + new URLSearchParams(range) : ''}`,
+    ),
   memberInstitutions: () =>
     request<MemberInstitution[]>('/api/member/institutions'),
   memberRecord: (org: string, kind: MemberRecordKind, record?: string) =>

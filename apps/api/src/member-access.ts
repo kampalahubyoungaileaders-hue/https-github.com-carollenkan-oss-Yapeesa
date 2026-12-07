@@ -1,3 +1,5 @@
+import { memberStatement } from './member-statement.js';
+import { renderNativeReport } from './sacco-reports.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { createHash } from 'node:crypto';
 import { ApiError, object, textField } from './backend.js';
@@ -359,8 +361,75 @@ export function registerMemberAccess(
       bound,
       textField(c, 'user'),
     );
-    return { client, bound };
+    return {
+      client,
+      bound,
+      organisationName: textField(c, 'organisation_name'),
+    };
   }
+  app.get<{
+    Params: {
+      id: string;
+      kind: 'savings' | 'loans' | 'shares';
+      record: string;
+    };
+    Querystring: { from?: string; to?: string };
+  }>(
+    '/api/member/institutions/:id/statements/:kind/:record.pdf',
+    {
+      schema: {
+        params: obj({
+          id: uuid,
+          kind: { type: 'string', enum: ['savings', 'loans', 'shares'] },
+          record: reference,
+        }),
+        querystring: obj(
+          {
+            from: { type: 'string', format: 'date' },
+            to: { type: 'string', format: 'date' },
+          },
+          [],
+        ),
+        response: { ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply),
+        { client, bound, organisationName } = await member(
+          user,
+          request.params.id,
+        ),
+        { kind, record } = request.params;
+      const path =
+        kind === 'savings'
+          ? `self/savingsaccounts/${record}?associations=transactions`
+          : kind === 'loans'
+            ? `self/loans/${record}`
+            : `self/shareaccounts/${record}`;
+      const view = memberAccount(
+          kind,
+          await client.request('GET', path),
+          bound,
+        ),
+        data = memberStatement(
+          kind,
+          view,
+          request.query.from,
+          request.query.to,
+        );
+      const pdf = await renderNativeReport(
+        data,
+        `${organisationName} (${request.params.id})`,
+      );
+      return reply
+        .type('application/pdf')
+        .header(
+          'Content-Disposition',
+          'attachment; filename="yapesa-my-account.pdf"',
+        )
+        .send(pdf);
+    },
+  );
   app.get(
     '/api/member/institutions',
     { schema: { response: { 200: result, ...errors } } },

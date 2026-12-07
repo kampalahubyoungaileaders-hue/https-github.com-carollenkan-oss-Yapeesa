@@ -15,7 +15,9 @@ which also enforce client/account mappings. The gateway verifies account client
 ownership again and removes staff-only notes, user names and payment identifiers
 from transaction detail. There is no member financial posting endpoint. Current
 balances/repayments remain exact source strings. CSV exports the displayed source
-with retrieval time and safely quotes spreadsheet formulas. The view does not
+with retrieval time and safely quotes spreadsheet formulas. A server-generated, embedded-font PDF re-reads the member-owned native account.
+Optional transaction/due dates narrow its output; current summaries remain labelled
+as current, and reversed/pending rows retain their status. The view does not
 invent opening/closing balances for a historical cutoff.
 
 Revocation blocks Yapesa access immediately. It then removes the individual native

@@ -18,6 +18,13 @@ export const memberText = {
   balanceHelp:
     'Balances show the current source record at retrieval time. A transaction list does not reconstruct a balance at a historical cutoff.',
   csv: 'Export displayed account as CSV',
+  pdf: 'Generate current account PDF',
+  pdfHelp:
+    'The PDF re-reads the current source. Optional dates filter transactions and current scheduled instalments; they do not reconstruct historical balances.',
+  pdfError:
+    'Unable to generate this statement. Check access or choose a narrower transaction date range.',
+  from: 'Statement transaction dates from',
+  to: 'Statement transaction dates to',
   previous: 'Previous page',
   next: 'Next page',
   transactions: 'Transactions',

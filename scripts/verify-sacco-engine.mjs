@@ -1352,6 +1352,10 @@ try {
     `/api/saccos/${org}/member-candidate`,
     { phone: process.env.TEST_MEETING_MEMBER_PHONE },
   );
+  assert(
+    candidate,
+    'A verified phone account must be discoverable by its exact E.164 phone',
+  );
   assert.equal(candidate.id, memberSession.user.person_id);
   const preview = await ok(
     'maker',
@@ -1418,6 +1422,13 @@ try {
     fineractMinor(ownSavings.data.summary.accountBalance, 0),
     await balance(),
   );
+  const memberPdf = await call(
+    'member',
+    'GET',
+    `/api/member/institutions/${org}/statements/savings/${savingsId}.pdf?from=${start}&to=${today}`,
+  );
+  assert.equal(memberPdf.statusCode, 200);
+  assert.equal(memberPdf.rawPayload.subarray(0, 5).toString(), '%PDF-');
   const ownLoan = await ok(
     'member',
     'GET',

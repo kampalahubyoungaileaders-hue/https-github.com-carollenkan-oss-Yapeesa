@@ -34,6 +34,7 @@ const columns = [
   'transactionDate',
   'transactionType',
   'type',
+  'status',
   'amount',
   'runningBalance',
   'principalPortion',
@@ -97,7 +98,60 @@ function Rows({ data, title }: { data: SaccoJson[]; title: string }) {
     </section>
   );
 }
-export function MemberRecordView({ record }: { record: MemberRecord }) {
+export function MemberRecordView({
+  record,
+  org,
+}: {
+  record: MemberRecord;
+  org: string;
+}) {
+  const [from, setFrom] = useState(''),
+    [to, setTo] = useState(''),
+    [pdfBusy, setPdfBusy] = useState(false),
+    [pdfError, setPdfError] = useState('');
+  const pdfSerial = useRef(0);
+  useEffect(
+    () => () => {
+      pdfSerial.current++;
+    },
+    [],
+  );
+  async function pdf() {
+    if (
+      record.kind !== 'savings' &&
+      record.kind !== 'loans' &&
+      record.kind !== 'shares'
+    )
+      return;
+    const id = memberText(memberObject(record.data)['id']);
+    if (!id) return;
+    if (!from !== !to) {
+      setPdfError(s.error);
+      return;
+    }
+    const n = ++pdfSerial.current;
+    setPdfBusy(true);
+    setPdfError('');
+    try {
+      const blob = await api.memberStatementPdf(
+        org,
+        record.kind,
+        id,
+        from && to ? { from, to } : undefined,
+      );
+      if (n !== pdfSerial.current) return;
+      const url = URL.createObjectURL(blob),
+        a = document.createElement('a');
+      a.href = url;
+      a.download = 'yapesa-my-account.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      if (n === pdfSerial.current) setPdfError(s.pdfError);
+    } finally {
+      if (n === pdfSerial.current) setPdfBusy(false);
+    }
+  }
   const r = memberObject(record.data),
     summary = memberObject(r['summary']),
     schedule = memberObject(r['repaymentSchedule'])['periods'];
@@ -161,6 +215,38 @@ export function MemberRecordView({ record }: { record: MemberRecord }) {
           data={schedule}
         />
       )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void pdf();
+        }}
+      >
+        <p className="hint">{s.pdfHelp}</p>
+        <label>
+          {s.from}
+          <input
+            aria-label={s.from}
+            type="date"
+            value={from}
+            disabled={pdfBusy}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label>
+          {s.to}
+          <input
+            aria-label={s.to}
+            type="date"
+            value={to}
+            disabled={pdfBusy}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        <button className="button" disabled={pdfBusy}>
+          {pdfBusy ? s.working : s.pdf}
+        </button>
+      </form>
+      {pdfError && <p role="alert">{pdfError}</p>}
       <button className="button" onClick={download}>
         {s.csv}
       </button>
@@ -313,7 +399,13 @@ export default function MemberAccounts({
             })}
         </section>
       )}
-      {detail && <MemberRecordView record={detail} />}
+      {detail && (
+        <MemberRecordView
+          key={`${org}/${detail.generated}`}
+          record={detail}
+          org={org}
+        />
+      )}
     </div>
   );
 }

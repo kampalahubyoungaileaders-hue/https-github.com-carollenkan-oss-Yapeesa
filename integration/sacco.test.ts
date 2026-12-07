@@ -1085,6 +1085,17 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
   );
   const ownMember = (await call(member, 'GET', '/api/session')).json().user
     .person_id;
+  const phoneCandidate = await rpc(
+    'sacco_member_candidate',
+    {
+      p_org: org,
+      p_user: '90002',
+      p_phone: process.env[`TEST_${member}_PHONE`],
+    },
+    manager,
+  );
+  assert.equal(phoneCandidate.status, 200);
+  assert.equal((phoneCandidate.body as { id: string }).id, ownMember);
   assert.deepEqual((await rpc('sacco_member_context', {}, member)).body, []);
   const binding = {
     p_org: org,
@@ -1102,11 +1113,11 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     (await rpc('sacco_member_access', binding, teller, false)).status,
     403,
   );
-  const proposed = await rpc('sacco_member_access', binding, teller);
-  assert.equal(proposed.status, 200);
+  const memberProposed = await rpc('sacco_member_access', binding, teller);
+  assert.equal(memberProposed.status, 200);
   assert.deepEqual(
     (await rpc('sacco_member_access', binding, teller)).body,
-    proposed.body,
+    memberProposed.body,
   );
   assert.equal(
     (await rpc('sacco_member_access', { ...binding, p_id: v7() }, teller))
@@ -1117,7 +1128,7 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     p_org: org,
     p_id: binding.p_id,
     p_action: 'decide',
-    p_hash: (proposed.body as { review_hash: string }).review_hash,
+    p_hash: (memberProposed.body as { review_hash: string }).review_hash,
     p_evidence: binding.p_evidence,
     p_approved: true,
     p_reason: 'Independent synthetic member identity review',

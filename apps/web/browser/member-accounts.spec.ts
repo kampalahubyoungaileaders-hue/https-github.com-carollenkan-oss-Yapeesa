@@ -41,6 +41,18 @@ test('a phone/PIN member reads exact own records and clears them when another sc
         status: 403,
         json: { error: 'PERMISSION_DENIED' },
       });
+    if (
+      path ===
+      `/api/member/institutions/${org}/statements/savings/9007199254740993.pdf`
+    ) {
+      reads.push(path);
+      expect(url.searchParams.get('from')).toBe('2026-12-01');
+      expect(url.searchParams.get('to')).toBe('2026-12-07');
+      return route.fulfill({
+        contentType: 'application/pdf',
+        body: Buffer.from('%PDF-1.7\nSynthetic member statement download'),
+      });
+    }
     if (path === `/api/member/institutions/${org}/records/accounts`) {
       reads.push(path);
       return route.fulfill({
@@ -124,6 +136,28 @@ test('a phone/PIN member reads exact own records and clears them when another sc
   expect(content).toContain("'=spreadsheet");
   expect(content).toContain('2026-12-07T08:01:00Z');
   await page
+    .getByRole('textbox', {
+      name: 'Statement transaction dates from',
+      exact: true,
+    })
+    .fill('2026-12-01');
+  await page
+    .getByRole('textbox', {
+      name: 'Statement transaction dates to',
+      exact: true,
+    })
+    .fill('2026-12-07');
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page
+      .getByRole('button', {
+        name: 'Generate current account PDF',
+        exact: true,
+      })
+      .click(),
+  ]);
+  expect(pdf.suggestedFilename()).toBe('yapesa-my-account.pdf');
+  await page
     .getByRole('combobox', { name: 'My institution', exact: true })
     .selectOption(other);
   await expect(page.getByRole('alert')).toContainText('Unable to load');
@@ -133,7 +167,7 @@ test('a phone/PIN member reads exact own records and clears them when another sc
       exact: true,
     }),
   ).toHaveCount(0);
-  expect(reads).toHaveLength(2);
+  expect(reads).toHaveLength(3);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
