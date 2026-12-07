@@ -1,3 +1,4 @@
+import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
   physicalCash,
   cashCountEvidence,
@@ -1418,6 +1419,99 @@ export function registerSacco(
           ? new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN')
           : error;
       }
+    },
+  );
+  app.get(
+    '/api/admin/sacco-staff-sync',
+    { schema: { response: { 200: nativeSchema, ...errors } } },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      if (!user.context.can_administer)
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      return rpc('sacco_staff_sync', { p_action: 'list' }, user);
+    },
+  );
+  app.post<{
+    Params: { id: string };
+    Body: {
+      request_id: string;
+      person: string;
+      office: string;
+      staff: string;
+      roles: string[];
+      reason: string;
+    };
+  }>(
+    '/api/admin/saccos/:id/staff-sync',
+    {
+      schema: {
+        params: obj({ id: uuid }),
+        body: obj({
+          request_id: uuid,
+          person: uuid,
+          office: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+          staff: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+          roles: {
+            type: 'array',
+            maxItems: 5,
+            uniqueItems: true,
+            items: {
+              type: 'string',
+              enum: [
+                'manager',
+                'accountant',
+                'loan_officer',
+                'teller',
+                'field_officer',
+              ],
+            },
+          },
+          reason: { type: 'string', minLength: 1, maxLength: 500 },
+        }),
+        response: { 200: obj({ id: uuid, status: string }), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      if (!user.context.can_administer)
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      const b = request.body;
+      return rpc(
+        'sacco_staff_sync',
+        {
+          p_action: 'queue',
+          p_id: b.request_id,
+          p_org: request.params.id,
+          p_person: b.person,
+          p_office: b.office,
+          p_staff: b.staff,
+          p_roles: b.roles,
+          p_reason: b.reason,
+        },
+        user,
+      );
+    },
+  );
+  app.post<{ Params: { id: string } }>(
+    '/api/admin/sacco-staff-sync/:id/run',
+    {
+      schema: {
+        params: obj({ id: uuid }),
+        body: obj({}),
+        response: { 200: obj({ id: uuid, status: string }), ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      if (!user.context.can_administer)
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      if (!backend || !config) throw new ApiError(503, 'AUTH_NOT_CONFIGURED');
+      return runSaccoStaffJob(
+        backend,
+        user.tokens.access_token,
+        request.params.id,
+        config,
+      );
     },
   );
   app.post<{

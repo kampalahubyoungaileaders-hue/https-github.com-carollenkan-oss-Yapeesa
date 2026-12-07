@@ -943,6 +943,146 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     403,
     'Revoked access blocks even prior receipts',
   );
+  // Managed staff jobs suspend access first and never expose their secret.
+  const staffPlan = {
+    request_id: v7(),
+    person: tellerPerson,
+    office: '1',
+    staff: '2',
+    roles: ['teller'],
+    reason: 'Synthetic staff lifecycle acceptance',
+  };
+  const staffPath = `/api/admin/saccos/${org}/staff-sync`;
+  assert.equal(
+    (await call(teller, 'POST', staffPath, staffPlan)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_staff_sync', { p_action: 'list' }, admin, false)).status,
+    403,
+  );
+  await ok(admin, staffPath, staffPlan);
+  await ok(admin, staffPath, staffPlan);
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call(admin, 'POST', staffPath, { ...staffPlan, request_id: v7() }))
+      .statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await call(
+        admin,
+        'POST',
+        '/api/admin/saccos',
+        command({
+          action: 'role',
+          org,
+          person: tellerPerson,
+          role: 'teller',
+          enabled: true,
+        }),
+      )
+    ).statusCode,
+    409,
+    'Manual membership grants cannot bypass managed synchronisation',
+  );
+  const listed = (
+    await call(admin, 'GET', '/api/admin/sacco-staff-sync')
+  ).json();
+  const listedJob = listed.find(
+    (j: { id: string }) => j.id === staffPlan.request_id,
+  );
+  assert(listedJob);
+  assert(!JSON.stringify(listedJob).includes('credential'));
+  const failedRun = await call(
+    admin,
+    'POST',
+    `/api/admin/sacco-staff-sync/${staffPlan.request_id}/run`,
+    {},
+  );
+  assert.equal(failedRun.statusCode, 503);
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).statusCode,
+    403,
+    'Failed native setup must not restore access',
+  );
+  const lease = v7();
+  const claimed = await rpc(
+    'sacco_staff_sync',
+    {
+      p_action: 'claim',
+      p_id: staffPlan.request_id,
+      p_lease: lease,
+      p_credential: 'X'.repeat(64),
+    },
+    admin,
+  );
+  assert.equal(claimed.status, 200);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        {
+          p_action: 'claim',
+          p_id: staffPlan.request_id,
+          p_lease: v7(),
+          p_credential: 'Y'.repeat(64),
+        },
+        admin,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        { p_action: 'finish', p_id: staffPlan.request_id, p_lease: v7() },
+        admin,
+      )
+    ).status,
+    409,
+  );
+  const finish = {
+    p_action: 'finish',
+    p_id: staffPlan.request_id,
+    p_lease: lease,
+    p_user: '88',
+    p_username: `yp_${staffPlan.request_id.replaceAll('-', '')}`,
+    p_link: 'X'.repeat(64),
+  };
+  assert.equal((await rpc('sacco_staff_sync', finish, admin)).status, 200);
+  assert.equal((await rpc('sacco_staff_sync', finish, admin)).status, 200);
+  assert.equal(
+    (await call(teller, 'GET', `/api/saccos/${org}`)).statusCode,
+    200,
+  );
+  const stored = await db.query(
+    'select completed_at,credential from private.sacco_staff_sync where id=$1',
+    [staffPlan.request_id],
+  );
+  assert(stored.rows[0].completed_at);
+  assert.equal(stored.rows[0].credential, null);
+  await assert.rejects(
+    () =>
+      db.query('update private.sacco_staff_sync set reason=$2 where id=$1', [
+        staffPlan.request_id,
+        'Tamper',
+      ]),
+    (e) => (e as { code: string }).code === '23505',
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select has_table_privilege('authenticated','private.sacco_staff_sync','SELECT') p",
+      )
+    ).rows[0].p,
+    false,
+  );
   assert.equal(
     (
       await db.query(

@@ -37,6 +37,7 @@ const bootstrap = {
 const root = new Fineract(endpoint, 'default', bootstrap),
   prefix = `yp_sc_${randomBytes(5).toString('hex')}`;
 config.fineractInstances = { local_sacco: endpoint };
+config.fineractProvisioners = { local_sacco: { default: bootstrap } };
 const app = buildApp(config),
   cookies = new Map();
 let validationFields = [];
@@ -1508,12 +1509,86 @@ try {
     -60n,
     'Vault and drawer postings must conserve cash',
   );
+  stage = 'durable native staff creation and revocation';
+  const staffJob = {
+    request_id: v7(),
+    person: makerSession.user.person_id,
+    office,
+    staff: maker.staffId,
+    roles: ['teller'],
+    reason: 'Disposable automatic individual staff provisioning',
+  };
+  await ok('root', 'POST', `/api/admin/saccos/${org}/staff-sync`, staffJob);
+  assert.equal(
+    (await call('maker', 'GET', `/api/saccos/${org}`)).statusCode,
+    403,
+  );
+  await ok(
+    'root',
+    'POST',
+    `/api/admin/sacco-staff-sync/${staffJob.request_id}/run`,
+    {},
+  );
+  const autoLinked = await ok('maker', 'GET', `/api/saccos/${org}`);
+  assert.equal(
+    autoLinked.linked,
+    true,
+    'Generated native credentials remain server-only and link automatically',
+  );
+  const generatedName = `yp_${staffJob.request_id.replaceAll('-', '')}`;
+  assert.equal(
+    (await native(root, 'GET', 'users')).filter(
+      (u) => u.username === generatedName,
+    ).length,
+    1,
+  );
+  await ok(
+    'root',
+    'POST',
+    `/api/admin/sacco-staff-sync/${staffJob.request_id}/run`,
+    {},
+  );
+  assert.equal(
+    (await native(root, 'GET', 'users')).filter(
+      (u) => u.username === generatedName,
+    ).length,
+    1,
+    'Completed job replay cannot create another identity',
+  );
+  await assert.rejects(() =>
+    maker.client.request('POST', 'authentication', maker.credentials),
+  );
+  const revokeJob = {
+    ...staffJob,
+    request_id: v7(),
+    roles: [],
+    reason: 'Disposable full staff revocation',
+  };
+  await ok('root', 'POST', `/api/admin/saccos/${org}/staff-sync`, revokeJob);
+  assert.equal(
+    (await call('maker', 'GET', `/api/saccos/${org}`)).statusCode,
+    403,
+  );
+  await ok(
+    'root',
+    'POST',
+    `/api/admin/sacco-staff-sync/${revokeJob.request_id}/run`,
+    {},
+  );
+  assert.equal(
+    (await native(root, 'GET', 'users')).some(
+      (u) => u.username === generatedName,
+    ),
+    false,
+    'The native staff identity must also be revoked',
+  );
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
       fineractVersion: '1.12.0',
       actualVerifiedYapesaStaff: true,
       assignedIndividualEngineIdentities: true,
+      automaticStaffCreationQuarantineReplayAndNativeRevocation: true,
       requesterSelfCheckRejected: true,
       pendingCashNotPosted: true,
       duplicateCashPrevented: true,

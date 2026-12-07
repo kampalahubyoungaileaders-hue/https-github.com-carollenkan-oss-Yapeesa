@@ -110,3 +110,25 @@ export type SaccoCashCountCommand =
       review_hash: string;
     }
   | { action: 'reject'; id: string; note: string; review_hash: string };
+export type SaccoStaffRole =
+  'manager' | 'accountant' | 'loan_officer' | 'teller' | 'field_officer';
+export interface SaccoStaffPlan {
+  request_id: string;
+  person: string;
+  office: string;
+  staff: string;
+  roles: SaccoStaffRole[];
+  reason: string;
+}
+export interface SaccoStaffJob {
+  id: string;
+  organisation: string;
+  person: string;
+  office: string;
+  staff: string;
+  roles: SaccoStaffRole[];
+  reason: string;
+  status: 'pending' | 'running' | 'completed';
+  recorded_at: string;
+  completed_at: string | null;
+}

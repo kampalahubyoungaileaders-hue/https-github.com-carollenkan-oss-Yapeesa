@@ -215,3 +215,15 @@ engine evidence. Verification of a count does not itself lock or close a day;
 posting guards, in-flight/uncertain-command handling and complete supported cash
 coverage must be verified before exposing an actual close action. No cash
 adjustment is invented to make a count match.
+
+## 7 December 2026: physical custody of approved cash
+
+The founder delegated the choice of physical-cash custody to implementation
+judgement. Use the original teller as the person who receives/pays physical cash;
+the independent manager authorises it without taking custody of that drawer.
+Native posting may record the checker as transaction creator, so drawer reporting
+must resolve the original maker from authoritative native command evidence.
+Never change a checker's employee binding or impersonate the teller to obtain a
+convenient cash total. Any missing/ambiguous attribution must block acceptance of
+closing rather than silently assign money to the manager's drawer. This decision
+does not change the prior zero-variance and independent-verification requirements.

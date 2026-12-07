@@ -1,3 +1,4 @@
+import SaccoStaffAccess from './SaccoStaffAccess';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   api,
@@ -88,6 +89,12 @@ export default function SaccoAdministration({
     <section className="admin-card sacco-admin" aria-label={s.setup}>
       <h2>{s.setup}</h2>
       <p>{s.controlHelp}</p>
+      {data && (
+        <SaccoStaffAccess
+          people={workspace.people}
+          organisations={data.saccos}
+        />
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

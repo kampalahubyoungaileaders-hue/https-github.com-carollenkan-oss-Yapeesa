@@ -1,3 +1,5 @@
+import type { SaccoStaffJob, SaccoStaffPlan } from './sacco.js';
+export type { SaccoStaffJob, SaccoStaffPlan, SaccoStaffRole } from './sacco.js';
 import type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
 export type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
 import type {
@@ -197,6 +199,17 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  saccoStaffJobs: () => request<SaccoStaffJob[]>('/api/admin/sacco-staff-sync'),
+  saccoStaffQueue: (org: string, body: SaccoStaffPlan) =>
+    request<{ id: string; status: string }>(
+      `/api/admin/saccos/${org}/staff-sync`,
+      body,
+    ),
+  saccoStaffRun: (id: string) =>
+    request<{ id: string; status: string }>(
+      `/api/admin/sacco-staff-sync/${id}/run`,
+      {},
+    ),
   saccoCashCounts: (id: string, teller: string, cashier: string, offset = 0) =>
     request<SaccoCashCount[]>(
       `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts?offset=${offset}`,

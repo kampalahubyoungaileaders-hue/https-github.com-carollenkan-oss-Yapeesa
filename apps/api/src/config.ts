@@ -9,6 +9,10 @@ export interface ApiConfig {
   trustedProxyHops?: number;
   authAdminKey?: string;
   fineractGatewayOnly?: boolean;
+  fineractProvisioners?: Record<
+    string,
+    Record<string, { username: string; password: string }>
+  >;
   fineractInstances?: Record<string, { url: string; localTest?: boolean }>;
 }
 export function readConfig(): ApiConfig | undefined {
@@ -86,7 +90,44 @@ export function readConfig(): ApiConfig | undefined {
       };
     }
   }
+  let fineractProvisioners: ApiConfig['fineractProvisioners'];
+  if (env['FINERACT_PROVISIONERS']) {
+    const value: unknown = JSON.parse(env['FINERACT_PROVISIONERS']);
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new Error('Invalid Fineract provisioners');
+    fineractProvisioners = {};
+    for (const [instance, tenants] of Object.entries(value)) {
+      if (
+        !fineractInstances?.[instance] ||
+        !tenants ||
+        typeof tenants !== 'object' ||
+        Array.isArray(tenants)
+      )
+        throw new Error('Invalid Fineract provisioners');
+      fineractProvisioners[instance] = {};
+      for (const [tenant, raw] of Object.entries(tenants)) {
+        if (
+          !/^[a-z][a-z0-9_-]{0,62}$/.test(tenant) ||
+          !raw ||
+          typeof raw !== 'object' ||
+          Array.isArray(raw) ||
+          !('username' in raw) ||
+          !('password' in raw) ||
+          typeof raw.username !== 'string' ||
+          typeof raw.password !== 'string' ||
+          !raw.username ||
+          !raw.password
+        )
+          throw new Error('Invalid Fineract provisioners');
+        fineractProvisioners[instance][tenant] = {
+          username: raw.username,
+          password: raw.password,
+        };
+      }
+    }
+  }
   return {
+    ...(fineractProvisioners ? { fineractProvisioners } : {}),
     fineractGatewayOnly: env['FINERACT_GATEWAY_ONLY'] === 'true',
     ...(fineractInstances ? { fineractInstances } : {}),
     supabaseUrl: url.origin,
