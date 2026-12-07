@@ -1697,12 +1697,19 @@ try {
     (c) => c.name === 'ClientClosureReason',
   );
   assert(closureCode);
-  const closureReason = scalarId(
-    await native(root, 'POST', `codes/${closureCode.id}/codevalues`, {
+  // The native result identifies the parent code as resourceId and the new
+  // selectable reason as subResourceId.
+  const closureReasonResult = await native(
+    root,
+    'POST',
+    `codes/${closureCode.id}/codevalues`,
+    {
       name: `${prefix}_retention`,
       position: 1,
-    }),
+    },
   );
+  const closureReason = closureReasonResult.subResourceId;
+  assert.match(closureReason, /^[1-9]\d*$/);
   const closureTemplate = await ok(
     'maker',
     'GET',
