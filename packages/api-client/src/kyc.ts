@@ -69,3 +69,10 @@ export function kycPath(scope: KycScope) {
     ? `/api/saccos/${encodeURIComponent(scope.org)}/kyc/${encodeURIComponent(scope.client)}`
     : `/api/member/institutions/${encodeURIComponent(scope.org)}/kyc`;
 }
+
+export interface KycNativeReceipt {
+  status: 'not_sent' | 'unconfirmed' | 'confirmed';
+  native_id?: string | null;
+  observed_at?: string | null;
+  can_dispatch?: boolean | null;
+}

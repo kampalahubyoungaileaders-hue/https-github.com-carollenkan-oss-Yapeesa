@@ -38,7 +38,12 @@ if (
 const pepper = randomBytes(32).toString('hex');
 const gateway = randomBytes(32).toString('hex');
 const key = randomBytes(32).toString('hex');
-const kycKey = randomBytes(32).toString('hex');
+const existingKycKey =
+  process.env['KYC_STORAGE_KEY'] ??
+  original.match(/^KYC_STORAGE_KEY=(.+)$/m)?.[1];
+if (existingKycKey && !/^[a-f0-9]{64}$/i.test(existingKycKey))
+  throw new Error('Invalid existing KYC evidence key; refusing to replace it');
+const kycKey = existingKycKey ?? randomBytes(32).toString('hex');
 const pin = String(randomInt(100000, 1000000));
 if (process.env['CI'])
   for (const value of [

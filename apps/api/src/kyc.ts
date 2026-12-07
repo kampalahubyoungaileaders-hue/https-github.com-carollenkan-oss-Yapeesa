@@ -1,3 +1,9 @@
+import {
+  inspectKycTable,
+  kycNativePermissions,
+  reconcileNativeKyc,
+  type KycNativeClaim,
+} from './kyc-native.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiConfig } from './config.js';
 import { ApiError, object, textField } from './backend.js';
@@ -15,6 +21,7 @@ import {
   type KycScope,
 } from './kyc-evidence.js';
 interface NativeStaff {
+  permissions: string[];
   roles: string[];
   officeId: unknown;
   userId: string;
@@ -112,7 +119,9 @@ export function registerKyc(
         client: string,
         version: string,
         evidence: string,
-        nativeUser: string | null = null;
+        nativeUser: string | null = null,
+        nativeClient: Fineract | null = null,
+        permissions: string[] = [];
       if (staff) {
         if (!p.client) throw new ApiError(400, 'CLIENT_REFERENCE_REQUIRED');
         const a = await deps.manager(request, reply, p.id);
@@ -120,6 +129,8 @@ export function registerKyc(
         client = p.client;
         version = a.c.version;
         nativeUser = a.c.userId;
+        nativeClient = a.c.client;
+        permissions = a.c.permissions;
         evidence = memberFingerprint(await deps.profile(a.c, client));
       } else {
         user = await deps.authorise(request, reply);
@@ -163,6 +174,9 @@ export function registerKyc(
         evidence,
         rpc,
         scope,
+        nativeClient,
+        nativeUser,
+        permissions,
         key: config.kycKey,
       };
     }
@@ -394,6 +408,84 @@ export function registerKyc(
         };
       },
     );
+    if (staff) {
+      const nativeParams = obj({ id: uuid, client: ref, submission: uuid });
+      const nativeScope = async (
+        request: FastifyRequest,
+        reply: FastifyReply,
+        p: Params & { submission: string },
+      ) => {
+        const c = await actor(request, reply, p);
+        if (!c.nativeClient || !c.nativeUser)
+          throw new ApiError(403, 'PERMISSION_DENIED');
+        return {
+          ...c,
+          native: c.nativeClient,
+          rpcNative: (action: string, nativeId?: string) =>
+            deps.rpc(
+              'sacco_kyc_native',
+              {
+                p_org: p.id,
+                p_client: c.client,
+                p_user: c.nativeUser,
+                p_id: p.submission,
+                p_action: action,
+                p_evidence: c.evidence,
+                ...(nativeId ? { p_native_id: nativeId } : {}),
+              },
+              c.user,
+            ),
+        };
+      };
+      app.get<{ Params: Params & { submission: string } }>(
+        base + '/submissions/:submission/native',
+        {
+          schema: {
+            params: nativeParams,
+            response: { 200: result, ...errors },
+          },
+        },
+        async (request, reply) => {
+          const c = await nativeScope(request, reply, request.params);
+          return c.rpcNative('status');
+        },
+      );
+      app.post<{ Params: Params & { submission: string } }>(
+        base + '/submissions/:submission/native',
+        {
+          schema: {
+            params: nativeParams,
+            body: obj({}),
+            response: { 200: result, ...errors },
+          },
+        },
+        async (request, reply) => {
+          const c = await nativeScope(request, reply, request.params);
+          if (!kycNativePermissions.every((p) => c.permissions.includes(p)))
+            throw new ApiError(403, 'KYC_NATIVE_PERMISSIONS_REQUIRED');
+          const native = c.native.request.bind(c.native);
+          const setup = await inspectKycTable(native);
+          if (setup.status !== 'current' || !setup.approval_ready)
+            throw new ApiError(503, 'KYC_NATIVE_SETUP_REQUIRED');
+          const raw = object(await c.rpcNative('claim'));
+          if (
+            raw['client'] !== c.client ||
+            typeof raw['dispatch'] !== 'boolean'
+          )
+            throw new ApiError(502, 'INVALID_BACKEND_RESPONSE');
+          const claim: KycNativeClaim = {
+            client: c.client,
+            row: object(raw['row']) as Record<string, string>,
+            dispatch_id: textField(raw, 'dispatch_id'),
+            dispatch: raw['dispatch'],
+          };
+          const observed = await reconcileNativeKyc(native, claim);
+          return observed.status === 'confirmed'
+            ? c.rpcNative('finish', observed.native_id)
+            : observed;
+        },
+      );
+    }
     if (staff)
       app.post<{
         Params: Params & { submission: string };

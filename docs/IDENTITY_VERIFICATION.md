@@ -56,9 +56,9 @@ payloads are retained until an approved disposal process is implemented.
 ## Scope and verification
 
 The review state says **Evidence reviewed**. It does not claim a government
-identity check, customer due-diligence completion or product eligibility. Native
-Fineract KYC datatable synchronisation and institution-specific eligibility rules
-remain outstanding; this stage adds capture, storage and independent review.
+identity check, customer due-diligence completion or product eligibility. Institution-specific eligibility rules remain outstanding. A separate sync action
+records approved review references in a fixed, versioned Fineract client data table
+without duplicating plaintext identity details.
 
 Unit/HTTP tests cover authenticated encryption bindings, tampered metadata,
 unsupported files, canonical encoding, consent and exact identifiers. Disposable
@@ -67,3 +67,33 @@ independent review, expiry and immutable records. Browser coverage exercises an
 interrupted upload with the same request ID, consent, identifier preservation,
 attachment download and institution changes. Native-engine acceptance exercises
 capture, decrypt/readback, review and revocation using synthetic evidence only.
+
+## Native client data table
+
+The versioned `YapesaKycReviewV1` table is a multi-row native client data table. It
+stores the unique submission reference, immutable profile/evidence/review hashes,
+reviewing native user, review time and outcome. Evidence attachments and raw
+profile values remain encrypted in the private KYC store. Native client access
+and office scoping apply when reading or appending a review reference.
+
+Run `node --import tsx scripts/configure-kyc-table.ts --help` for the private
+operator configuration. Inspection is read-only; `--apply` installs/verifies the
+fixed schema and configures only `CREATE_YapesaKycReviewV1` to use Yapesa's
+independent evidence review rather than a second native approval. No financial
+permission or maker/checker setting changes. Staff synchronisation installs this
+same fixed metadata adapter before assigning new managed identities. Conflicting
+schemas are rejected, never overwritten. Manager templates alone receive the two
+explicit native read/create permissions. New managed role names contain policy
+version 2 and a digest of the exact permission set, so changing installed adapter
+permissions never rewrites an existing role or its users. Existing staff need an
+explicit staff synchronisation to receive the new permissions.
+
+The actual independent reviewer must initiate the first sync using their own
+current native identity. The gateway checks the native schema, dedicated approval
+setting, explicit native permissions and current evidence before storing a durable
+dispatch marker. Only its first claimant may POST. Subsequent attempts read and
+compare the exact native row, including client and reviewer, and cannot POST again.
+A lost response, queued native command or absent row remains **unconfirmed**.
+A different current manager may reconcile an already written matching row. The
+core receipt is appended only after an authoritative native read verifies every
+field; it remains separate from the original evidence-review decision.

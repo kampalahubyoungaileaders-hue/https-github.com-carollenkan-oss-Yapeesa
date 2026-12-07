@@ -1,3 +1,4 @@
+import { kycNativePermissions } from './kyc-native.js';
 import { createHash } from 'node:crypto';
 import { ApiError, object } from './backend.js';
 import { saccoOperations } from './sacco-catalog.js';
@@ -84,6 +85,9 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
     if (available.has(op.permission)) codes.add(op.permission);
   }
   if (role === 'manager')
+    for (const code of kycNativePermissions)
+      if (available.has(code)) codes.add(code);
+  if (role === 'manager')
     for (const op of saccoOperations.filter(
       (o) => !o.checker && !o.quote && !independentOperations.has(o.id),
     ))
@@ -158,8 +162,12 @@ export async function synchroniseNativeStaff(
   );
   const roles: string[] = [];
   for (const role of plan.roles) {
-    const name = `Yapesa managed ${role} v1`,
-      expected = staffPermissions(role, available);
+    const expected = staffPermissions(role, available),
+      fingerprint = createHash('sha256')
+        .update(JSON.stringify(expected))
+        .digest('hex')
+        .slice(0, 12),
+      name = `Yapesa managed ${role} v2 ${fingerprint}`;
     const found = records(await operator.request('GET', 'roles')).filter(
       (r) => r['name'] === name,
     );
@@ -170,7 +178,7 @@ export async function synchroniseNativeStaff(
         await operator.request(
           'POST',
           'roles',
-          { name, description: 'Yapesa managed staff access v1' },
+          { name, description: 'Yapesa managed staff access v2' },
           staffStepKey(plan.id, `role/${role}`),
         ),
       );
@@ -187,7 +195,7 @@ export async function synchroniseNativeStaff(
       if (found.length) {
         const details = object(await operator.request('GET', `roles/${id}`));
         if (
-          details['description'] !== 'Yapesa managed staff access v1' ||
+          details['description'] !== 'Yapesa managed staff access v2' ||
           details['disabled'] === true
         )
           throw new ApiError(409, 'SACCO_STAFF_ROLE_CONFLICT');

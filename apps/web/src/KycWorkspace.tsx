@@ -1,3 +1,4 @@
+import KycNativeSync from './KycNativeSync';
 import { useEffect, useRef, useState } from 'react';
 import {
   api,
@@ -477,6 +478,15 @@ function KycForm({ scope }: { scope: KycScope }) {
                 : id}
             </button>
           ))}
+          {scope.client &&
+            rows?.submissions.find((r) => r.id === detail.id)?.status ===
+              'reviewed' && (
+              <KycNativeSync
+                key={detail.id}
+                scope={scope}
+                submission={detail.id}
+              />
+            )}
           {scope.client &&
             rows?.submissions.find((r) => r.id === detail.id)?.status ===
               'awaiting_review' && (

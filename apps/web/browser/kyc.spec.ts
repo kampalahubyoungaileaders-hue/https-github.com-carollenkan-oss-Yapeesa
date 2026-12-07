@@ -189,3 +189,205 @@ test('private identity capture retries the same upload, preserves ID text and cl
     ),
   ).toBe(true);
 });
+
+test('staff review needs a fresh explicit comparison and native sync reconciles an interrupted acknowledgement', async ({
+  page,
+}) => {
+  const org = '00000000-0000-4000-8000-000000000010',
+    submission = '00000000-0000-4000-8000-000000000040',
+    document = '00000000-0000-4000-8000-000000000030',
+    base = `/api/saccos/${org}/kyc/17`;
+  let reviewed = false,
+    sent = false,
+    reconciled = false,
+    reviewCalls = 0,
+    syncCalls = 0;
+  const profile = {
+    identity_type: 'national_id',
+    identity_number: '000123456789',
+    address: 'Synthetic village',
+    town: 'Synthetic town',
+    country: 'UG',
+    next_of_kin: {
+      name: 'Synthetic kin',
+      phone: '+256700123456',
+      relationship: 'Sibling',
+      consent: true,
+    },
+    consent: true,
+  };
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname,
+      method = route.request().method();
+    if (path === '/api/session')
+      return route.fulfill({
+        json: {
+          configured: true,
+          user: {
+            person_id: '00000000-0000-4000-8000-000000000011',
+            display_name: 'Synthetic manager',
+            requires_mfa: true,
+            mfa_verified: true,
+            factors: [],
+            can_administer: false,
+          },
+        },
+      });
+    if (['/api/groups', '/api/programmes'].includes(path))
+      return route.fulfill({ json: [] });
+    if (path === '/api/saccos')
+      return route.fulfill({
+        json: [
+          { id: org, name: 'Synthetic SACCO', currency: 'UGX', can_work: true },
+        ],
+      });
+    if (path === `/api/saccos/${org}`)
+      return route.fulfill({ json: { configured: true, linked: true } });
+    if (path.endsWith('/catalog'))
+      return route.fulfill({
+        json: {
+          resources: [
+            {
+              id: 'members',
+              label: 'Members',
+              detail: false,
+              template: false,
+              page: false,
+            },
+          ],
+          operations: [
+            {
+              id: 'checker.approve',
+              label: 'Approve',
+              resource: 'approvals',
+              fields: [],
+              target: true,
+              sub_target: false,
+              quote: false,
+            },
+          ],
+        },
+      });
+    if (path.endsWith('/records/members'))
+      return route.fulfill({
+        json: { pageItems: [], totalFilteredRecords: '0' },
+      });
+    if (path === base)
+      return route.fulfill({
+        json: {
+          documents: [
+            {
+              id: document,
+              category: 'identity_front',
+              mime: 'application/pdf',
+              size: 32,
+              hash: 'a'.repeat(64),
+              expires: null,
+              recorded_at: '2026-12-07T09:00:00Z',
+              removed: false,
+            },
+          ],
+          submissions: [
+            {
+              id: submission,
+              submitted_by: 'other-member',
+              review_hash: 'b'.repeat(64),
+              evidence_hash: 'c'.repeat(64),
+              document_ids: [document],
+              recorded_at: '2026-12-07T09:01:00Z',
+              status: reviewed ? 'reviewed' : 'awaiting_review',
+              reviewer: null,
+              note: null,
+              reviewed_at: null,
+            },
+          ],
+        },
+      });
+    if (path === base + '/submissions/' + submission)
+      return route.fulfill({
+        json: {
+          id: submission,
+          profile,
+          review_hash: 'b'.repeat(64),
+          evidence_hash: 'c'.repeat(64),
+          current_evidence: 'c'.repeat(64),
+          documents: [document],
+        },
+      });
+    if (path === base + '/submissions/' + submission + '/review') {
+      const body = route.request().postDataJSON();
+      reviewCalls++;
+      expect(body.identity_confirmed).toBe(true);
+      expect(body.review_hash).toBe('b'.repeat(64));
+      reviewed = true;
+      return route.fulfill({ json: { id: submission, reviewed: true } });
+    }
+    if (path === base + '/submissions/' + submission + '/native') {
+      if (method === 'POST') {
+        expect(route.request().postDataJSON()).toEqual({});
+        syncCalls++;
+        if (!sent) {
+          sent = true;
+          return route.abort('failed');
+        }
+        reconciled = true;
+      }
+      return route.fulfill({
+        json: {
+          status: reconciled ? 'confirmed' : sent ? 'unconfirmed' : 'not_sent',
+          can_dispatch: !sent,
+          ...(reconciled
+            ? { native_id: '91', observed_at: '2026-12-07T09:05:00Z' }
+            : {}),
+        },
+      });
+    }
+    throw Error(`Unexpected ${method} ${path}`);
+  });
+  await page.goto('/#live');
+  await page.getByRole('button', { name: s.staffTitle, exact: true }).click();
+  await page.getByRole('textbox', { name: s.client, exact: true }).fill('17');
+  await page.getByRole('button', { name: s.load, exact: true }).click();
+  await page.getByRole('button', { name: s.refresh, exact: true }).click();
+  await page.getByRole('button', { name: s.view, exact: true }).click();
+  await page
+    .getByLabel(s.note, { exact: true })
+    .fill('Synthetic independent evidence comparison');
+  await expect(
+    page.getByRole('button', { name: s.approve, exact: true }),
+  ).toBeDisabled();
+  await page.getByRole('checkbox', { name: s.confirm, exact: true }).check();
+  await page.getByRole('button', { name: s.refresh, exact: true }).click();
+  await page.getByRole('button', { name: s.view, exact: true }).click();
+  await expect(
+    page.getByRole('checkbox', { name: s.confirm, exact: true }),
+  ).not.toBeChecked();
+  await page
+    .getByLabel(s.note, { exact: true })
+    .fill('Synthetic independent evidence comparison');
+  await page.getByRole('checkbox', { name: s.confirm, exact: true }).check();
+  await page.getByRole('button', { name: s.approve, exact: true }).click();
+  await expect(
+    page.getByText(s.statuses.reviewed, { exact: false }),
+  ).toBeVisible();
+  expect(reviewCalls).toBe(1);
+  await page.getByRole('button', { name: s.view, exact: true }).click();
+  await page
+    .getByRole('button', { name: s.nativeRefresh, exact: true })
+    .click();
+  await page.getByRole('button', { name: s.nativeSend, exact: true }).click();
+  await expect(page.getByText(s.nativeError, { exact: true })).toBeVisible();
+  await page
+    .getByRole('button', { name: s.nativeRefresh, exact: true })
+    .click();
+  await expect(
+    page.getByText(s.nativeStates.unconfirmed, { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: s.nativeReconcile, exact: true })
+    .click();
+  await expect(
+    page.getByText(s.nativeStates.confirmed, { exact: true }),
+  ).toBeVisible();
+  expect(syncCalls).toBe(2);
+});

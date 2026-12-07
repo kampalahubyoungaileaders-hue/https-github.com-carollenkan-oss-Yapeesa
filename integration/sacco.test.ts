@@ -1312,6 +1312,123 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).status,
     400,
   );
+  const nativeKycArgs = {
+    p_org: org,
+    p_client: '123',
+    p_id: submissionId,
+    p_evidence: 'a'.repeat(64),
+    p_user: '90002',
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...nativeKycArgs, p_action: 'claim' },
+        member,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...nativeKycArgs, p_action: 'claim', p_user: '88' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...nativeKycArgs, p_action: 'claim' },
+        manager,
+        false,
+      )
+    ).status,
+    403,
+  );
+  const nativeKycClaim = await rpc(
+    'sacco_kyc_native',
+    { ...nativeKycArgs, p_action: 'claim' },
+    manager,
+  );
+  assert.equal(nativeKycClaim.status, 200);
+  assert.equal((nativeKycClaim.body as { dispatch: boolean }).dispatch, true);
+  assert.equal(
+    (nativeKycClaim.body as { row: { reviewer_user: string } }).row
+      .reviewer_user,
+    '90002',
+  );
+  const nativeKycReconcile = await rpc(
+    'sacco_kyc_native',
+    { ...nativeKycArgs, p_action: 'claim', p_user: '88' },
+    teller,
+  );
+  assert.equal(nativeKycReconcile.status, 200);
+  assert.equal(
+    (nativeKycReconcile.body as { dispatch: boolean }).dispatch,
+    false,
+    'No new write after a durable attempt',
+  );
+  assert.equal(
+    (nativeKycReconcile.body as { dispatch_id: string }).dispatch_id,
+    (nativeKycClaim.body as { dispatch_id: string }).dispatch_id,
+  );
+  const nativeKycFinish = {
+    ...nativeKycArgs,
+    p_action: 'finish',
+    p_native_id: '999',
+  };
+  assert.equal(
+    (await rpc('sacco_kyc_native', nativeKycFinish, manager)).status,
+    200,
+  );
+  assert.equal(
+    (await rpc('sacco_kyc_native', nativeKycFinish, manager)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...nativeKycFinish, p_native_id: '998' },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_kyc_native',
+        { ...nativeKycArgs, p_action: 'status' },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  for (const table of [
+    'sacco_kyc_native_attempt',
+    'sacco_kyc_native_receipt',
+  ]) {
+    assert.equal(
+      (
+        await db.query('select has_table_privilege($1,$2,$3) p', [
+          'authenticated',
+          `private.${table}`,
+          'SELECT',
+        ])
+      ).rows[0].p,
+      false,
+    );
+    await assert.rejects(
+      () => db.query(`update private.${table} set engine_user=engine_user`),
+      (e) => (e as { code: string }).code === '55000',
+    );
+  }
   // A manager cannot review their own capture, including evidence they uploaded
   // when another staff member assembled the submission.
   const staffDocument = v7(),

@@ -1,3 +1,4 @@
+import { installKycTable } from './kyc-native.js';
 import {
   createCipheriv,
   createDecipheriv,
@@ -125,6 +126,8 @@ export async function runSaccoStaffJob(
         id,
       ),
       operator = new Fineract(endpoint, tenant, operatorCredentials);
+    if (plan.roles.length)
+      await installKycTable(operator.request.bind(operator));
     const result = await synchroniseNativeStaff(
       operator,
       plan,

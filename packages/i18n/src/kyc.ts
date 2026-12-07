@@ -1,4 +1,19 @@
 export const kycText = {
+  nativeTitle: 'Institution record synchronisation',
+  nativeHelp:
+    'The independent identity review and its institution record are tracked separately. Only a confirmed receipt proves the review reference was saved in the institution record.',
+  nativeRefresh: 'Check institution record receipt',
+  nativeSend: 'Save reviewed reference to institution record',
+  nativeReconcile: 'Reconcile institution record receipt',
+  nativeReviewer:
+    'The original independent reviewer must send this reviewed reference.',
+  nativeError:
+    'The institution record receipt was not confirmed. Check its status before continuing. A reconciliation checks the existing attempt without sending another write.',
+  nativeStates: {
+    not_sent: 'Reviewed reference not sent',
+    unconfirmed: 'Institution record outcome unconfirmed',
+    confirmed: 'Institution record receipt confirmed',
+  },
   title: 'Identity verification',
   staffTitle: 'Member identity verification',
   help: 'Upload clear identity evidence, then submit your details for independent staff review. Documents remain private. Do not upload documents for another person.',

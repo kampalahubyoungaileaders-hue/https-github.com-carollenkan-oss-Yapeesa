@@ -1,3 +1,8 @@
+import {
+  installKycTable,
+  kycNativePermissions,
+  kycTableName,
+} from '../apps/api/src/kyc-native.ts';
 import { Buffer } from 'node:buffer';
 import {
   boardMetrics,
@@ -289,6 +294,8 @@ try {
   const reportRequest = root.request.bind(root);
   assert.equal((await installCashReport(reportRequest)).created, true);
   assert.equal((await installCashReport(reportRequest)).created, false);
+  assert.equal((await installKycTable(root.request.bind(root))).created, true);
+  assert.equal((await installKycTable(root.request.bind(root))).created, false);
   const allPermissions = await native(root, 'GET', 'permissions'),
     available = new Set(allPermissions.map((p) => p.code));
   const actions = [
@@ -326,6 +333,7 @@ try {
   ]);
   const nativeActions = actions.filter((code) => !independent.has(code));
   const reads = [
+    ...kycNativePermissions,
     'READ_REPORT',
     `READ_${cashierCashReport.name}`,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
@@ -1592,6 +1600,37 @@ try {
   assert.equal(ownIdentity.submissions[0].status, 'reviewed');
   assert(!JSON.stringify(ownIdentity).includes('ciphertext'));
   assert(!JSON.stringify(ownIdentity).includes('0000123456789'));
+  const nativeKycUrl =
+    staffKycUrl + '/submissions/' + submittedIdentity.id + '/native';
+  assert.equal((await ok('checker', 'GET', nativeKycUrl)).status, 'not_sent');
+  assert.equal(
+    (await call('maker', 'POST', nativeKycUrl, {})).statusCode,
+    403,
+    'Only the original evidence reviewer may dispatch',
+  );
+  const syncedIdentity = await ok('checker', 'POST', nativeKycUrl, {});
+  assert.equal(syncedIdentity.status, 'confirmed');
+  assert.equal(
+    (await ok('maker', 'POST', nativeKycUrl, {})).native_id,
+    syncedIdentity.native_id,
+  );
+  const nativeIdentityRows = await native(
+    root,
+    'GET',
+    `datatables/${kycTableName}/${clientId}`,
+  );
+  assert.equal(
+    nativeIdentityRows.filter((r) => r.submission_ref === submittedIdentity.id)
+      .length,
+    1,
+  );
+  assert.equal(
+    nativeIdentityRows.find((r) => r.submission_ref === submittedIdentity.id)
+      .reviewer_user,
+    checker.userId,
+  );
+  assert(!JSON.stringify(nativeIdentityRows).includes('0000123456789'));
+
   assert.equal(
     (
       await call(

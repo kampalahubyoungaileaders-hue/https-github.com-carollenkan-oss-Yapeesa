@@ -1,3 +1,5 @@
+import type { KycNativeReceipt } from './kyc.js';
+export type { KycNativeReceipt } from './kyc.js';
 import {
   kycPath,
   type KycScope,
@@ -238,6 +240,15 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  kycNativeStatus: (scope: KycScope, id: string) =>
+    request<KycNativeReceipt>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/native',
+    ),
+  kycNativeSync: (scope: KycScope, id: string) =>
+    request<KycNativeReceipt>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/native',
+      {},
+    ),
   kycList: (scope: KycScope) => request<KycList>(kycPath(scope)),
   kycUpload: (scope: KycScope, body: KycUpload) =>
     request<{ id: string; hash: string; removed?: boolean }>(

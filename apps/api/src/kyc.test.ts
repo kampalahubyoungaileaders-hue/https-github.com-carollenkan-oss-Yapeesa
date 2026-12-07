@@ -39,7 +39,14 @@ function fixture(key = randomBytes(32)) {
     authorise: async () => user,
     manager: async () => ({
       user,
-      c: { client, userId: '8', version, roles: ['manager'], officeId: '1' },
+      c: {
+        client,
+        userId: '8',
+        version,
+        roles: ['manager'],
+        permissions: [],
+        officeId: '1',
+      },
     }),
     member: async () => ({ client, version, bound: '17' }),
     profile: async () => ({

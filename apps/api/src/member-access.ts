@@ -24,6 +24,7 @@ type Authorise = (
   reply: FastifyReply,
 ) => Promise<MemberSession>;
 interface NativeStaff {
+  permissions: string[];
   version: string;
   roles: string[];
   userId: string;

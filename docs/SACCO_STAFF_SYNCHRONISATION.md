@@ -50,3 +50,11 @@ secret erasure and denial of manual bypass. Native acceptance creates and links
 an actual individual staff user, rejects the old login, replays without creating
 a duplicate, then revokes both application and native access. Desktop/phone
 browser acceptance preserves an interrupted plan's UUID through explicit retry.
+
+Managed access policy v2 uses names containing a digest of the exact permission
+set. Existing roles are never expanded in place. The fixed KYC reference data
+table is installed before granting a new native identity; only managers receive
+its read/create permissions. The operator therefore also needs native data-table
+setup and the narrowly scoped permission-configuration capability for that table.
+See `IDENTITY_VERIFICATION.md` for the separate immutable KYC review and native
+receipt workflow.
