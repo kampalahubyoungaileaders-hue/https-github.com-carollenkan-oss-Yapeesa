@@ -106,6 +106,11 @@ test('KYC HTTP upload seals bytes, verifies stored metadata and never accepts ca
     };
     const saved = await f.app.inject({ method: 'POST', url, payload: body });
     assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal(saved.json().removed, false);
+    assert.deepEqual(
+      (await f.app.inject({ method: 'POST', url, payload: body })).json(),
+      saved.json(),
+    );
     assert.equal(f.calls[0]!['p_client'], '17');
     assert.equal(f.calls[0]!['p_user'], null);
     assert(!JSON.stringify(f.calls).includes(body.content));

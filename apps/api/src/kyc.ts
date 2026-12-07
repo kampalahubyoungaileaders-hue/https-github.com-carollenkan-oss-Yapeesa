@@ -240,21 +240,28 @@ export function registerKyc(
             expires,
             evidence: c.evidence,
           });
-        return c.rpc({
-          p_action: 'upload',
-          p_id: b.request_id,
-          p_category: b.category,
-          p_mime: b.mime,
-          p_size: file.size,
-          p_file_hash: file.hash,
-          p_expires: expires,
-          p_metadata: metadata,
-          p_ciphertext: sealKyc(
-            file.bytes,
-            c.key,
-            c.scope(b.request_id, 'document', metadata),
-          ),
-        });
+        const saved = object(
+          await c.rpc({
+            p_action: 'upload',
+            p_id: b.request_id,
+            p_category: b.category,
+            p_mime: b.mime,
+            p_size: file.size,
+            p_file_hash: file.hash,
+            p_expires: expires,
+            p_metadata: metadata,
+            p_ciphertext: sealKyc(
+              file.bytes,
+              c.key,
+              c.scope(b.request_id, 'document', metadata),
+            ),
+          }),
+        );
+        return {
+          id: textField(saved, 'id'),
+          hash: textField(saved, 'hash'),
+          removed: saved['removed'] === true,
+        };
       },
     );
     app.get<{ Params: Params & { document: string } }>(
