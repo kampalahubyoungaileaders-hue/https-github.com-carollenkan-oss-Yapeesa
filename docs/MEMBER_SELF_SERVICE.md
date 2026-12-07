@@ -1,5 +1,11 @@
 # Individual member online access
 
+The pinned Fineract 1.12 runtime must enable its native self-service module:
+`FINERACT_MODULE_SELF_SERVICE_ENABLED=true`. Upstream disables these routes by
+default. The local Compose configuration enables them; hosted installations must
+set the same flag before member activation. This exposes no shared credentials
+and does not replace the individual client mapping or permission checks below.
+
 Members use the existing phone/PIN session. Staff verify an exact registered phone
 account, compare it with a branch-scoped native client and propose the binding.
 A different currently verified, individually linked manager reviews the saved

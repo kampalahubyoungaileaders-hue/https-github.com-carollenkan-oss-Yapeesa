@@ -136,16 +136,10 @@ test('a phone/PIN member reads exact own records and clears them when another sc
   expect(content).toContain("'=spreadsheet");
   expect(content).toContain('2026-12-07T08:01:00Z');
   await page
-    .getByRole('textbox', {
-      name: 'Statement transaction dates from',
-      exact: true,
-    })
+    .getByLabel('Statement transaction dates from', { exact: true })
     .fill('2026-12-01');
   await page
-    .getByRole('textbox', {
-      name: 'Statement transaction dates to',
-      exact: true,
-    })
+    .getByLabel('Statement transaction dates to', { exact: true })
     .fill('2026-12-07');
   const [pdf] = await Promise.all([
     page.waitForEvent('download'),
