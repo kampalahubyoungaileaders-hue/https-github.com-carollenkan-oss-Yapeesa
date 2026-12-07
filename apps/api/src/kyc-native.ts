@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, object } from './backend.js';
-export const kycTableName = 'YapesaKycReviewV1';
+// The pinned metadata reader compares index names case-sensitively, while
+// table creation lowercases their prefix. Keep the fixed name lowercase so
+// unique constraints can be verified through the native API without guessing.
+export const kycTableName = 'yapesa_kyc_review_v1';
 export const kycNativePermissions = [
   `READ_${kycTableName}`,
   `CREATE_${kycTableName}`,

@@ -105,6 +105,7 @@ function fixture() {
 }
 test('native KYC setup verifies a fixed client schema and configures only its dedicated metadata approval rule', async () => {
   const f = fixture();
+  assert.equal(kycTableName, kycTableName.toLowerCase());
   assert.equal((await inspectKycTable(f.request)).status, 'missing');
   assert.equal((await installKycTable(f.request)).created, true);
   assert.equal((await installKycTable(f.request)).created, false);

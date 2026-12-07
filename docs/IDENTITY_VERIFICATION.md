@@ -70,7 +70,7 @@ capture, decrypt/readback, review and revocation using synthetic evidence only.
 
 ## Native client data table
 
-The versioned `YapesaKycReviewV1` table is a multi-row native client data table. It
+The versioned `yapesa_kyc_review_v1` table is a multi-row native client data table. It
 stores the unique submission reference, immutable profile/evidence/review hashes,
 reviewing native user, review time and outcome. Evidence attachments and raw
 profile values remain encrypted in the private KYC store. Native client access
@@ -78,7 +78,7 @@ and office scoping apply when reading or appending a review reference.
 
 Run `node --import tsx scripts/configure-kyc-table.ts --help` for the private
 operator configuration. Inspection is read-only; `--apply` installs/verifies the
-fixed schema and configures only `CREATE_YapesaKycReviewV1` to use Yapesa's
+fixed schema and configures only `CREATE_yapesa_kyc_review_v1` to use Yapesa's
 independent evidence review rather than a second native approval. No financial
 permission or maker/checker setting changes. Staff synchronisation installs this
 same fixed metadata adapter before assigning new managed identities. Conflicting
@@ -97,3 +97,9 @@ A lost response, queued native command or absent row remains **unconfirmed**.
 A different current manager may reconcile an already written matching row. The
 core receipt is appended only after an authoritative native read verifies every
 field; it remains separate from the original evidence-review decision.
+
+The fixed table name is lowercase because the pinned native table creator
+lowercases unique-index prefixes but its metadata reader compares index names
+case-sensitively. A mixed-case name therefore cannot prove uniqueness through
+that reader. The adapter preserves the strict native uniqueness check rather
+than accepting an unverified schema.
