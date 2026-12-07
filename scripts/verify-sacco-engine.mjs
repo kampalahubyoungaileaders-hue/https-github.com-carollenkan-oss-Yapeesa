@@ -440,6 +440,16 @@ try {
       ...actions.filter((code) => independent.has(code)),
       ...nativeActions.map((p) => p + '_CHECKER'),
     ]);
+  stage =
+    'custody report permission and SQL preflight before financial fixtures';
+  // No drawer or financial transaction exists yet; the authorised read must
+  // still execute successfully and return no movements.
+  const custodyPreflight = await native(
+    checker.client,
+    'GET',
+    `runreports/${encodeURIComponent(cashCustodyReport.name)}?R_source=savings&R_transactionId=1&R_cashierId=1`,
+  );
+  assert.deepEqual(custodyPreflight.data, []);
   // The pinned posting job is tenant-wide, not a per-product staff command.
   // Keep its broad scheduler permission out of customer actors and the API.
   const scheduler = await actor('scheduler', [
@@ -1318,17 +1328,38 @@ try {
   });
   stage =
     'native original-maker custody evidence, distinct from transaction creator';
-  const custody = (
+  const custody = async (
     source,
     transaction,
     drawer = cashierId,
     parent = tellerId,
-  ) =>
-    ok(
-      'checker',
-      'GET',
-      `/api/saccos/${org}/tellers/${parent}/cashiers/${drawer}/custody/${source}/${transaction}`,
-    );
+  ) => {
+    const underlying = Fineract.prototype.request;
+    Fineract.prototype.request = async function (method, path, body, key) {
+      try {
+        return await underlying.call(this, method, path, body, key);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            proof: 'disposable-custody-read-failure',
+            method,
+            path: path.split('?')[0],
+            code: error.code ?? 'FAILED',
+          }),
+        );
+        throw error;
+      }
+    };
+    try {
+      return await ok(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/tellers/${parent}/cashiers/${drawer}/custody/${source}/${transaction}`,
+      );
+    } finally {
+      Fineract.prototype.request = underlying;
+    }
+  };
   const depositCustody = await custody('savings', depositTransaction);
   assert.equal(depositCustody.maker, maker.userId);
   assert.equal(depositCustody.checker, checker.userId);
