@@ -113,6 +113,7 @@ function AccessForm({
         <label>
           {s.org}
           <select
+            aria-label={s.org}
             required
             disabled={disabled}
             value={org}
@@ -129,6 +130,7 @@ function AccessForm({
         <label>
           {s.person}
           <select
+            aria-label={s.person}
             required
             disabled={disabled}
             value={person}
