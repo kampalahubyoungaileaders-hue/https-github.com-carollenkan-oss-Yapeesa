@@ -105,7 +105,7 @@ case-sensitively. A mixed-case name therefore cannot prove uniqueness through
 that reader. The adapter preserves the strict native uniqueness check rather
 than accepting an unverified schema.
 
-Client closure is available through the member workspace with native independent
-approval. Closure reasons come from the native closure template; the engine
+Client closure is available through the member workspace with independent manager
+approval and original-maker execution through the existing review queue. Closure reasons come from the native closure template; the engine
 continues to enforce its account/obligation preconditions. Retention cannot be
 used to close a client, adjust a balance or erase a financial journal.

@@ -180,6 +180,12 @@ export function registerSacco(
     command: ReturnType<typeof independentCommand>,
   ) {
     const read = (path: string) => c.client.request('GET', path);
+    if (command.operation.id === 'member.close') {
+      const match = /^clients\/([1-9]\d*)\?command=close$/.exec(command.path);
+      if (!match) throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+      const client = object(await read(`clients/${match[1]}`));
+      await tellerOfficeScope(read, c.officeId, client['officeId']);
+    }
     if (command.operation.id === 'teller.create')
       await tellerOfficeScope(read, c.officeId, command.body['officeId']);
     if (command.operation.id === 'cashier.assign')

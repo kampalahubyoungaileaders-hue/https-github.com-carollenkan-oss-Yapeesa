@@ -322,6 +322,7 @@ try {
     'REPAYMENT_LOAN',
   ];
   const independent = new Set([
+    'CLOSE_CLIENT',
     'CREATE_TELLER',
     'ALLOCATECASHIER_TELLER',
     'ALLOCATECASHTOCASHIER_TELLER',

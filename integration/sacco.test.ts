@@ -2089,6 +2089,19 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     teller,
   );
   assert.equal(raceKyc.status, 200);
+  const recaptured = await retentionView();
+  assert.equal(recaptured.bundle.documents.length, 1);
+  assert.equal(recaptured.bundle.profiles.length, 1);
+  assert.deepEqual(
+    (await rpc('sacco_kyc_retention', decide(disposal), manager)).body,
+    removal.body,
+    'An old approval returns its receipt after a newer capture',
+  );
+  assert.deepEqual(
+    (await retentionView()).bundle,
+    recaptured.bundle,
+    'Replaying disposal cannot remove the newer payloads',
+  );
   assert.equal(
     (
       await rpc(

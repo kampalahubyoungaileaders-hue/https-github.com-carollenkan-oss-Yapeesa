@@ -14,8 +14,9 @@ The manager opens the client's retention controls. The server obtains the native
 client profile through that manager's branch-scoped individual identity. Pinned
 Fineract 1.12 CLOSED status is `600`; its timeline must contain a valid
 `closedOnDate`. A caller cannot supply or invent either value. The member
-workspace also supports native client closure with an independent checker and
-closure reasons loaded from the native template. Native account/obligation checks
+workspace also supports native client closure with an independent manager and
+original-maker execution through the existing review queue. Pinned 1.12 has no
+`CLOSE_CLIENT_CHECKER` permission. Closure reasons load from the native template. Native account/obligation checks
 remain enforced; closing is not a way to bypass outstanding financial records.
 
 The earliest removal date is the later of the native client closure date and

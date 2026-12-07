@@ -315,6 +315,8 @@ test('holds, a different reviewer and fresh confirmation protect stored identity
     panel.getByRole('button', { name: s.review, exact: true }),
   ).toHaveCount(0);
   reviewer = true;
+  // Load a new authenticated workspace for the independently signed-in reviewer.
+  await page.reload();
   await open();
   panel = page.getByRole('region', { name: s.title, exact: true });
   await panel.getByRole('button', { name: s.review, exact: true }).click();

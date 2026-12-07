@@ -16,6 +16,39 @@ const input = {
     requestedShares: '10',
   },
 };
+test('independent client closure binds the client, date and reason and requires a manager', () => {
+  const close = {
+    operation: 'member.close',
+    record: '9007199254740993',
+    values: { closureDate: '2026-12-08', closureReasonId: '12' },
+  };
+  const approved = independentCommand(close, ['manager'], ['CLOSE_CLIENT']);
+  assert.equal(approved.path, 'clients/9007199254740993?command=close');
+  assert.equal(approved.body['dateFormat'], 'yyyy-MM-dd');
+  for (const [command, roles, permissions] of [
+    [close, ['teller'], ['CLOSE_CLIENT']],
+    [close, ['manager'], []],
+    [{ ...close, record: '../1' }, ['manager'], ['CLOSE_CLIENT']],
+    [
+      { ...close, values: { ...close.values, force: 'true' } },
+      ['manager'],
+      ['CLOSE_CLIENT'],
+    ],
+  ] as const)
+    assert.throws(() =>
+      independentCommand(command, [...roles], [...permissions]),
+    );
+  assert.notEqual(
+    independentFingerprint(approved),
+    independentFingerprint(
+      independentCommand(
+        { ...close, record: '2' },
+        ['manager'],
+        ['CLOSE_CLIENT'],
+      ),
+    ),
+  );
+});
 test('independent approval accepts only reviewed operations, roles, native permissions and exact fields', () => {
   const result = independentCommand(input, ['teller'], ['CREATE_SHAREACCOUNT']);
   assert.equal(result.path, 'accounts/share');
