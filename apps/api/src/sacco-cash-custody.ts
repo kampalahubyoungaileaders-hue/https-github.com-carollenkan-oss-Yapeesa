@@ -6,7 +6,7 @@ export const cashCustodyReport = {
   name: 'Yapesa Cash Custody v1',
   sql: `with movement as (
 select 'savings' source,x.id txn_id,x.savings_account_id account_id,x.office_id,a.currency_code currency,
-x.transaction_date day,x.amount,x.is_reversed,x.created_by,
+x.transaction_date as txn_day,x.amount,x.is_reversed,x.created_by,
 coalesce(pt.is_cash_payment,false) cash_payment,
 exists(select 1 from m_account_transfer_transaction t where t.from_savings_transaction_id=x.id or t.to_savings_transaction_id=x.id) transferred,
 case e.enum_value when 'deposit' then 'DEPOSIT' when 'withdrawal' then 'WITHDRAWAL' end action
@@ -29,7 +29,7 @@ join m_tellers t on t.id=c.teller_id join m_office o on o.id=t.office_id
 where c.id=\${cashierId} and o.hierarchy like '\${currentUserHierarchy}%'
 )
 select m.source,cast(m.txn_id as varchar) transaction_id,cast(m.account_id as varchar) account_id,m.currency,
-cast(m.day as varchar) day,cast(m.amount as varchar) amount,cast(m.is_reversed as varchar) reversed,
+cast(m.txn_day as varchar) as "day",cast(m.amount as varchar) amount,cast(m.is_reversed as varchar) reversed,
 cast(m.cash_payment as varchar) cash_payment,cast(m.transferred as varchar) transferred,m.action,
 cast(d.id as varchar) cashier_id,cast(d.staff_id as varchar) drawer_staff,
 cast(d.start_date as varchar) assignment_start,cast(d.end_date as varchar) assignment_end,
