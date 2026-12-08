@@ -2170,6 +2170,128 @@ try {
     -60n,
     'Vault and drawer postings must conserve cash',
   );
+  stage = 'customer cash after current teller and checker drawer assignments';
+  const assignedBefore = BigInt(await balance());
+  const makerBookBefore = BigInt(
+    fineractMinor((await cashSummary()).netCash, 0),
+  );
+  const checkerSummary = () =>
+    ok(
+      'checker',
+      'GET',
+      `/api/saccos/${org}/tellers/${tellerId}/cashiers?cashier=${otherCashierId}&currency=UGX`,
+    );
+  const checkerBookBefore = BigInt(
+    fineractMinor((await checkerSummary()).netCash, 0),
+  );
+  const assignedDeposit = await submit(
+    'savings.deposit',
+    { transactionDate: today, transactionAmount: '7', paymentTypeId },
+    savingsId,
+  );
+  assert.equal(
+    BigInt(await balance()),
+    assignedBefore,
+    'A fully assigned teller still requires independent approval',
+  );
+  const assignedDepositId = await check(assignedDeposit);
+  assert.equal(BigInt(await balance()), assignedBefore + 7n);
+  const assignedDepositCustody = await ok(
+    'maker',
+    'GET',
+    `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/custody/savings/${assignedDepositId}`,
+  );
+  assert.equal(assignedDepositCustody.maker, maker.userId);
+  assert.equal(assignedDepositCustody.maker_staff, maker.staffId);
+  assert.equal(assignedDepositCustody.checker, checker.userId);
+  assert.equal(assignedDepositCustody.belongs_to_drawer, true);
+  const assignedWithdrawal = await submit(
+    'savings.withdraw',
+    { transactionDate: today, transactionAmount: '3', paymentTypeId },
+    savingsId,
+  );
+  assert.equal(BigInt(await balance()), assignedBefore + 7n);
+  const assignedWithdrawalId = await check(assignedWithdrawal);
+  assert.equal(BigInt(await balance()), assignedBefore + 4n);
+  const assignedWithdrawalCustody = await custody(
+    'savings',
+    assignedWithdrawalId,
+  );
+  assert.equal(assignedWithdrawalCustody.action, 'WITHDRAWAL');
+  assert.equal(assignedWithdrawalCustody.maker, maker.userId);
+  assert.equal(assignedWithdrawalCustody.maker_staff, maker.staffId);
+  assert.equal(assignedWithdrawalCustody.checker, checker.userId);
+  assert.equal(assignedWithdrawalCustody.belongs_to_drawer, true);
+  assert.equal(
+    (
+      await call(
+        'maker',
+        'GET',
+        `/api/saccos/${org}/tellers/${tellerId}/cashiers/${otherCashierId}/custody/savings/${assignedDepositId}`,
+      )
+    ).statusCode,
+    403,
+    'A teller cannot use custody review to inspect another employee drawer',
+  );
+  const makerBookAfter = BigInt(
+    fineractMinor((await cashSummary()).netCash, 0),
+  );
+  const checkerBookAfter = BigInt(
+    fineractMinor((await checkerSummary()).netCash, 0),
+  );
+  assert.equal(
+    makerBookAfter - makerBookBefore + checkerBookAfter - checkerBookBefore,
+    4n,
+    'The creator-based read adapter must count each posted cash movement once across both drawers',
+  );
+  await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/commands`,
+    assignedDeposit.command,
+  );
+  await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/commands`,
+    assignedWithdrawal.command,
+  );
+  assert.equal(
+    BigInt(await balance()),
+    assignedBefore + 4n,
+    'Assigned-staff replay cannot move customer money twice',
+  );
+  const assignedCash = await ok(
+    'checker',
+    'POST',
+    `/api/saccos/${org}/reports/${pdfReport.id}/json`,
+    { parameters: { officeId: office, currencyCode: 'UGX', asOfDate: today } },
+  );
+  assert.equal(
+    glBalance(assignedCash, 'cash') +
+      glBalance(assignedCash, 'tellerCash') -
+      glBalance(afterCash, 'cash') -
+      glBalance(afterCash, 'tellerCash'),
+    4n,
+    'Posted receipts and payments must conserve combined native vault/drawer cash assets',
+  );
+  assert.equal(
+    glBalance(assignedCash, 'savings') - glBalance(afterCash, 'savings'),
+    -4n,
+    'The assigned-staff cash asset increase must match the customer savings liability increase',
+  );
+  console.log(
+    JSON.stringify({
+      proof: 'local-assigned-teller-customer-cash',
+      originalMakerStaffVerified: true,
+      independentApproval: true,
+      savingsDelta: '4',
+      makerBookDelta: (makerBookAfter - makerBookBefore).toString(),
+      checkerBookDelta: (checkerBookAfter - checkerBookBefore).toString(),
+      nativeCashAssetsMatched: true,
+      closed: false,
+    }),
+  );
   stage = 'durable native staff creation and revocation';
   const staffJob = {
     request_id: v7(),

@@ -45,6 +45,14 @@ default. Re-run the current staff permission plan after installation so eligible
 individual roles receive the new read permission. No setup changes financial
 records, and the tool never automatically retries a lost write acknowledgement.
 
+The native acceptance runner also posts a new deposit and withdrawal **after**
+both native users have employee links and active daily drawer assignments. It
+checks independent approval, exact customer balance changes, original-maker
+custody, own-drawer access, replay protection, movement counts across both creator-
+based summaries, and the matching native cash-asset/savings-liability movements.
+This distinguishes actual assigned-staff posting from reviewing older audit rows
+after an employee link has been attached. It still returns no day-close receipt.
+
 ## Confirmed native contracts
 
 The pinned 1.12.0 source supplies the following distinctions. Keep them explicit
