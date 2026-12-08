@@ -1326,10 +1326,12 @@ try {
     'GET',
     `/api/saccos/${org}/tellers/${tellerId}/cashiers`,
   );
-  const cashierFor = (staff, receipt) => {
-    const matching = actualAssignments.cashiers.filter(
-      (row) => row.staffId === staff,
-    );
+  const cashierFor = (
+    staff,
+    receipt,
+    assignments = actualAssignments.cashiers,
+  ) => {
+    const matching = assignments.filter((row) => row.staffId === staff);
     assert.equal(
       matching.length,
       1,
@@ -1423,7 +1425,7 @@ try {
     endDate: start,
     status: '300',
   });
-  const historicalCashier = await execute(
+  const historicalReceipt = await execute(
     'cashier.assign',
     {
       staffId: maker.staffId,
@@ -1432,6 +1434,17 @@ try {
       isFullDay: 'true',
     },
     historicalTeller,
+  );
+  const historicalDay = start.replaceAll('-', '');
+  const historicalAssignments = await native(
+    maker.client,
+    'GET',
+    `tellers/${historicalTeller}/cashiers?fromdate=${historicalDay}&todate=${historicalDay}`,
+  );
+  const historicalCashier = cashierFor(
+    maker.staffId,
+    historicalReceipt,
+    historicalAssignments.cashiers,
   );
   const disbursementTransaction = activeLoan.transactions.find(
     (t) => t.type.id === '1',
