@@ -1471,16 +1471,6 @@ try {
     409,
     'A movement outside the selected assignment dates is not attributed to that drawer',
   );
-  assert.equal(
-    (
-      await call(
-        'member',
-        'GET',
-        `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/custody/savings/${depositTransaction}`,
-      )
-    ).statusCode,
-    403,
-  );
   stage = 'native teller allocations, own drawer scope and settlement';
   const cashSummary = async () =>
     ok(
@@ -1625,6 +1615,17 @@ try {
     `/api/member/institutions/${org}/records/shares?record=${shareId}`,
   );
   assert.equal(ownShares.data.clientId, clientId);
+  assert.equal(
+    (
+      await call(
+        'member',
+        'GET',
+        `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/custody/savings/${depositTransaction}`,
+      )
+    ).statusCode,
+    403,
+    'Authenticated institution members cannot inspect staff drawer custody',
+  );
   assert(
     !JSON.stringify(ownSavings).includes('base64EncodedAuthenticationKey'),
   );
