@@ -15,6 +15,7 @@ import {
   installCashCustodyReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
@@ -2213,6 +2214,43 @@ try {
   assert.equal(BigInt(await balance()), assignedBefore + 7n);
   const assignedWithdrawalId = await check(assignedWithdrawal);
   assert.equal(BigInt(await balance()), assignedBefore + 4n);
+  // Persist the actual admission-time verified native identities separately from
+  // the eventual command result and current employee links.
+  const admissionDb = new pg.Client({
+    connectionString: process.env.TEST_DB_URL,
+  });
+  await admissionDb.connect();
+  try {
+    for (const receipt of [assignedDeposit, assignedWithdrawal]) {
+      const rows = (
+        await admissionDb.query(
+          "select a.actor_id,a.engine_user,a.operation,s.evidence from private.sacco_admission a join private.sacco_admission_scope s using(kind,request_id) where a.organisation_id=$1 and a.kind='command' and a.request_id=$2",
+          [org, receipt.command.request_id],
+        )
+      ).rows;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].actor_id, makerSession.user.person_id);
+      assert.equal(rows[0].engine_user, maker.userId);
+      assert.equal(rows[0].operation, receipt.command.operation);
+      assert.deepEqual(rows[0].evidence, {
+        office,
+        staff: maker.staffId,
+        record: savingsId,
+        dates: { transactionDate: today },
+      });
+      const approvals = (
+        await admissionDb.query(
+          "select a.engine_user,s.evidence from private.sacco_admission a join private.sacco_admission_scope s using(kind,request_id) where a.organisation_id=$1 and a.operation='checker.approve' and s.evidence->>'record'=$2",
+          [org, receipt.result.result.command_id],
+        )
+      ).rows;
+      assert.equal(approvals.length, 1);
+      assert.equal(approvals[0].engine_user, checker.userId);
+      assert.equal(approvals[0].evidence.staff, checker.staffId);
+    }
+  } finally {
+    await admissionDb.end();
+  }
   const assignedWithdrawalCustody = await custody(
     'savings',
     assignedWithdrawalId,

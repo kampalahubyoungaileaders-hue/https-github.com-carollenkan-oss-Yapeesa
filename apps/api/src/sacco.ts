@@ -4,6 +4,7 @@ import {
   readCashCustody,
   scopedCashCustody,
 } from './sacco-cash-custody.js';
+import { admissionScope } from './sacco-admission.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
@@ -1355,7 +1356,19 @@ export function registerSacco(
         )
           throw new ApiError(409, 'FINERACT_APPROVAL_CONFIGURATION_CHANGED');
         const claim = object(
-          await rpc('sacco_review', { ...args, p_action: 'claim' }, user),
+          await rpc(
+            'sacco_claim_scoped',
+            {
+              ...args,
+              p_scope: admissionScope(
+                c,
+                checked.operation,
+                frozen,
+                object(frozen['values']),
+              ),
+            },
+            user,
+          ),
         );
         if (claim['status'] !== 'claimed') return claim;
         // Execute exactly the proposal that the database returned after atomic claim.
@@ -1469,13 +1482,14 @@ export function registerSacco(
         .digest('hex');
       const prior = object(
         await rpc(
-          'sacco_prepare',
+          'sacco_prepare_scoped',
           {
             p_org: org,
             p_request: input.request_id,
             p_operation: op.id,
             p_hash: hash,
             p_user: c.userId,
+            p_scope: admissionScope(c, op, input, input.values),
           },
           user,
         ),

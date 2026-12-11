@@ -78,12 +78,34 @@ Primary source, pinned tag:
 - [Loan write service](https://github.com/apache/fineract/blob/1.12.0/fineract-provider/src/main/java/org/apache/fineract/portfolio/loanaccount/service/LoanWritePlatformServiceJpaRepositoryImpl.java)
 - [Share write service](https://github.com/apache/fineract/blob/1.12.0/fineract-provider/src/main/java/org/apache/fineract/portfolio/shareaccounts/service/ShareAccountWritePlatformServiceJpaRepositoryImpl.java)
 
+## Atomic admission foundation (not a close action)
+
+New ordinary/native-checker command receipts and independent dispatch claims
+now acquire the same transaction-level advisory lock for the organisation.
+The claim transaction also creates an immutable `private.sacco_admission` row
+binding the request, actor, native user, connection version, operation, hash and
+organisation-local admission day. Existing RPC calls cannot bypass this gate.
+The gateway's scoped prepare/claim wrappers additionally retain observed native
+office/staff identifiers, target references and operation dates in a companion
+immutable row, without financial values, identity documents or personal dates.
+Missing native assignment information remains unknown. Existing pre-migration
+claims remain unscoped and must be detected by any future close evaluator.
+
+An internal-only pause/resume event uses the same lock. A paused institution
+rejects new native write claims but allows existing receipt completion and
+idempotent replay. The pause is institution-wide (not drawer-specific) and is
+not exposed to staff, does not itself attest cash, and never emits a day-close
+receipt. A private inventory counts legacy/unscoped, in-flight, uncertain and
+native-review claims; it always reports incomplete native coverage and no close.
+The close workflow must still classify all pending/uncertain claims,
+prove dated drawer ownership and full native cash movement coverage, and bind
+fresh zero-variance counts to the frozen evidence before accepting a close.
+
 ## Remaining implementation and acceptance
 
-A close requires a single admission/closing protocol across ordinary financial
-commands, independent proposal execution and native checker execution. It must
-serialize new admissions against a closing attempt and retain unresolved,
-in-flight and legacy-unscoped attempts as explicit blockers. Checking a count
+The admission foundation establishes the common lock; the close orchestrator
+must use it and retain unresolved, in-flight and legacy-unscoped attempts as
+explicit blockers. Checking a count
 and then setting a boolean would leave a race with a posting already in flight.
 
 After admission is frozen and all relevant outcomes are resolved, read fresh

@@ -331,6 +331,171 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       .status,
     'succeeded',
   );
+  // Every native write claim is captured, including legacy callers. A replay
+  // must not add new evidence or acquire a fresh dispatch while paused.
+  const legacyAdmission = (
+    await db.query(
+      'select a.kind,a.actor_id,a.connection_version,s.evidence from private.sacco_admission a left join private.sacco_admission_scope s using(kind,request_id) where a.request_id=$1',
+      [request],
+    )
+  ).rows[0];
+  assert.equal(legacyAdmission.kind, 'command');
+  assert.equal(legacyAdmission.actor_id, tellerPerson);
+  assert.equal(legacyAdmission.connection_version, context.version);
+  assert.equal(legacyAdmission.evidence, null);
+  const scoped = {
+    ...args,
+    p_request: v7(),
+    p_scope: {
+      office: '1',
+      staff: '17',
+      record: '42',
+      dates: { transactionDate: '2026-12-12' },
+    },
+  };
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', scoped, teller, false)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', scoped, foreign)).status,
+    403,
+  );
+  const invalid = {
+    ...scoped,
+    p_scope: { ...scoped.p_scope, dates: { dateOfBirth: '1990-01-01' } },
+  };
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', invalid, teller)).status,
+    400,
+  );
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.fineract_command where request_id=$1',
+        [scoped.p_request],
+      )
+    ).rows[0].n,
+    '0',
+    'Invalid scope must roll the entire claim back',
+  );
+  const concurrent = new pg.Client({
+    connectionString: process.env['TEST_DB_URL'],
+  });
+  await concurrent.connect();
+  await db.query('begin');
+  try {
+    await db.query('select private.sacco_set_admission_pause($1,true,$2)', [
+      org,
+      'Disposable pause test',
+    ]);
+    await concurrent.query('begin');
+    await concurrent.query("set local lock_timeout='500ms'");
+    await assert.rejects(
+      () =>
+        concurrent.query(
+          'insert into private.fineract_command(request_id,organisation_id,actor_id,fineract_user_id,operation,payload_hash) values($1,$2,$3,$4,$5,$6)',
+          [v7(), org, tellerPerson, '90001', 'savings.deposit', 'a'.repeat(64)],
+        ),
+      (e: unknown) => (e as { code: string }).code === '55P03',
+      'A concurrent dispatch must wait for the same institution lock',
+    );
+    await concurrent.query('rollback');
+    await db.query('commit');
+  } finally {
+    await db.query('rollback');
+    await concurrent.end();
+  }
+
+  assert.equal((await rpc('sacco_prepare_scoped', scoped, teller)).status, 409);
+  assert.equal(
+    (await rpc('sacco_prepare', { ...args, p_request: v7() }, teller)).status,
+    409,
+    'Legacy RPC cannot bypass a pause',
+  );
+  assert.equal(
+    ((await rpc('sacco_prepare', args, teller)).body as { status: string })
+      .status,
+    'succeeded',
+  );
+  await db.query('select private.sacco_set_admission_pause($1,false,$2)', [
+    org,
+    'Disposable resume test',
+  ]);
+  assert.equal(
+    (
+      (await rpc('sacco_prepare_scoped', scoped, teller)).body as {
+        status: string;
+      }
+    ).status,
+    'new',
+  );
+  assert.equal(
+    (
+      (await rpc('sacco_prepare_scoped', scoped, teller)).body as {
+        status: string;
+      }
+    ).status,
+    'pending',
+  );
+  const observed = (
+    await db.query(
+      "select evidence from private.sacco_admission_scope where kind='command' and request_id=$1",
+      [scoped.p_request],
+    )
+  ).rows[0].evidence;
+  assert.deepEqual(observed, scoped.p_scope);
+  const admissionInventory = (
+    await db.query('select private.sacco_admission_inventory($1) inventory', [
+      org,
+    ])
+  ).rows[0].inventory;
+  assert.equal(admissionInventory.claims, '2');
+  assert.equal(admissionInventory.in_flight, '1');
+  assert.equal(admissionInventory.legacy_unscoped, '1');
+  assert.equal(admissionInventory.closed, false);
+  assert.equal(admissionInventory.native_coverage_complete, false);
+  assert.equal(
+    (
+      await db.query(
+        "select has_function_privilege('authenticated','private.sacco_set_admission_pause(uuid,boolean,text)','EXECUTE') allowed",
+      )
+    ).rows[0].allowed,
+    false,
+  );
+  await assert.rejects(
+    () =>
+      db.query(
+        'update private.sacco_admission_scope set evidence=evidence where request_id=$1',
+        [scoped.p_request],
+      ),
+    (e: unknown) => (e as { code: string }).code === '55000',
+  );
+  // Finish remains possible after the freeze; closing orchestration must wait
+  // for such in-flight receipts instead of treating the pause as final closure.
+  await db.query('select private.sacco_set_admission_pause($1,true,$2)', [
+    org,
+    'Disposable finish while paused',
+  ]);
+  assert.equal(
+    (
+      await rpc(
+        'sacco_finish',
+        {
+          p_org: org,
+          p_request: scoped.p_request,
+          p_status: 'rejected',
+          p_result: { error: 'DISPOSABLE_NO_POST' },
+        },
+        teller,
+      )
+    ).status,
+    200,
+  );
+  await db.query('select private.sacco_set_admission_pause($1,false,$2)', [
+    org,
+    'Disposable resume after finish',
+  ]);
   const permissions = (
     await db.query(
       "select has_table_privilege('authenticated','private.fineract_link','SELECT') client_secret_read,has_table_privilege('yapesa_sacco','public.journal','INSERT') group_journal_write,has_table_privilege('yapesa_sacco','public.journal','SELECT') group_journal_read,has_function_privilege('anon','public.sacco_context(uuid)','EXECUTE') anonymous_context",
@@ -679,11 +844,44 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       enabled: true,
     }),
   );
+  const scopedClaim = {
+    p_org: org,
+    p_id: proposal,
+    p_user: '90001',
+    p_hash: claim.p_hash,
+    p_scope: {
+      office: '1',
+      staff: '17',
+      dates: { applicationDate: '2026-11-01' },
+    },
+  };
+  await db.query('select private.sacco_set_admission_pause($1,true,$2)', [
+    org,
+    'Disposable independent pause',
+  ]);
+  assert.equal(
+    (await rpc('sacco_claim_scoped', scopedClaim, teller)).status,
+    409,
+  );
+  assert.equal((await rpc('sacco_review', claim, teller)).status, 409);
+  await db.query('select private.sacco_set_admission_pause($1,false,$2)', [
+    org,
+    'Disposable independent resume',
+  ]);
   const claims = await Promise.all([
-    rpc('sacco_review', claim, teller),
-    rpc('sacco_review', claim, teller),
+    rpc('sacco_claim_scoped', scopedClaim, teller),
+    rpc('sacco_claim_scoped', scopedClaim, teller),
   ]);
   assert.deepEqual(claims.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    (
+      await db.query(
+        "select evidence from private.sacco_admission_scope where kind='independent' and request_id=$1",
+        [proposal],
+      )
+    ).rows[0].evidence,
+    scopedClaim.p_scope,
+  );
   assert.deepEqual(
     (claims.find((r) => r.status === 200)!.body as { payload: object }).payload,
     frozen,
