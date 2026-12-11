@@ -351,6 +351,16 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       staff: '17',
       record: '42',
       dates: { transactionDate: '2026-12-12' },
+      drawer: {
+        status: 'observed',
+        teller: '5',
+        cashier: '6',
+        staff: '17',
+        office: '1',
+        day: '2026-12-12',
+        start: '2026-12-12',
+        end: '2026-12-12',
+      },
     },
   };
   assert.equal(
@@ -369,6 +379,22 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     (await rpc('sacco_prepare_scoped', invalid, teller)).status,
     400,
   );
+  for (const drawer of [
+    { ...scoped.p_scope.drawer, staff: '19' },
+    { ...scoped.p_scope.drawer, day: '2026-12-13' },
+    { status: 'unknown', cashier: '6' },
+  ]) {
+    assert.equal(
+      (
+        await rpc(
+          'sacco_prepare_scoped',
+          { ...scoped, p_scope: { ...scoped.p_scope, drawer } },
+          teller,
+        )
+      ).status,
+      400,
+    );
+  }
   assert.equal(
     (
       await db.query(

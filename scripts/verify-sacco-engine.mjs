@@ -2237,6 +2237,16 @@ try {
         staff: maker.staffId,
         record: savingsId,
         dates: { transactionDate: today },
+        drawer: {
+          status: 'observed',
+          teller: tellerId,
+          cashier: cashierId,
+          staff: maker.staffId,
+          office,
+          day: today,
+          start: today,
+          end: today,
+        },
       });
       const approvals = (
         await admissionDb.query(

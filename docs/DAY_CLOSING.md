@@ -88,6 +88,11 @@ organisation-local admission day. Existing RPC calls cannot bypass this gate.
 The gateway's scoped prepare/claim wrappers additionally retain observed native
 office/staff identifiers, target references and operation dates in a companion
 immutable row, without financial values, identity documents or personal dates.
+For supported savings and loan cash operations the gateway also reads a bounded
+list of dated native cashier assignments using the original maker’s employee
+and office references. It records a unique full-day observed assignment or an
+explicit unknown/unassigned/ambiguous status; no assignment is invented. The
+database binds observed drawer evidence to the scope and operation date.
 Missing native assignment information remains unknown. Existing pre-migration
 claims remain unscoped and must be detected by any future close evaluator.
 
@@ -117,4 +122,4 @@ need an explicit preserved-record policy; no adjustment may be invented simply
 to make a physical count match.
 
 Native source inspection establishes these constraints. It is not a substitute
-for the missing custody adapter, atomic posting guards and actual close tests.
+for full cash-path coverage, actual close orchestration and close acceptance tests.

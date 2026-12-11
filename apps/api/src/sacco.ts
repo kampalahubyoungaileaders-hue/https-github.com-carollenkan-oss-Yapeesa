@@ -5,6 +5,7 @@ import {
   scopedCashCustody,
 } from './sacco-cash-custody.js';
 import { admissionScope } from './sacco-admission.js';
+import { observeDrawer } from './sacco-drawer-snapshot.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
@@ -1480,6 +1481,12 @@ export function registerSacco(
           }),
         )
         .digest('hex');
+      const drawer = await observeDrawer(
+        (p) => c.client.request('GET', p),
+        c,
+        op,
+        input.values,
+      );
       const prior = object(
         await rpc(
           'sacco_prepare_scoped',
@@ -1489,7 +1496,10 @@ export function registerSacco(
             p_operation: op.id,
             p_hash: hash,
             p_user: c.userId,
-            p_scope: admissionScope(c, op, input, input.values),
+            p_scope: {
+              ...admissionScope(c, op, input, input.values),
+              ...(drawer ? { drawer } : {}),
+            },
           },
           user,
         ),
