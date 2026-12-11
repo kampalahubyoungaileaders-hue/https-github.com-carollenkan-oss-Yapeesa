@@ -28,6 +28,10 @@ the selected drawer. Parent teller, branch and own-employee access are checked
 before running the report. Only managers and tellers receive the dedicated report
 permission; the general report API cannot bypass the drawer check. Report name,
 SQL, enabled state and report type must exactly match the installed contract.
+After the report is validated, non-manager tellers may only see movements they
+made, movements recorded by their own native user, or movements attributed to
+their own employee's drawer. Merely supplying a valid own-drawer reference must
+not expose an unrelated transaction. Managers retain branch-scoped review access.
 
 This is observed identity/assignment evidence, not a historical employment
 snapshot or proof of a physical handover. In particular, a native administrator

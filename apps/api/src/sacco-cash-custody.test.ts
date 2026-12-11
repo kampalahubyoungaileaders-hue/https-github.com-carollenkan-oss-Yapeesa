@@ -4,6 +4,7 @@ import {
   cashCustodyReport,
   cashCustodyResult,
   readCashCustody,
+  scopedCashCustody,
 } from './sacco-cash-custody.js';
 const fixture = {
   source: 'savings',
@@ -63,6 +64,32 @@ test('cash custody uses the original maker even when the approver created the na
   assert.equal(other.belongs_to_drawer, false);
   assert.notEqual(other.evidence_hash, r.evidence_hash);
   assert.match(r.evidence_hash, /^[a-f0-9]{64}$/);
+});
+test('teller custody scope rejects unrelated transactions even for their own drawer', () => {
+  const evidence = cashCustodyResult(
+    raw(),
+    'savings',
+    fixture.transaction_id,
+    '12',
+  );
+  assert.equal(scopedCashCustody(evidence, ['teller'], '33', '22'), evidence);
+  assert.equal(scopedCashCustody(evidence, ['manager'], '99', null), evidence);
+  const other = cashCustodyResult(
+    raw({ maker_staff: '99' }),
+    'savings',
+    fixture.transaction_id,
+    '12',
+  );
+  assert.equal(scopedCashCustody(other, ['teller'], '44', '22'), other);
+  assert.throws(() => scopedCashCustody(other, ['teller'], '55', '22'), {
+    code: 'PERMISSION_DENIED',
+  });
+  assert.throws(() => scopedCashCustody(evidence, ['teller'], '33', '99'), {
+    code: 'PERMISSION_DENIED',
+  });
+  assert.throws(() => scopedCashCustody(evidence, ['member'], '33', '22'), {
+    code: 'PERMISSION_DENIED',
+  });
 });
 test('missing, pending, ambiguous, unrelated, noncash, transferred and reversed movements cannot establish custody', () => {
   for (const change of [

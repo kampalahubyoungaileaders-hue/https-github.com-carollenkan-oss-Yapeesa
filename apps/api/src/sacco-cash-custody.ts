@@ -295,3 +295,26 @@ export async function readCashCustody(
     cashier,
   );
 }
+
+/** The drawer scope alone does not authorise arbitrary customer transactions. */
+export function scopedCashCustody(
+  evidence: Awaited<ReturnType<typeof readCashCustody>>,
+  roles: string[],
+  userId: string,
+  staffId: unknown,
+) {
+  if (roles.includes('manager')) return evidence;
+  if (
+    !roles.includes('teller') ||
+    !reference(userId) ||
+    !reference(staffId) ||
+    evidence.drawer_staff !== staffId ||
+    !(
+      evidence.maker === userId ||
+      evidence.transaction_creator === userId ||
+      evidence.belongs_to_drawer
+    )
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  return evidence;
+}

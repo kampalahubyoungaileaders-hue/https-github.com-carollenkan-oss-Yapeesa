@@ -1,5 +1,9 @@
 import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
-import { cashCustodyReport, readCashCustody } from './sacco-cash-custody.js';
+import {
+  cashCustodyReport,
+  readCashCustody,
+  scopedCashCustody,
+} from './sacco-cash-custody.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
@@ -708,13 +712,14 @@ export function registerSacco(
         p.teller,
         p.cashier,
       );
-      return readCashCustody(
+      const evidence = await readCashCustody(
         (method, path, body, key) => c.client.request(method, path, body, key),
         c.permissions,
         p.source,
         p.transaction,
         p.cashier,
       );
+      return scopedCashCustody(evidence, c.roles, c.userId, c.staffId);
     },
   );
   async function countBook(
