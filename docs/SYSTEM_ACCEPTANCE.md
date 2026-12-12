@@ -22,6 +22,25 @@ No paid resources are required to continue development.
 | Notifications and administration | Existing Groups notification/admin foundations                                                                                                                                                                                                                                                      | Confirm SACCO/lender notification policy, cost/consent reporting, billing administration; use mocks until a provider is configured              |
 | Operations                       | Supabase and Fineract independent-cluster restore proofs; no hosted Fineract                                                                                                                                                                                                                        | Budget-approved engine host, private access, encrypted off-site retention, scheduled backup/alerting and isolated hosted restore proof          |
 
+## Technical release gates
+
+A developer owns implementation, test evidence and operational failure handling.
+The software must not invent institution accounting policies or silently convert
+missing records into assumed balances. Before real financial operation:
+
+- Demonstrate exact-once admissions, immutable results, independent approvals,
+  isolated tenants and least-privilege access. A lost acknowledgement must not
+  change an existing outcome or authorize another posting.
+- Keep the engine reachable only through the trusted private gateway for all
+  hosted financial writes. Verify the actual deployment network, not just the
+  configuration flag. Direct engine administrators need separate controls.
+- Require complete cash movement coverage, durable maker/drawer evidence and
+  zero-variance independent recount before a closing receipt can exist. Drain
+  pending approvals, freeze, and recheck; never invent balancing adjustments.
+- Require independent reconciliation to supplied source statements and a
+  qualified accounting reviewer before customer acceptance. Synthetic fixtures
+  are engineering evidence only. Keep the supplied records private.
+
 ## Supplied records
 
 See [account reconciliation](IMPORT_RECONCILIATION.md) for the implemented

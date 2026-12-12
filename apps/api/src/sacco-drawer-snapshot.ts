@@ -79,15 +79,10 @@ export async function observeDrawer(
       return { status: 'unknown' };
     const assignments: Extract<DrawerObservation, { status: 'observed' }>[] =
       [];
-    const nativeDay = day.replaceAll('-', '');
     const responses = await Promise.all(
       tellerIds.map(async (teller) => ({
         teller,
-        response: object(
-          await read(
-            `tellers/${teller}/cashiers?fromdate=${nativeDay}&todate=${nativeDay}`,
-          ),
-        ),
+        response: object(await read(`tellers/${teller}/cashiers`)),
       })),
     );
     for (const { teller, response } of responses) {
@@ -102,10 +97,12 @@ export async function observeDrawer(
       const seen = new Set<string>();
       for (const item of response['cashiers']) {
         const row = object(item);
+        // Fineract 1.12's CashierMapper leaves the row office null. The
+        // parent response supplies it and every row still has to bind to it.
         if (
           !row ||
           row['tellerId'] !== teller ||
-          row['officeId'] !== office ||
+          (row['officeId'] != null && row['officeId'] !== office) ||
           !reference(row['id']) ||
           !reference(row['staffId']) ||
           seen.has(row['id'])

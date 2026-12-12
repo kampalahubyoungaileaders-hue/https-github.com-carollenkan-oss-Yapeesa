@@ -5,6 +5,12 @@ import {
   scopedCashCustody,
 } from './sacco-cash-custody.js';
 import { admissionScope } from './sacco-admission.js';
+import {
+  captureDispatch,
+  persistDispatch,
+  requirePrivateGateway,
+  type DispatchOutcome,
+} from './sacco-dispatch.js';
 import { observeDrawer } from './sacco-drawer-snapshot.js';
 import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
@@ -708,12 +714,8 @@ export function registerSacco(
     },
     async (request, reply) => {
       const p = request.params;
-      const { c } = await countContext(
-        await authorise(request, reply),
-        p.id,
-        p.teller,
-        p.cashier,
-      );
+      const user = await authorise(request, reply);
+      const { c } = await countContext(user, p.id, p.teller, p.cashier);
       const evidence = await readCashCustody(
         (method, path, body, key) => c.client.request(method, path, body, key),
         c.permissions,
@@ -721,7 +723,47 @@ export function registerSacco(
         p.transaction,
         p.cashier,
       );
-      return scopedCashCustody(evidence, c.roles, c.userId, c.staffId);
+      scopedCashCustody(evidence, c.roles, c.userId, c.staffId);
+      const operation = (
+        {
+          DEPOSIT: 'savings.deposit',
+          WITHDRAWAL: 'savings.withdraw',
+          DISBURSE: 'loan.disburse',
+          REPAYMENT: 'loan.repay',
+        } as Record<string, string>
+      )[evidence.action];
+      if (!operation) throw new ApiError(409, 'SACCO_CASH_CUSTODY_UNVERIFIED');
+      const admission = object(
+        await rpc(
+          'sacco_custody_admission',
+          {
+            p_org: p.id,
+            p_user: c.userId,
+            p_audit: evidence.audit,
+            p_maker: evidence.maker,
+            p_operation: operation,
+            p_account: evidence.account,
+            p_day: evidence.day,
+            p_teller: p.teller,
+            p_cashier: p.cashier,
+            p_staff: evidence.drawer_staff,
+          },
+          user,
+        ),
+      );
+      const status = admission['status'];
+      if (
+        typeof status !== 'string' ||
+        ![
+          'matched',
+          'other_drawer',
+          'unavailable',
+          'ambiguous',
+          'conflict',
+        ].includes(status)
+      )
+        throw new ApiError(502, 'INVALID_BACKEND_RESPONSE');
+      return { ...evidence, admission_status: status };
     },
   );
   async function countBook(
@@ -1342,8 +1384,10 @@ export function registerSacco(
         }
         if (op.id !== 'approval.execute')
           throw new ApiError(400, 'INVALID_SACCO_OPERATION');
-        if (!c.endpoint?.localTest && !config?.fineractGatewayOnly)
-          throw new ApiError(503, 'FINERACT_PRIVATE_GATEWAY_REQUIRED');
+        requirePrivateGateway(
+          c.endpoint?.localTest,
+          config?.fineractGatewayOnly,
+        );
         // Native controls must not be silently disabled by the gateway.
         const policies = asArray(
           await c.client.request('GET', 'permissions?makerCheckerable=true'),
@@ -1372,53 +1416,76 @@ export function registerSacco(
           ),
         );
         if (claim['status'] !== 'claimed') return claim;
-        // Execute exactly the proposal that the database returned after atomic claim.
-        const command = independentCommand(
-          object(claim['payload']),
-          c.roles,
-          c.permissions,
-        );
-        await independentScope(c, command);
-        let status: string;
-        let result: Record<string, string> = {};
+        // Revalidate the exact claimed proposal before dispatch. A failure at
+        // this stage is known no-post, not an uncertain native outcome.
+        let outcome: DispatchOutcome;
+        let command: ReturnType<typeof independentCommand> | undefined;
         try {
-          const response = object(
-            await c.client.request(
+          command = independentCommand(
+            object(claim['payload']),
+            c.roles,
+            c.permissions,
+          );
+          if (
+            independentFingerprint(command) !== independentFingerprint(checked)
+          )
+            throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
+          await independentScope(c, command);
+        } catch (error) {
+          outcome = {
+            status: 'rejected',
+            result: {
+              error:
+                error instanceof ApiError
+                  ? error.code
+                  : 'ADMISSION_PREFLIGHT_FAILED',
+            },
+            error,
+          };
+          return persistDispatch(outcome, (status, result) =>
+            rpc(
+              'sacco_review',
+              {
+                ...args,
+                p_action: 'finish',
+                p_status: status,
+                p_result: result,
+              },
+              user,
+            ),
+          );
+        }
+        outcome = await captureDispatch(
+          () =>
+            c.client.request(
               command.operation.method,
               command.path,
               command.body,
               input.record,
             ),
-          );
-          for (const [source, key] of [
-            ['commandId', 'command_id'],
-            ['resourceId', 'resource_id'],
-            ['subResourceId', 'sub_resource_id'],
-          ] as const)
-            if (response[source] !== undefined && response[source] !== null)
-              result[key] = id(response[source]);
-          result['body_hash'] = createHash('sha256')
-            .update(canonical(command.body))
-            .digest('hex');
-          status = 'succeeded';
-        } catch (error) {
-          status =
-            error instanceof ApiError &&
-            error.status < 500 &&
-            error.status !== 409
-              ? 'rejected'
-              : 'uncertain';
-          result = {
-            error:
-              error instanceof ApiError
-                ? error.code
-                : 'FINERACT_OUTCOME_UNCERTAIN',
-          };
-        }
-        return rpc(
-          'sacco_review',
-          { ...args, p_action: 'finish', p_status: status, p_result: result },
-          user,
+          (raw) => {
+            const response = object(raw),
+              result: Record<string, string> = {
+                body_hash: createHash('sha256')
+                  .update(canonical(command.body))
+                  .digest('hex'),
+              };
+            for (const [source, key] of [
+              ['commandId', 'command_id'],
+              ['resourceId', 'resource_id'],
+              ['subResourceId', 'sub_resource_id'],
+            ] as const)
+              if (response[source] !== undefined && response[source] !== null)
+                result[key] = id(response[source]);
+            return result;
+          },
+        );
+        return persistDispatch(outcome, (status, result) =>
+          rpc(
+            'sacco_review',
+            { ...args, p_action: 'finish', p_status: status, p_result: result },
+            user,
+          ),
         );
       }
       if (op.id === 'approval.execute')
@@ -1481,6 +1548,51 @@ export function registerSacco(
           }),
         )
         .digest('hex');
+      const receiptArgs = {
+        p_org: org,
+        p_request: input.request_id,
+        p_operation: op.id,
+        p_hash: hash,
+        p_user: c.userId,
+      };
+      const existing = object(
+        await rpc('sacco_command_status', receiptArgs, user),
+      );
+      if (['succeeded', 'rejected'].includes(String(existing['status'])))
+        return {
+          id: input.request_id,
+          status: existing['status'],
+          result: existing['result'],
+        };
+      if (existing['status'] !== 'missing')
+        throw new ApiError(409, 'FINERACT_OUTCOME_UNCERTAIN');
+      requirePrivateGateway(c.endpoint?.localTest, config?.fineractGatewayOnly);
+      // Require Fineract's own independent checker for every mutating customer command.
+      // Never quietly fall back to an immediate posting when controls are disabled.
+      const settings = object(await c.client.request('GET', 'configurations'));
+      if (
+        !asArray(settings['globalConfiguration']).some(
+          (s) => s['name'] === 'maker-checker' && s['enabled'] === true,
+        )
+      )
+        throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
+      if (!op.checker) {
+        const policies = asArray(
+          await c.client.request('GET', 'permissions?makerCheckerable=true'),
+        );
+        if (
+          !policies.some(
+            (p) => p['code'] === op.permission && p['selected'] === true,
+          )
+        )
+          throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
+      }
+      if (op.checker) {
+        const queue = await approvalQueue(user, org, c),
+          item = queue.find((item) => item.id === input.record);
+        if (!item || !item.can_check || item.review_hash !== input.review_hash)
+          throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
+      }
       const drawer = await observeDrawer(
         (p) => c.client.request('GET', p),
         c,
@@ -1514,91 +1626,45 @@ export function registerSacco(
       // determines whether dispatch is allowed. Only the first atomic prepare
       // may reach the engine. A process crash also requires reconciliation.
       requireNewDispatch(prior['status']);
-      // Require Fineract's own independent checker for every mutating customer command.
-      // Never quietly fall back to an immediate posting when controls are disabled.
-      const settings = object(await c.client.request('GET', 'configurations'));
-      if (
-        !asArray(settings['globalConfiguration']).some(
-          (s) => s['name'] === 'maker-checker' && s['enabled'] === true,
-        )
-      )
-        throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
-      if (!op.checker) {
-        const policies = asArray(
-          await c.client.request('GET', 'permissions?makerCheckerable=true'),
-        );
-        if (
-          !policies.some(
-            (p) => p['code'] === op.permission && p['selected'] === true,
-          )
-        )
-          throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
-      }
-      if (op.checker) {
-        const queue = await approvalQueue(user, org, c),
-          item = queue.find((item) => item.id === input.record);
-        if (!item || !item.can_check || item.review_hash !== input.review_hash)
-          throw new ApiError(409, 'SACCO_REVIEW_CHANGED');
-      }
-      // The same stable key is reused only on an explicit retry of this exact command.
-      // A timeout is never treated as proof that the transaction failed.
-      try {
-        const response = object(
-          await c.client.request(op.method, path, body, input.request_id),
-        );
-        const result: Record<string, string> = {
-          body_hash: createHash('sha256').update(canonical(body)).digest('hex'),
-        };
-        for (const [source, key] of [
-          ['commandId', 'command_id'],
-          ['resourceId', 'resource_id'],
-          ['subResourceId', 'sub_resource_id'],
-        ] as const) {
-          const value = response[source];
-          if (value !== undefined && value !== null) result[key] = id(value);
-        }
-        result['status'] =
-          response['commandId'] && !response['resourceId']
-            ? 'awaiting_checker'
-            : 'recorded';
-        return await rpc(
+      const outcome = await captureDispatch(
+        () => c.client.request(op.method, path, body, input.request_id),
+        (raw) => {
+          const response = object(raw),
+            result: Record<string, string> = {
+              body_hash: createHash('sha256')
+                .update(canonical(body))
+                .digest('hex'),
+            };
+          for (const [source, key] of [
+            ['commandId', 'command_id'],
+            ['resourceId', 'resource_id'],
+            ['subResourceId', 'sub_resource_id'],
+          ] as const)
+            if (response[source] !== undefined && response[source] !== null)
+              result[key] = id(response[source]);
+          result['status'] =
+            response['commandId'] && !response['resourceId']
+              ? 'awaiting_checker'
+              : 'recorded';
+          return result;
+        },
+      );
+      const saved = await persistDispatch(outcome, (status, result) =>
+        rpc(
           'sacco_finish',
           {
             p_org: org,
             p_request: input.request_id,
-            p_status: 'succeeded',
+            p_status: status,
             p_result: result,
           },
           user,
-        );
-      } catch (error) {
-        const uncertain =
-          !(error instanceof ApiError) ||
-          error.status >= 500 ||
-          error.status === 409;
-        try {
-          await rpc(
-            'sacco_finish',
-            {
-              p_org: org,
-              p_request: input.request_id,
-              p_status: uncertain ? 'uncertain' : 'rejected',
-              p_result: {
-                error:
-                  error instanceof ApiError
-                    ? error.code
-                    : 'FINERACT_OUTCOME_UNCERTAIN',
-              },
-            },
-            user,
-          );
-        } catch {
-          /* Preserve the stable native key for reconciliation even if receipt persistence is unavailable. */
-        }
-        throw uncertain
-          ? new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN')
-          : error;
-      }
+        ),
+      );
+      if (outcome.status === 'uncertain')
+        throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
+      if (outcome.status === 'rejected') throw outcome.error;
+      return saved;
     },
   );
   app.get(

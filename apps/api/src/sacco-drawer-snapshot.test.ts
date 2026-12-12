@@ -8,7 +8,7 @@ const actor = { officeId: '5', staffId: '9007199254740993' },
 const assignment = {
   id: '8',
   tellerId: '7',
-  officeId: '5',
+  officeId: null,
   staffId: actor.staffId,
   startDate: ['2026', '12', '12'],
   endDate: ['2026', '12', '12'],
@@ -17,7 +17,7 @@ const assignment = {
 function reader(rows: unknown[], list: unknown = [{ id: '7', officeId: '5' }]) {
   return async (path: string) => {
     if (path === 'tellers?officeId=5') return list;
-    assert.equal(path, 'tellers/7/cashiers?fromdate=20261212&todate=20261212');
+    assert.equal(path, 'tellers/7/cashiers');
     return { tellerId: '7', officeId: '5', cashiers: rows };
   };
 }
@@ -78,6 +78,15 @@ test('ambiguous, partial, unrelated, historical and unavailable assignments are 
   assert.deepEqual(
     await observeDrawer(
       reader([{ ...assignment, tellerId: '99' }]),
+      actor,
+      deposit,
+      values,
+    ),
+    { status: 'unknown' },
+  );
+  assert.deepEqual(
+    await observeDrawer(
+      reader([{ ...assignment, officeId: '99' }]),
       actor,
       deposit,
       values,

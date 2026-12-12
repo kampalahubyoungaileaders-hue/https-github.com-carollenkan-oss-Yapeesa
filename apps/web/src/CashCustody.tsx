@@ -66,6 +66,18 @@ export default function CashCustody({
           <p>
             {result['belongs_to_drawer'] ? s.custodyMatch : s.custodyMismatch}
           </p>
+          <p
+            role={result['admission_status'] === 'matched' ? 'status' : 'alert'}
+          >
+            {result['admission_status'] === 'matched'
+              ? s.admissionMatched
+              : result['admission_status'] === 'other_drawer'
+                ? s.admissionOther
+                : result['admission_status'] === 'ambiguous' ||
+                    result['admission_status'] === 'conflict'
+                  ? s.admissionConflict
+                  : s.admissionMissing}
+          </p>
           <dl>
             {[
               [s.custodyMaker, result['maker_name']],

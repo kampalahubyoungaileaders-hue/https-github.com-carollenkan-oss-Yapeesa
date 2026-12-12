@@ -8,12 +8,20 @@ export const saccoTellerText = {
   custodyMatch:
     'The original recorder is currently linked to this drawer’s employee.',
   custodyMismatch:
-    'The original maker is not the employee assigned to this drawer. Investigate this movement before using these totals for a cash count.',
+    'The original recorder’s current employee link does not match this drawer. Investigate before using these totals for a cash count.',
   custodyError:
     'Cash custody could not be verified. Check the audit, payment method, transaction date and cashier assignment before counting this movement.',
   custodyLimit:
     'This review does not change the book totals, record a physical count or close a day.',
   custodyReference: 'Evidence reference',
+  admissionMatched:
+    'The saved admission-time drawer matches this movement. This is not proof of physical handover.',
+  admissionOther:
+    'The saved admission-time drawer is different. Do not assign this movement to the selected drawer.',
+  admissionMissing:
+    'No complete admission-time drawer evidence is available. Do not assume historical custody.',
+  admissionConflict:
+    'Admission-time evidence is ambiguous or conflicts with the native movement. Investigate before closing.',
   savedTitle: 'Saved cash counts',
   ownCountOnly:
     'Only the employee assigned to this drawer can record its count.',

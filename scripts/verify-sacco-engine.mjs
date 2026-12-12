@@ -757,11 +757,65 @@ try {
     );
   assert.equal(await balance(), '0');
   stage = 'pending cash and duplicate protection';
-  const deposit = await submit(
-    'savings.deposit',
-    { transactionDate: today, transactionAmount: '100000', paymentTypeId },
-    savingsId,
-  );
+  const depositCommand = {
+    request_id: v7(),
+    operation: 'savings.deposit',
+    record: savingsId,
+    values: {
+      transactionDate: today,
+      transactionAmount: '100000',
+      paymentTypeId,
+    },
+  };
+  await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+    enabled: false,
+  });
+  try {
+    const denied = await call(
+      'maker',
+      'POST',
+      `/api/saccos/${org}/commands`,
+      depositCommand,
+    );
+    assert.equal(
+      denied.statusCode,
+      409,
+      'Disabled approval controls must refuse before admission',
+    );
+    const receiptDb = new pg.Client({
+      connectionString: process.env.TEST_DB_URL,
+    });
+    await receiptDb.connect();
+    try {
+      assert.equal(
+        (
+          await receiptDb.query(
+            'select count(*)::text n from private.fineract_command where request_id=$1',
+            [depositCommand.request_id],
+          )
+        ).rows[0].n,
+        '0',
+      );
+    } finally {
+      await receiptDb.end();
+    }
+    assert.equal(await balance(), '0');
+  } finally {
+    await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+      enabled: true,
+    });
+  }
+  const deposit = {
+    command: depositCommand,
+    result: await ok(
+      'maker',
+      'POST',
+      `/api/saccos/${org}/commands`,
+      depositCommand,
+    ),
+  };
+  assert.equal(deposit.result.status, 'succeeded');
+  assert(deposit.result.result.command_id);
   assert.equal(
     await balance(),
     '0',
@@ -776,7 +830,20 @@ try {
   assert.deepEqual(replay, deposit.result);
   const depositTransaction = await check(deposit);
   assert.equal(await balance(), '100000');
-  await ok('maker', 'POST', `/api/saccos/${org}/commands`, deposit.command);
+  await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+    enabled: false,
+  });
+  try {
+    assert.deepEqual(
+      await ok('maker', 'POST', `/api/saccos/${org}/commands`, deposit.command),
+      deposit.result,
+      'Completed request replay must not depend on changed native approval configuration',
+    );
+  } finally {
+    await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+      enabled: true,
+    });
+  }
   assert.equal(await balance(), '100000', 'A replay must not duplicate cash');
   stage = 'cash withdrawal';
   await execute(
@@ -1402,6 +1469,11 @@ try {
   assert.equal(depositCustody.transaction_creator, checker.userId);
   assert.equal(depositCustody.maker_staff, maker.staffId);
   assert.equal(depositCustody.belongs_to_drawer, true);
+  assert.equal(
+    depositCustody.admission_status,
+    'unavailable',
+    'Earlier unassigned cash must not be backfilled from current identity',
+  );
   assert.equal(depositCustody.closed, false);
   assert.equal(fineractMinor(depositCustody.amount, 0), '100000');
   const checkerDrawer = await custody(
@@ -2206,6 +2278,12 @@ try {
   assert.equal(assignedDepositCustody.maker_staff, maker.staffId);
   assert.equal(assignedDepositCustody.checker, checker.userId);
   assert.equal(assignedDepositCustody.belongs_to_drawer, true);
+  assert.equal(assignedDepositCustody.admission_status, 'matched');
+  assert.equal(
+    (await custody('savings', assignedDepositId, otherCashierId))
+      .admission_status,
+    'other_drawer',
+  );
   const assignedWithdrawal = await submit(
     'savings.withdraw',
     { transactionDate: today, transactionAmount: '3', paymentTypeId },
@@ -2270,6 +2348,7 @@ try {
   assert.equal(assignedWithdrawalCustody.maker_staff, maker.staffId);
   assert.equal(assignedWithdrawalCustody.checker, checker.userId);
   assert.equal(assignedWithdrawalCustody.belongs_to_drawer, true);
+  assert.equal(assignedWithdrawalCustody.admission_status, 'matched');
   assert.equal(
     (
       await call(

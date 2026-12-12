@@ -284,47 +284,99 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       p_hash: 'a'.repeat(64),
       p_user: '90001',
     };
+  assert.equal(
+    (
+      (await rpc('sacco_command_status', args, teller)).body as {
+        status: string;
+      }
+    ).status,
+    'missing',
+  );
+  assert.equal(
+    (await rpc('sacco_command_status', args, teller, false)).status,
+    403,
+  );
+  assert.equal((await rpc('sacco_command_status', args, foreign)).status, 403);
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.fineract_command where request_id=$1',
+        [request],
+      )
+    ).rows[0].n,
+    '0',
+    'Read-only command preflight must not reserve a dispatch',
+  );
   assert.equal((await rpc('sacco_prepare', args, teller)).status, 200);
+  assert.equal(
+    (
+      (await rpc('sacco_command_status', args, teller)).body as {
+        status: string;
+      }
+    ).status,
+    'pending',
+  );
   assert.equal(
     (await rpc('sacco_prepare', { ...args, p_hash: 'b'.repeat(64) }, teller))
       .status,
     409,
   );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_command_status',
+        { ...args, p_hash: 'b'.repeat(64) },
+        teller,
+      )
+    ).status,
+    409,
+  );
   assert.equal((await rpc('sacco_prepare', args, manager)).status, 403);
+  const terminal = {
+    p_org: org,
+    p_request: request,
+    p_status: 'succeeded',
+    p_result: { resource_id: '42', status: 'recorded' },
+  };
+  const terminalWrites = await Promise.all([
+    rpc('sacco_finish', terminal, teller),
+    rpc('sacco_finish', terminal, teller),
+  ]);
+  assert.deepEqual(
+    terminalWrites.map((r) => r.status),
+    [200, 200],
+  );
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.fineract_command_result where request_id=$1',
+        [request],
+      )
+    ).rows[0].n,
+    '1',
+    'Identical acknowledgement replay cannot add another result',
+  );
   assert.equal(
     (
       await rpc(
         'sacco_finish',
         {
-          p_org: org,
-          p_request: request,
+          ...terminal,
           p_status: 'uncertain',
-          p_result: { error: 'DISPOSABLE_UNCERTAIN_OUTCOME' },
+          p_result: { error: 'LATE_FAILURE' },
         },
         teller,
       )
     ).status,
-    200,
-  );
-  assert.equal(
-    ((await rpc('sacco_prepare', args, teller)).body as { status: string })
-      .status,
-    'uncertain',
+    409,
   );
   assert.equal(
     (
-      await rpc(
-        'sacco_finish',
-        {
-          p_org: org,
-          p_request: request,
-          p_status: 'succeeded',
-          p_result: { resource_id: '42', status: 'recorded' },
-        },
-        teller,
-      )
+      (await rpc('sacco_command_status', args, teller)).body as {
+        status: string;
+      }
     ).status,
-    200,
+    'succeeded',
   );
   assert.equal(
     ((await rpc('sacco_prepare', args, teller)).body as { status: string })
@@ -510,8 +562,8 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
         {
           p_org: org,
           p_request: scoped.p_request,
-          p_status: 'rejected',
-          p_result: { error: 'DISPOSABLE_NO_POST' },
+          p_status: 'succeeded',
+          p_result: { command_id: '8765', status: 'awaiting_checker' },
         },
         teller,
       )
@@ -522,6 +574,68 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     org,
     'Disposable resume after finish',
   ]);
+  const custodyMatchArgs = {
+    p_org: org,
+    p_user: '90001',
+    p_audit: '8765',
+    p_maker: '90001',
+    p_operation: 'savings.deposit',
+    p_account: '42',
+    p_day: '2026-12-12',
+    p_teller: '5',
+    p_cashier: '6',
+    p_staff: '17',
+  };
+  assert.equal(
+    (await rpc('sacco_custody_admission', custodyMatchArgs, teller, false))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await rpc('sacco_custody_admission', custodyMatchArgs, foreign)).status,
+    403,
+  );
+  for (const [patch, expected] of [
+    [{}, 'matched'],
+    [{ p_cashier: '8' }, 'other_drawer'],
+    [{ p_audit: '8766' }, 'unavailable'],
+    [{ p_maker: '90002' }, 'conflict'],
+    [{ p_account: '43' }, 'conflict'],
+    [{ p_day: '2026-12-13' }, 'conflict'],
+  ] as const) {
+    const result = await rpc(
+      'sacco_custody_admission',
+      { ...custodyMatchArgs, ...patch },
+      teller,
+    );
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { status: expected });
+  }
+  const duplicateCustody = { ...scoped, p_request: v7() };
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', duplicateCustody, teller)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_finish',
+        {
+          p_org: org,
+          p_request: duplicateCustody.p_request,
+          p_status: 'succeeded',
+          p_result: { command_id: '8765', status: 'awaiting_checker' },
+        },
+        teller,
+      )
+    ).status,
+    200,
+  );
+  assert.deepEqual(
+    (await rpc('sacco_custody_admission', custodyMatchArgs, teller)).body,
+    { status: 'ambiguous' },
+    'Two original claims for one engine audit reference must never establish custody',
+  );
   const permissions = (
     await db.query(
       "select has_table_privilege('authenticated','private.fineract_link','SELECT') client_secret_read,has_table_privilege('yapesa_sacco','public.journal','INSERT') group_journal_write,has_table_privilege('yapesa_sacco','public.journal','SELECT') group_journal_read,has_function_privilege('anon','public.sacco_context(uuid)','EXECUTE') anonymous_context",
@@ -590,6 +704,22 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
       )
     ).status,
     200,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_finish',
+        {
+          p_org: org,
+          p_request: interrupted,
+          p_status: 'succeeded',
+          p_result: { resource_id: '42' },
+        },
+        teller,
+      )
+    ).status,
+    409,
+    'Uncertain receipt requires independent reconciliation, not replacement',
   );
   const reconciliationBase = { p_org: org, p_user: '90001', p_action: 'list' };
   assert.equal(

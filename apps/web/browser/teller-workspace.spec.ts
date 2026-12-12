@@ -179,6 +179,12 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   ).toBeVisible();
   await expect(
     custody.getByText(
+      'No complete admission-time drawer evidence is available. Do not assume historical custody.',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    custody.getByText(
       'This review does not change the book totals, record a physical count or close a day.',
       { exact: true },
     ),

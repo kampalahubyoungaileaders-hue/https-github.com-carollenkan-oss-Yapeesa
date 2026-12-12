@@ -33,8 +33,8 @@ made, movements recorded by their own native user, or movements attributed to
 their own employee's drawer. Merely supplying a valid own-drawer reference must
 not expose an unrelated transaction. Managers retain branch-scoped review access.
 
-This is observed identity/assignment evidence, not a historical employment
-snapshot or proof of a physical handover. In particular, a native administrator
+The native review uses the maker’s current employee link, not a historical
+employment snapshot or proof of a physical handover. In particular, a native administrator
 can change an employee link after a transaction. Durable admission-time staff and
 drawer snapshots remain required for close acceptance. The review does not alter
 the existing creator-based summary, count/recount records or any financial entry.
@@ -105,6 +105,37 @@ native-review claims; it always reports incomplete native coverage and no close.
 The close workflow must still classify all pending/uncertain claims,
 prove dated drawer ownership and full native cash movement coverage, and bind
 fresh zero-variance counts to the frozen evidence before accepting a close.
+
+## Match admitted drawer against actual native movement
+
+Once the dedicated native custody report and drawer access checks pass, the
+API searches the exact maker command receipt for that native audit reference.
+It verifies one candidate, the original native user, operation, connection
+version, account, transaction date and saved drawer/employee. The UI separates
+current employee identity from immutable observed admission evidence. Missing,
+ambiguous, conflicting and different-drawer evidence is labelled explicitly.
+An observed match is still not a cash-handover or closing receipt.
+
+## Dispatch outcome integrity
+
+The gateway first reads the permanent receipt under the linked staff identity.
+Successful/rejected replays return the original result even if native approval
+configuration later changes. New commands must pass native approval and scope
+preflight before the database creates the atomic admission claim. All hosted
+financial write paths now require the private-gateway deployment contract;
+the loopback disposable test engine is the explicit exception. If a known
+pre-dispatch check fails after an independent claim, it records a rejected
+no-post outcome rather than mistaking that failure for an engine call.
+
+Once the native call is attempted, malformed success responses and lost receipt
+acknowledgements are uncertain. The gateway must not issue a second contradictory
+result write after a failed receipt acknowledgement. Ordinary dispatch outcomes
+now accept only exact idempotent acknowledgement replays; contradictory outcomes
+require the existing independent reconciliation workflow. Historical receipts are
+not rewritten. Native checker commands are themselves new admissions: a freeze
+cannot approve or reject queued native proposals. Drain outstanding approvals
+first, then freeze and recheck. If a pending native approval remains, abort the
+close attempt and resume the controlled review flow rather than bypass the gate.
 
 ## Remaining implementation and acceptance
 
