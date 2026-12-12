@@ -706,7 +706,8 @@ export default function SaccoWorkspace({
       if (
         error instanceof ClientError &&
         error.status >= 400 &&
-        error.status < 500
+        error.status < 500 &&
+        error.code !== 'FINERACT_OUTCOME_UNCERTAIN'
       )
         setPending(null);
       throw error;
@@ -721,8 +722,12 @@ export default function SaccoWorkspace({
       setPending(null);
       return;
     }
+    const waitingForApproval =
+      result.status === 'awaiting_approval' ||
+      (result.status === 'succeeded' &&
+        result.result?.['status'] === 'awaiting_checker');
     setMessage(
-      result.status === 'awaiting_approval'
+      waitingForApproval
         ? s.queued
         : result.status === 'approved'
           ? s.approved

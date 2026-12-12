@@ -43,6 +43,15 @@ native maker-checker approval through the authorised original workflow; never
 create a replacement cash posting. An accepted evidence match cannot be reused
 to reconcile another request with the same native audit reference.
 
+If the maker's native response is lost before the gateway receives the command
+ID, the pending native item has no successful receipt for the Yapesa approval
+queue to bind to. The disposable acceptance runner completes that exact native
+item using the individual checker directly. The hosted workflow still requires
+a way to prove the request reference against the native pending item and expose
+that item to an authorised checker through the gateway. The standard audit
+response omits the native idempotency key. A manual evidence match on its own
+cannot unlock the native queue item or allow another posting.
+
 ## Storage and security
 
 Proposals, decisions and accepted resolutions are append-only private metadata.
