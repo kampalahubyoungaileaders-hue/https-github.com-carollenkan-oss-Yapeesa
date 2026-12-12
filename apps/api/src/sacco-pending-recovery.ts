@@ -29,23 +29,29 @@ const columns = [
 
 // Fineract's public maker-checker data omits the saved request key. This report
 // returns metadata only for pending commands on individual accounts within the
-// current native user's hierarchy. Application scope is checked separately.
+// current native user's hierarchy. Transaction wrappers use the dedicated
+// savings/loan account columns while resource_id is still null (except for
+// loan disbursement, whose resource_id already identifies the loan).
+// Application scope is checked separately.
 export const pendingApprovalReport = {
   name: 'Yapesa Pending Approval Recovery v1',
   sql: `select cast(c.id as varchar) audit_id,lower(c.idempotency_key) request_id,
 cast(c.maker_id as varchar) maker_id,cast(maker.office_id as varchar) maker_office,
-cast(c.resource_id as varchar) account_id,c.action_name||'_'||c.entity_name permission
+cast(coalesce(s.id,l.id) as varchar) account_id,c.action_name||'_'||c.entity_name permission
 from m_portfolio_command_source c
 join m_appuser maker on maker.id=c.maker_id
 join m_office maker_office on maker_office.id=maker.office_id
-left join m_savings_account s on c.entity_name='SAVINGSACCOUNT' and s.id=c.resource_id
-left join m_loan l on c.entity_name='LOAN' and l.id=c.resource_id
+left join m_savings_account s on c.entity_name='SAVINGSACCOUNT' and s.id=c.savings_account_id
+left join m_loan l on c.entity_name='LOAN' and l.id=c.loan_id
 join m_client client on client.id=coalesce(s.client_id,l.client_id)
 join m_office account_office on account_office.id=client.office_id
 where c.status=2 and c.checker_id is null and c.is_sanitized=false
 and c.idempotency_key ~* '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
-and ((s.id is not null and c.action_name in ('DEPOSIT','WITHDRAWAL'))
-or (l.id is not null and c.action_name in ('DISBURSE','REPAYMENT')))
+and ((s.id is not null and c.action_name in ('DEPOSIT','WITHDRAWAL') and c.resource_id is null)
+or (l.id is not null and (
+ (c.action_name='DISBURSE' and c.resource_id=l.id)
+ or (c.action_name='REPAYMENT' and c.resource_id is null)
+)))
 and maker_office.hierarchy like '\${currentUserHierarchy}%'
 and account_office.hierarchy like '\${currentUserHierarchy}%'
 order by c.id limit ${limit + 1}`,
