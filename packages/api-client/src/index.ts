@@ -1,3 +1,78 @@
+import type {
+  KycRetentionPolicy,
+  KycPolicyCommand,
+  KycRetentionView,
+  KycRetentionReview,
+  KycRetentionCommand,
+} from './kyc-retention.js';
+export type {
+  KycRetentionPolicy,
+  KycPolicyCommand,
+  KycRetentionView,
+  KycRetentionReview,
+  KycRetentionCommand,
+  KycBundle,
+} from './kyc-retention.js';
+import type { KycNativeReceipt } from './kyc.js';
+export type { KycNativeReceipt } from './kyc.js';
+import {
+  kycPath,
+  type KycScope,
+  type KycList,
+  type KycDetail,
+  type KycUpload,
+  type KycSubmit,
+} from './kyc.js';
+export type {
+  KycScope,
+  KycList,
+  KycDetail,
+  KycUpload,
+  KycSubmit,
+  KycProfile,
+  KycDocument,
+  KycSubmission,
+  KycCategory,
+} from './kyc.js';
+import type {
+  MemberInstitution,
+  MemberCandidate,
+  MemberPreview,
+  MemberBinding,
+  MemberReview,
+  MemberProposal,
+  MemberRecordKind,
+  MemberRecord,
+} from './sacco.js';
+export type {
+  MemberInstitution,
+  MemberCandidate,
+  MemberPreview,
+  MemberBinding,
+  MemberReview,
+  MemberProposal,
+  MemberRecordKind,
+  MemberRecord,
+} from './sacco.js';
+import type { SaccoStaffJob, SaccoStaffPlan } from './sacco.js';
+export type { SaccoStaffJob, SaccoStaffPlan, SaccoStaffRole } from './sacco.js';
+import type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
+export type { SaccoCashCount, SaccoCashCountCommand } from './sacco.js';
+import type {
+  SaccoCatalog,
+  SaccoJson,
+  SaccoReconciliationAttempt,
+  SaccoAuditEvidence,
+} from './sacco';
+export type { SaccoReconciliationAttempt, SaccoAuditEvidence } from './sacco';
+import type { SaccoReportDefinition, SaccoReportResult } from './sacco';
+export type { SaccoReportDefinition, SaccoReportResult } from './sacco';
+export type {
+  SaccoCatalog,
+  SaccoJson,
+  SaccoField,
+  SaccoOperation,
+} from './sacco';
 import { v7 } from 'uuid';
 import type { paths } from './schema';
 export type ProgrammeList =
@@ -56,6 +131,7 @@ export class ClientError extends Error {
   constructor(
     public status: number,
     public code: string,
+    public fields?: string[],
   ) {
     super(code);
   }
@@ -116,16 +192,35 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
       typeof value.error === 'string'
         ? value.error
         : 'REQUEST_FAILED';
-    throw new ClientError(response.status, code);
+    const fields =
+      value &&
+      typeof value === 'object' &&
+      'fields' in value &&
+      Array.isArray(value.fields)
+        ? value.fields
+            .filter(
+              (f: unknown) =>
+                typeof f === 'string' && /^[A-Za-z0-9_]{1,80}$/.test(f),
+            )
+            .slice(0, 20)
+        : undefined;
+    throw new ClientError(response.status, code, fields);
   }
   return value as T;
 }
-async function downloadPdf(path: string): Promise<Blob> {
+async function downloadPdf(path: string, body?: unknown): Promise<Blob> {
   let response: Response;
   try {
     response = await fetch(path, {
       credentials: 'same-origin',
       signal: AbortSignal.timeout(90000),
+      ...(body
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        : {}),
     });
   } catch {
     throw new ClientError(0, 'NETWORK_ERROR');
@@ -151,7 +246,254 @@ async function downloadPdf(path: string): Promise<Blob> {
     throw new ClientError(503, 'BACKEND_UNAVAILABLE');
   return response.blob();
 }
+export type SaccoList =
+  paths['/api/saccos']['get']['responses'][200]['content']['application/json'];
+export type SaccoSummary =
+  paths['/api/saccos/{id}']['get']['responses'][200]['content']['application/json'];
+export type SaccoCommand =
+  paths['/api/saccos/{id}/commands']['post']['requestBody']['content']['application/json'];
+export type SaccoSetup =
+  paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  kycRetentionPolicy: (org: string) =>
+    request<KycRetentionPolicy | null>(
+      `/api/admin/saccos/${encodeURIComponent(org)}/kyc-retention-policy`,
+    ),
+  kycSetRetentionPolicy: (org: string, body: KycPolicyCommand) =>
+    request<KycRetentionPolicy>(
+      `/api/admin/saccos/${encodeURIComponent(org)}/kyc-retention-policy`,
+      body,
+    ),
+  kycRetention: (scope: KycScope) =>
+    request<KycRetentionView>(kycPath(scope) + '/retention'),
+  kycRetentionReview: (scope: KycScope, id: string) =>
+    request<KycRetentionReview>(
+      kycPath(scope) + '/retention/' + encodeURIComponent(id),
+    ),
+  kycRetentionCommand: (scope: KycScope, body: KycRetentionCommand) =>
+    request<Record<string, unknown>>(kycPath(scope) + '/retention', body),
+  kycNativeStatus: (scope: KycScope, id: string) =>
+    request<KycNativeReceipt>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/native',
+    ),
+  kycNativeSync: (scope: KycScope, id: string) =>
+    request<KycNativeReceipt>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/native',
+      {},
+    ),
+  kycList: (scope: KycScope) => request<KycList>(kycPath(scope)),
+  kycUpload: (scope: KycScope, body: KycUpload) =>
+    request<{ id: string; hash: string; removed?: boolean }>(
+      kycPath(scope) + '/documents',
+      body,
+    ),
+  kycDocument: (scope: KycScope, id: string) =>
+    request<{ content: string; mime: string; size: number; filename: string }>(
+      kycPath(scope) + '/documents/' + encodeURIComponent(id),
+    ),
+  kycSubmit: (scope: KycScope, body: KycSubmit) =>
+    request<{ id: string; review_hash: string }>(
+      kycPath(scope) + '/submissions',
+      body,
+    ),
+  kycDetail: (scope: KycScope, id: string) =>
+    request<KycDetail>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id),
+    ),
+  kycReview: (
+    scope: KycScope,
+    id: string,
+    body: {
+      review_hash: string;
+      approved: boolean;
+      note: string;
+      identity_confirmed: boolean;
+    },
+  ) =>
+    request<{ id: string; reviewed: boolean }>(
+      kycPath(scope) + '/submissions/' + encodeURIComponent(id) + '/review',
+      body,
+    ),
+  memberStatementPdf: (
+    org: string,
+    kind: 'savings' | 'loans' | 'shares',
+    record: string,
+    range?: { from: string; to: string },
+  ) =>
+    downloadPdf(
+      `/api/member/institutions/${org}/statements/${kind}/${record}.pdf${range ? '?' + new URLSearchParams(range) : ''}`,
+    ),
+  memberInstitutions: () =>
+    request<MemberInstitution[]>('/api/member/institutions'),
+  memberRecord: (org: string, kind: MemberRecordKind, record?: string) =>
+    request<MemberRecord>(
+      `/api/member/institutions/${org}/records/${kind}${record ? '?record=' + encodeURIComponent(record) : ''}`,
+    ),
+  memberBindings: (org: string) =>
+    request<MemberBinding[]>(`/api/saccos/${org}/member-access`),
+  memberCandidate: (org: string, phone: string) =>
+    request<MemberCandidate | null>(`/api/saccos/${org}/member-candidate`, {
+      phone,
+    }),
+  memberPreview: (org: string, client: string) =>
+    request<MemberPreview>(
+      `/api/saccos/${org}/member-client/${encodeURIComponent(client)}`,
+    ),
+  memberPropose: (org: string, body: MemberProposal) =>
+    request<{ id: string; status: string }>(
+      `/api/saccos/${org}/member-access`,
+      body,
+    ),
+  memberReview: (org: string, id: string) =>
+    request<MemberReview>(`/api/saccos/${org}/member-access/${id}`),
+  memberAccessDecision: (
+    org: string,
+    id: string,
+    body: {
+      action: 'approve' | 'reject' | 'activate' | 'revoke';
+      review_hash?: string;
+      reason?: string;
+      identity_confirmed?: boolean;
+    },
+  ) =>
+    request<{ id: string; status: string }>(
+      `/api/saccos/${org}/member-access/${id}`,
+      body,
+    ),
+  saccoStaffJobs: () => request<SaccoStaffJob[]>('/api/admin/sacco-staff-sync'),
+  saccoStaffQueue: (org: string, body: SaccoStaffPlan) =>
+    request<{ id: string; status: string }>(
+      `/api/admin/saccos/${org}/staff-sync`,
+      body,
+    ),
+  saccoStaffRun: (id: string) =>
+    request<{ id: string; status: string }>(
+      `/api/admin/sacco-staff-sync/${id}/run`,
+      {},
+    ),
+  saccoCashCounts: (id: string, teller: string, cashier: string, offset = 0) =>
+    request<SaccoCashCount[]>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts?offset=${offset}`,
+    ),
+  saccoCashCount: (
+    id: string,
+    teller: string,
+    cashier: string,
+    body: SaccoCashCountCommand,
+  ) =>
+    request<SaccoCashCount>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts`,
+      body,
+    ),
+
+  saccoCashiers: (
+    id: string,
+    teller: string,
+    query: Record<string, string> = {},
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers?${new URLSearchParams(query)}`,
+    ),
+  saccoCashCustody: (
+    id: string,
+    teller: string,
+    cashier: string,
+    source: 'savings' | 'loan',
+    transaction: string,
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/custody/${source}/${transaction}`,
+    ),
+  saccoReportDefinition: (id: string, report: string) =>
+    request<SaccoReportDefinition>(`/api/saccos/${id}/reports/${report}`),
+  saccoRunReport: (
+    id: string,
+    report: string,
+    parameters: Record<string, string>,
+  ) =>
+    request<SaccoReportResult>(`/api/saccos/${id}/reports/${report}/json`, {
+      parameters,
+    }),
+  saccoReportPdf: (
+    id: string,
+    report: string,
+    parameters: Record<string, string>,
+  ) => downloadPdf(`/api/saccos/${id}/reports/${report}/pdf`, { parameters }),
+  saccoReconciliation: (id: string, offset = 0) =>
+    request<SaccoReconciliationAttempt[]>(
+      `/api/saccos/${id}/reconciliation?offset=${offset}`,
+    ),
+  saccoAuditEvidence: (id: string, audit: string) =>
+    request<SaccoAuditEvidence>(
+      `/api/saccos/${id}/reconciliation/audits/${audit}`,
+    ),
+  saccoReconcile: (
+    id: string,
+    body: {
+      id: string;
+      action: 'prepare' | 'decide';
+      kind?: string;
+      request?: string;
+      audit: string;
+      evidence_hash: string;
+      review_hash?: string;
+      approved?: boolean;
+      note: string;
+    },
+  ) => request(`/api/saccos/${id}/reconciliation`, body),
+  saccos: () => request<SaccoList>('/api/saccos'),
+  saccoSummary: (id: string) => request<SaccoSummary>(`/api/saccos/${id}`),
+  saccoConnect: (
+    id: string,
+    body: { username: string; password: string; device_id: string },
+  ) => request(`/api/saccos/${id}/connect`, body),
+  saccoReconnect: (id: string, device_id: string) =>
+    request(`/api/saccos/${id}/reconnect`, { device_id }),
+  saccoDisconnect: (id: string, device_id: string) =>
+    request(`/api/saccos/${id}/disconnect`, { device_id }),
+  saccoCatalog: (id: string) =>
+    request<SaccoCatalog>(`/api/saccos/${id}/catalog`),
+  saccoRecords: (
+    id: string,
+    resource: string,
+    query: Record<string, string> = {},
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/records/${resource}?${new URLSearchParams(query).toString()}`,
+    ),
+  saccoCommand: (id: string, body: SaccoCommand) =>
+    request<{
+      id?: string;
+      status: string;
+      result?: Record<string, string>;
+      data?: SaccoJson;
+    }>(`/api/saccos/${id}/commands`, body),
+  saccoAdministration: () =>
+    request<{
+      saccos: SaccoList;
+      instances: string[];
+      staff: {
+        organisation_id: string;
+        person_id: string;
+        name: string;
+        role: string;
+        engine_username: string | null;
+        engine_user_id: string | null;
+      }[];
+    }>('/api/admin/saccos'),
+  saccoAssignIdentity: (
+    id: string,
+    body: {
+      request_id: string;
+      device_id: string;
+      person: string;
+      user: string;
+      username: string;
+      reason: string;
+    },
+  ) => request<{ id: string }>(`/api/admin/saccos/${id}/identities`, body),
+  saccoSetup: (body: SaccoSetup) =>
+    request<{ id: string }>('/api/admin/saccos', body),
   loans: (id: string) =>
     request<LoanWorkspace>(`/api/groups/${encodeURIComponent(id)}/loans`),
   loanCommand: (id: string, input: LoanCommand) =>

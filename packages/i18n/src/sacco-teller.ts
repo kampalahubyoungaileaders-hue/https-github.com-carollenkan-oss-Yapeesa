@@ -1,0 +1,110 @@
+export const saccoTellerText = {
+  custody: 'Review cash custody',
+  custodyTitle: 'Cash movement custody',
+  custodyHelp:
+    'Identify the original recorder and approving manager for a customer cash movement before reconciling the drawer.',
+  custodyMaker: 'Originally recorded by',
+  custodyChecker: 'Approved by',
+  custodyMatch:
+    'The original recorder is currently linked to this drawer’s employee.',
+  custodyMismatch:
+    'The original recorder’s current employee link does not match this drawer. Investigate before using these totals for a cash count.',
+  custodyError:
+    'Cash custody could not be verified. Check the audit, payment method, transaction date and cashier assignment before counting this movement.',
+  custodyLimit:
+    'This review does not change the book totals, record a physical count or close a day.',
+  custodyReference: 'Evidence reference',
+  admissionMatched:
+    'The saved admission-time drawer matches this movement. This is not proof of physical handover.',
+  admissionOther:
+    'The saved admission-time drawer is different. Do not assign this movement to the selected drawer.',
+  admissionMissing:
+    'No complete admission-time drawer evidence is available. Do not assume historical custody.',
+  admissionConflict:
+    'Admission-time evidence is ambiguous or conflicts with the native movement. Investigate before closing.',
+  savedTitle: 'Saved cash counts',
+  ownCountOnly:
+    'Only the employee assigned to this drawer can record its count.',
+  savedHelp: 'Review recorded counts and independent recounts for this drawer.',
+  loadSaved: 'Load saved counts',
+  noSaved: 'No saved counts on this page.',
+  savedRecord: 'Saved count',
+  saveCount: 'Save count for independent review',
+  saveCountHelp:
+    'Saving requires an explanation and a one-day assignment. Current book totals are loaded again when you save.',
+  savedAtRead:
+    'These saved amounts use the book totals observed when the count was recorded.',
+  savedCsv: 'Export saved count',
+  savedCountError:
+    'The count action was not confirmed. Reload saved counts before retrying.',
+  countUnavailable: 'Amount unavailable',
+  reviewCount: 'Review saved count',
+  independentCount: 'Independent physical count',
+  reviewNote: 'Review explanation',
+  reviewedAt: 'Reviewed at',
+  reviewRequired:
+    'Enter a review explanation and your independent count before verification.',
+  verifyCount: 'Verify matching count',
+  rejectCount: 'Reject count',
+  countChanged:
+    'The book totals or assignment changed. Preserve this record and record a new count.',
+  zeroVariance:
+    'Both recorded and independently counted cash must exactly match book cash.',
+  notClosed: 'Count verification does not lock or close a day.',
+  awaiting_verification: 'Awaiting independent verification',
+  variance_unresolved: 'Unresolved cash variance',
+  verified: 'Count independently verified',
+  rejected: 'Count rejected',
+
+  countTitle: 'Physical cash-count worksheet',
+  countHelp:
+    'Confirm the currency precision, count physical cash and compare it with the loaded assignment balance. Refresh totals after any cash movement.',
+  snapshotAt: 'Totals loaded at (UTC)',
+  multiDay:
+    'This assignment spans multiple dates. These are full assignment totals, so this worksheet cannot establish a daily closing balance.',
+  precision: 'Confirmed currency decimal places',
+  physical: 'Physical cash counted',
+  countNote: 'Count explanation',
+  compareCount: 'Compare cash count',
+  countError:
+    'Enter a nonnegative exact cash amount at the confirmed currency precision. No rounding is applied.',
+  variance: 'Physical cash minus book cash',
+  countResult: 'Cash comparison',
+  balanced: 'Balanced',
+  shortage: 'Shortage',
+  surplus: 'Surplus',
+  countLimit:
+    'Unapproved worksheet. This count is not saved, independently verified or an approved day close. It does not post an adjustment or lock the drawer.',
+  countCsv: 'Export cash-count worksheet',
+  title: 'Cashier assignment and cash totals',
+  close: 'Close cashier totals',
+  teller: 'Teller reference',
+  cashier: 'Cashier reference',
+  load: 'Load assigned cashiers',
+  view: 'View assignment totals',
+  refresh: 'Refresh totals',
+  select: 'Select…',
+  error:
+    'Unable to load this cash assignment. Check your branch, assigned staff identity and permissions.',
+  help: 'Review assignment dates before using these totals for cash reconciliation. Cash allocations and returns require independent approval.',
+  allocation: 'Cash allocated',
+  inward: 'Cash received',
+  outward: 'Cash paid out',
+  settlement: 'Cash returned',
+  remaining: 'Cash remaining',
+  start: 'Assignment start',
+  end: 'Assignment end',
+  currency: 'Currency',
+  previous: 'Previous page',
+  next: 'Next page',
+  working: 'Working…',
+  date: 'Transaction date',
+  amount: 'Amount',
+  type: 'Transaction type',
+  note: 'Explanation',
+  empty: 'No cashiers assigned to your staff scope.',
+  pending: 'Pending',
+  active: 'Active',
+  inactive: 'Inactive',
+  closed: 'Closed',
+} as const;

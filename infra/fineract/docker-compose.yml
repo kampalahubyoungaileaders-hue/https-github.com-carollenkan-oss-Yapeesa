@@ -36,7 +36,12 @@ services:
       FINERACT_DEFAULT_TENANTDB_TIMEZONE: UTC
       FINERACT_DEFAULT_TENANTDB_DESCRIPTION: Yapesa local demo
       FINERACT_DEFAULT_MASTER_PASSWORD: ${FINERACT_MASTER_PASSWORD:?Missing local master password}
+      # Existing local volumes used the upstream tenant-key default. Keep that
+      # fallback until an explicit offline key rotation is performed.
+      FINERACT_DEFAULT_TENANTDB_MASTER_PASSWORD: ${FINERACT_TENANT_MASTER_PASSWORD:-fineract}
       FINERACT_SERVER_SSL_ENABLED: 'true'
+      # Required by individually bound, read-only member identities.
+      FINERACT_MODULE_SELF_SERVICE_ENABLED: 'true'
       FINERACT_MANAGEMENT_ENDPOINT_WEB_EXPOSURE_INCLUDE: health,info
       FINERACT_REMOTE_JOB_MESSAGE_HANDLER_SPRING_EVENTS_ENABLED: 'true'
       JAVA_TOOL_OPTIONS: '-Xmx1G --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.security=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED'

@@ -1,0 +1,320 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { ApiError, object } from './backend.js';
+
+/** Read-only pinned 1.12 command/domain linkage. Never infer custody from created_by. */
+export const cashCustodyReport = {
+  name: 'Yapesa Cash Custody v1',
+  sql: `with movement as (
+select 'savings' source,x.id txn_id,x.savings_account_id account_id,x.office_id,a.currency_code currency,
+x.transaction_date as txn_day,x.amount,x.is_reversed,x.created_by,
+coalesce(pt.is_cash_payment,false) cash_payment,
+exists(select 1 from m_account_transfer_transaction t where t.from_savings_transaction_id=x.id or t.to_savings_transaction_id=x.id) transferred,
+case e.enum_value when 'deposit' then 'DEPOSIT' when 'withdrawal' then 'WITHDRAWAL' end action
+from m_savings_account_transaction x join m_savings_account a on a.id=x.savings_account_id
+join r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='savings_transaction_type_enum'
+left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
+where '\${source}'='savings' and x.id=\${transactionId}
+union all
+select 'loan',x.id,x.loan_id,x.office_id,a.currency_code,x.transaction_date,x.amount,x.is_reversed,x.created_by,
+coalesce(pt.is_cash_payment,false),
+exists(select 1 from m_account_transfer_transaction t where t.from_loan_transaction_id=x.id or t.to_loan_transaction_id=x.id),
+case e.enum_value when 'DISBURSEMENT' then 'DISBURSE' when 'REPAYMENT' then 'REPAYMENT' end
+from m_loan_transaction x join m_loan a on a.id=x.loan_id
+join r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='loan_transaction_type_enum'
+left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
+where '\${source}'='loan' and x.id=\${transactionId}
+), drawer as (
+select c.id,c.staff_id,c.start_date,c.end_date from m_cashiers c
+join m_tellers t on t.id=c.teller_id join m_office o on o.id=t.office_id
+where c.id=\${cashierId} and o.hierarchy like '\${currentUserHierarchy}%'
+)
+select m.source,cast(m.txn_id as varchar) transaction_id,cast(m.account_id as varchar) account_id,m.currency,
+cast(m.txn_day as varchar) as "day",cast(m.amount as varchar) amount,cast(m.is_reversed as varchar) reversed,
+cast(m.cash_payment as varchar) cash_payment,cast(m.transferred as varchar) transferred,m.action,
+cast(d.id as varchar) cashier_id,cast(d.staff_id as varchar) drawer_staff,
+cast(d.start_date as varchar) assignment_start,cast(d.end_date as varchar) assignment_end,
+cast(c.id as varchar) audit_id,cast(c.status as varchar) command_status,cast(c.result_status_code as varchar) http_status,
+cast(c.resource_id as varchar) resource_id,cast(c.subresource_id as varchar) subresource_id,
+cast(case when m.source='savings' then c.savings_account_id else c.loan_id end as varchar) native_account,
+c.result::jsonb->>'resourceId' result_resource,c.result::jsonb->>'subResourceId' result_subresource,
+case when m.source='savings' then c.result::jsonb->>'savingsId' else c.result::jsonb->>'loanId' end result_account,
+cast(c.maker_id as varchar) maker_id,cast(u.staff_id as varchar) maker_staff,
+concat_ws(' ',s.firstname,s.lastname) maker_name,cast(c.checker_id as varchar) checker_id,
+concat_ws(' ',cs.firstname,cs.lastname) checker_name,cast(m.created_by as varchar) transaction_creator
+from movement m join m_office o on o.id=m.office_id cross join drawer d
+left join m_portfolio_command_source c on c.action_name=m.action and c.office_id=m.office_id and (
+(m.source='savings' and c.entity_name='SAVINGSACCOUNT' and c.savings_account_id=m.account_id and c.resource_id=m.txn_id)
+or (m.source='loan' and c.entity_name='LOAN' and c.loan_id=m.account_id and (
+(m.action='DISBURSE' and c.resource_id=m.account_id and c.subresource_id=m.txn_id)
+or (m.action='REPAYMENT' and c.resource_id=m.txn_id))))
+left join m_appuser u on u.id=c.maker_id left join m_staff s on s.id=u.staff_id
+left join m_appuser cu on cu.id=c.checker_id left join m_staff cs on cs.id=cu.staff_id
+where o.hierarchy like '\${currentUserHierarchy}%'
+order by c.id limit 2`,
+} as const;
+const columns = [
+  'source',
+  'transaction_id',
+  'account_id',
+  'currency',
+  'day',
+  'amount',
+  'reversed',
+  'cash_payment',
+  'transferred',
+  'action',
+  'cashier_id',
+  'drawer_staff',
+  'assignment_start',
+  'assignment_end',
+  'audit_id',
+  'command_status',
+  'http_status',
+  'resource_id',
+  'subresource_id',
+  'native_account',
+  'result_resource',
+  'result_subresource',
+  'result_account',
+  'maker_id',
+  'maker_staff',
+  'maker_name',
+  'checker_id',
+  'checker_name',
+  'transaction_creator',
+];
+const reference = (v: unknown): v is string =>
+  typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v);
+const date = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  Number.isFinite(Date.parse(v + 'T00:00:00Z')) &&
+  new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+const truth = (v: string | null | undefined) => v === 'true' || v === 't';
+const falsity = (v: string | null | undefined) => v === 'false' || v === 'f';
+export function cashCustodyResult(
+  raw: unknown,
+  source: string,
+  transaction: string,
+  cashier: string,
+) {
+  const r = object(raw),
+    headers = r['columnHeaders'],
+    data = r['data'];
+  const unavailable = () => {
+    throw new ApiError(409, 'SACCO_CASH_CUSTODY_UNVERIFIED');
+  };
+  if (
+    !Array.isArray(headers) ||
+    headers.length !== columns.length ||
+    headers.some((v, i) => object(v)['columnName'] !== columns[i]) ||
+    !Array.isArray(data) ||
+    data.length !== 1
+  )
+    return unavailable();
+  const row = object(data[0])['row'];
+  if (
+    !Array.isArray(row) ||
+    row.length !== columns.length ||
+    row.some((v) => v !== null && (typeof v !== 'string' || v.length > 500))
+  )
+    return unavailable();
+  const v = Object.fromEntries(
+    columns.map((key, i) => [key, row[i] as string | null]),
+  );
+  if (
+    v['source'] !== source ||
+    v['transaction_id'] !== transaction ||
+    v['cashier_id'] !== cashier ||
+    !reference(v['account_id']) ||
+    !/^[A-Z]{3}$/.test(v['currency'] ?? '') ||
+    !date(v['day']) ||
+    !date(v['assignment_start']) ||
+    !date(v['assignment_end']) ||
+    v['assignment_start'] > v['day'] ||
+    v['assignment_end'] < v['day'] ||
+    !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,6})?$/.test(v['amount'] ?? '') ||
+    !falsity(v['reversed']) ||
+    !truth(v['cash_payment']) ||
+    !falsity(v['transferred']) ||
+    v['command_status'] !== '1' ||
+    v['http_status'] !== '200'
+  )
+    return unavailable();
+  for (const key of [
+    'audit_id',
+    'drawer_staff',
+    'maker_id',
+    'maker_staff',
+    'checker_id',
+    'transaction_creator',
+  ])
+    if (!reference(v[key])) return unavailable();
+  if (
+    v['maker_id'] === v['checker_id'] ||
+    ![v['maker_id'], v['checker_id']].includes(v['transaction_creator']) ||
+    !v['maker_name']?.trim() ||
+    !v['checker_name']?.trim() ||
+    v['native_account'] !== v['account_id'] ||
+    v['result_account'] !== v['account_id']
+  )
+    return unavailable();
+  const disbursement = source === 'loan' && v['action'] === 'DISBURSE';
+  if (
+    !(
+      (source === 'savings' &&
+        ['DEPOSIT', 'WITHDRAWAL'].includes(v['action'] ?? '')) ||
+      (source === 'loan' &&
+        ['DISBURSE', 'REPAYMENT'].includes(v['action'] ?? ''))
+    ) ||
+    v['resource_id'] !== (disbursement ? v['account_id'] : transaction) ||
+    v['result_resource'] !== v['resource_id'] ||
+    (disbursement &&
+      (v['subresource_id'] !== transaction ||
+        v['result_subresource'] !== transaction))
+  )
+    return unavailable();
+  const evidence = {
+    source,
+    transaction,
+    account: v['account_id']!,
+    currency: v['currency']!,
+    day: v['day']!,
+    amount: v['amount']!,
+    cashier,
+    drawer_staff: v['drawer_staff']!,
+    assignment_start: v['assignment_start']!,
+    assignment_end: v['assignment_end']!,
+    audit: v['audit_id']!,
+    action: v['action']!,
+    maker: v['maker_id']!,
+    maker_staff: v['maker_staff']!,
+    maker_name: v['maker_name']!,
+    checker: v['checker_id']!,
+    checker_name: v['checker_name']!,
+    transaction_creator: v['transaction_creator']!,
+    belongs_to_drawer: v['maker_staff'] === v['drawer_staff'],
+  };
+  return {
+    ...evidence,
+    evidence_hash: createHash('sha256')
+      .update(JSON.stringify(evidence))
+      .digest('hex'),
+    source_contract: 'verified-native-cash-custody-v1',
+    closed: false,
+  };
+}
+type Request = (
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  requestId?: string,
+) => Promise<unknown>;
+async function definition(request: Request) {
+  const list = await request('GET', 'reports?fields=id%2CreportName');
+  if (!Array.isArray(list))
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  const found = list
+    .map(object)
+    .filter((r) => r['reportName'] === cashCustodyReport.name);
+  if (!found.length) return null;
+  if (found.length !== 1 || !reference(found[0]?.['id']))
+    throw new ApiError(409, 'SACCO_REPORT_SETUP_CONFLICT');
+  const id = found[0]['id'],
+    r = object(await request('GET', `reports/${id}`));
+  if (
+    r['reportSql'] !== cashCustodyReport.sql ||
+    r['reportName'] !== cashCustodyReport.name ||
+    r['reportType'] !== 'Table' ||
+    r['useReport'] !== true
+  )
+    throw new ApiError(409, 'SACCO_REPORT_SETUP_CONFLICT');
+  return id;
+}
+export async function installCashCustodyReport(request: Request) {
+  const current = await definition(request);
+  if (current)
+    return { id: current, status: 'current' as const, created: false };
+  await request(
+    'POST',
+    'reports',
+    {
+      reportName: cashCustodyReport.name,
+      reportType: 'Table',
+      reportCategory: 'Teller',
+      reportSql: cashCustodyReport.sql,
+      useReport: true,
+      reportParameters: [],
+      description:
+        'Read-only command and transaction custody evidence; does not close a day',
+    },
+    randomUUID(),
+  );
+  const id = await definition(request);
+  if (!id) throw new ApiError(409, 'SACCO_REPORT_SETUP_UNCONFIRMED');
+  return { id, status: 'current' as const, created: true };
+}
+export async function inspectCashCustodyReport(request: Request) {
+  const id = await definition(request);
+  return id
+    ? { id, status: 'current' as const }
+    : { status: 'missing' as const };
+}
+export async function readCashCustody(
+  request: Request,
+  permissions: string[],
+  source: string,
+  transaction: string,
+  cashier: string,
+) {
+  if (
+    !['savings', 'loan'].includes(source) ||
+    !reference(transaction) ||
+    !reference(cashier)
+  )
+    throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+  if (
+    !permissions.includes('READ_REPORT') ||
+    !permissions.includes(`READ_${cashCustodyReport.name}`)
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  if (!(await definition(request)))
+    throw new ApiError(503, 'SACCO_CASH_CUSTODY_REPORT_REQUIRED');
+  const q = new URLSearchParams({
+    R_source: source,
+    R_transactionId: transaction,
+    R_cashierId: cashier,
+  });
+  return cashCustodyResult(
+    await request(
+      'GET',
+      `runreports/${encodeURIComponent(cashCustodyReport.name)}?${q}`,
+    ),
+    source,
+    transaction,
+    cashier,
+  );
+}
+
+/** The drawer scope alone does not authorise arbitrary customer transactions. */
+export function scopedCashCustody(
+  evidence: Awaited<ReturnType<typeof readCashCustody>>,
+  roles: string[],
+  userId: string,
+  staffId: unknown,
+) {
+  if (roles.includes('manager')) return evidence;
+  if (
+    !roles.includes('teller') ||
+    !reference(userId) ||
+    !reference(staffId) ||
+    evidence.drawer_staff !== staffId ||
+    !(
+      evidence.maker === userId ||
+      evidence.transaction_creator === userId ||
+      evidence.belongs_to_drawer
+    )
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  return evidence;
+}
