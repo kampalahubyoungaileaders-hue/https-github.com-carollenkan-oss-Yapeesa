@@ -1207,6 +1207,29 @@ try {
   await ok('checker', 'POST', `/api/saccos/${org}/commands`, recoverDecision);
   assert(!(await queue()).some((row) => row.id === lostCommand));
   assert.equal(BigInt(await balance()), beforeLoss + 3n);
+  const rejectCandidate = await submit(
+    'savings.deposit',
+    { transactionDate: today, transactionAmount: '4', paymentTypeId },
+    savingsId,
+  );
+  const rejectId = rejectCandidate.result.result.command_id;
+  const rejectItem = (await queue()).find((row) => row.id === rejectId);
+  assert.equal(rejectItem?.can_check, true);
+  const rejected = await ok('checker', 'POST', `/api/saccos/${org}/commands`, {
+    request_id: v7(),
+    operation: 'checker.reject',
+    record: rejectId,
+    review_hash: rejectItem.review_hash,
+    values: {},
+  });
+  assert.equal(rejected.status, 'succeeded');
+  assert.equal(rejected.result.status, 'recorded');
+  assert(!(await queue()).some((row) => row.id === rejectId));
+  assert.equal(
+    BigInt(await balance()),
+    beforeLoss + 3n,
+    'Rejection must not post any cash',
+  );
   const evidence = await ok(
     'maker',
     'GET',

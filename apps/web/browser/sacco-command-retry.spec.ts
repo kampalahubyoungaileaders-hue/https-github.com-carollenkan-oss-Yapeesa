@@ -1,13 +1,26 @@
 import { test, expect } from '@playwright/test';
 
-test('uncertain cash requests keep the same reference and queued receipts show pending approval', async ({
+test('uncertain cash requests keep the same reference and checker decisions clear the queue item', async ({
   page,
 }) => {
   const org = '00000000-0000-4000-8000-000000000010';
   const sacco = `/api/saccos/${org}`;
   const submissions: { request_id: string }[] = [];
+  const original = '00000000-0000-4000-8000-000000000012';
+  let rejected = false;
+  const recovered = {
+    id: '41',
+    name: 'Original teller',
+    operation: 'savings.deposit',
+    recovered: true,
+    original_request: original,
+    review_hash: 'a'.repeat(64),
+    can_check: true,
+    values: { transactionAmount: '19' },
+  };
   await page.route('**/api/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     if (path === '/api/session')
       return route.fulfill({
         json: {
@@ -37,6 +50,7 @@ test('uncertain cash requests keep the same reference and queued receipts show p
         json: {
           resources: [
             { id: 'savings', label: 'Savings', detail: true, page: false },
+            { id: 'approvals', label: 'Approvals', detail: true, page: false },
           ],
           operations: [
             {
@@ -53,14 +67,40 @@ test('uncertain cash requests keep the same reference and queued receipts show p
                 },
               ],
             },
+            {
+              id: 'checker.reject',
+              label: 'Reject pending command',
+              resource: 'approvals',
+              target: true,
+              fields: [],
+            },
           ],
         },
       });
     if (path === `${sacco}/records/savings`)
       return route.fulfill({ json: [{ id: '5', accountNo: 'SV-0005' }] });
+    if (path === `${sacco}/records/approvals`) {
+      if (url.searchParams.has('record')) {
+        expect(rejected).toBe(false);
+        return route.fulfill({ json: recovered });
+      }
+      return route.fulfill({ json: rejected ? [] : [recovered] });
+    }
     if (path === `${sacco}/commands`) {
       expect(route.request().method()).toBe('POST');
       const request = route.request().postDataJSON();
+      if (request.operation === 'checker.reject') {
+        expect(request.record).toBe(recovered.id);
+        expect(request.review_hash).toBe(recovered.review_hash);
+        rejected = true;
+        return route.fulfill({
+          json: {
+            id: request.request_id,
+            status: 'succeeded',
+            result: { command_id: recovered.id, status: 'awaiting_checker' },
+          },
+        });
+      }
       submissions.push(request);
       if (submissions.length < 3)
         return route.fulfill({
@@ -104,4 +144,20 @@ test('uncertain cash requests keep the same reference and queued receipts show p
   ).toBeVisible();
   await expect(retry).toHaveCount(0);
   expect(submissions).toEqual(Array(3).fill(submissions[0]));
+
+  await page.getByRole('button', { name: 'Approvals', exact: true }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(
+    page.getByText('Recovered after an interrupted submission.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.locator('code')).toHaveText(original);
+  await page.getByLabel('Choose an action').selectOption('checker.reject');
+  await submit.click();
+  await expect(
+    page.getByText('Request rejected. No financial entry was posted.'),
+  ).toBeVisible();
+  await expect(page.getByText('No records in this view.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

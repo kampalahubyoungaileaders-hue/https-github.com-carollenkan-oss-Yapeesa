@@ -1673,7 +1673,7 @@ export function registerSacco(
             if (response[source] !== undefined && response[source] !== null)
               result[key] = id(response[source]);
           result['status'] =
-            response['commandId'] && !response['resourceId']
+            !op.checker && response['commandId'] && !response['resourceId']
               ? 'awaiting_checker'
               : 'recorded';
           return result;

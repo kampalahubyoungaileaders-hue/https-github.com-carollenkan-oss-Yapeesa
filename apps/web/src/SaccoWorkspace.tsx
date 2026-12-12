@@ -530,7 +530,7 @@ export default function SaccoWorkspace({
       setBusy(false);
     }
   }
-  async function refresh() {
+  async function refresh(reloadSelected = true) {
     const scope = detailScope.current;
     const query: Record<string, string> = { offset: String(offset) };
     if (resource === 'dividends') {
@@ -552,7 +552,7 @@ export default function SaccoWorkspace({
     const result = await api.saccoRecords(org, resource, query);
     if (scope !== detailScope.current) return;
     setData(result);
-    if (selected) await loadDetail(selected, detailOffset);
+    if (reloadSelected && selected) await loadDetail(selected, detailOffset);
   }
   useEffect(() => {
     let active = true;
@@ -723,6 +723,20 @@ export default function SaccoWorkspace({
     if (result.status === 'preview') {
       setPreview(result.data ?? null);
       setPending(null);
+      return;
+    }
+    if (
+      result.status === 'succeeded' &&
+      ['checker.approve', 'checker.reject'].includes(command.operation)
+    ) {
+      setMessage(
+        command.operation === 'checker.reject' ? s.rejected : s.confirmed,
+      );
+      setPending(null);
+      setSelected('');
+      setDetail(null);
+      setAction('');
+      await refresh(false);
       return;
     }
     if (result.status === 'rejected') {
