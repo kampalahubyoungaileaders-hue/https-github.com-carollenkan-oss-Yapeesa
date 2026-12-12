@@ -14,6 +14,11 @@ import {
   cashCustodyReport,
   installCashCustodyReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
+import {
+  installPendingApprovalReport,
+  pendingApprovalPermission,
+  pendingApprovalReport,
+} from '../apps/api/src/sacco-pending-recovery.ts';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
@@ -302,6 +307,12 @@ try {
   assert.equal((await installCashReport(reportRequest)).created, false);
   assert.equal((await installCashCustodyReport(reportRequest)).created, true);
   assert.equal((await installCashCustodyReport(reportRequest)).created, false);
+  const recoveryReport = await installPendingApprovalReport(reportRequest);
+  assert.equal(recoveryReport.created, true);
+  assert.equal(
+    (await installPendingApprovalReport(reportRequest)).created,
+    false,
+  );
   assert.equal((await installKycTable(root.request.bind(root))).created, true);
   assert.equal((await installKycTable(root.request.bind(root))).created, false);
   const allPermissions = await native(root, 'GET', 'permissions'),
@@ -347,6 +358,7 @@ try {
     'READ_REPORT',
     `READ_${cashierCashReport.name}`,
     `READ_${cashCustodyReport.name}`,
+    pendingApprovalPermission,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
     'READ_LOANPRODUCT',
@@ -1145,15 +1157,55 @@ try {
     beforeLoss,
     'Lost response does not bypass native approval',
   );
-  // The operational investigator locates the actual native command. Use the
-  // individual checker directly to finish its existing native approval, never
-  // a replacement cash request. The Yapesa matching review follows below.
-  await native(
-    checker.client,
-    'POST',
-    `makercheckers/${lostCommand}?command=approve`,
-    {},
+  assert.equal(
+    (
+      await call(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/reports/${recoveryReport.id}`,
+      )
+    ).statusCode,
+    403,
+    'Recovery metadata must not be directly exposed as an accounting report',
   );
+  assert(
+    !(await ok('checker', 'GET', `/api/saccos/${org}/records/reports`)).some(
+      (row) => row.reportName === pendingApprovalReport.name,
+    ),
+  );
+  const recovered = (await queue()).find((row) => row.id === lostCommand);
+  assert.equal(
+    recovered?.recovered,
+    true,
+    'The gateway must recover the original native queue item',
+  );
+  assert.equal(recovered.can_check, true);
+  assert.equal(recovered.values.transactionAmount, '3');
+  const recoverDecision = {
+    request_id: v7(),
+    operation: 'checker.approve',
+    record: lostCommand,
+    review_hash: recovered.review_hash,
+    values: {},
+  };
+  const self = await call(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/commands`,
+    recoverDecision,
+  );
+  assert(
+    [403, 409].includes(self.statusCode),
+    'Recovery must preserve independent review',
+  );
+  const changed = await call('checker', 'POST', `/api/saccos/${org}/commands`, {
+    ...recoverDecision,
+    review_hash: '0'.repeat(64),
+  });
+  assert.equal(changed.statusCode, 409);
+  assert.equal(BigInt(await balance()), beforeLoss);
+  await ok('checker', 'POST', `/api/saccos/${org}/commands`, recoverDecision);
+  assert(!(await queue()).some((row) => row.id === lostCommand));
   assert.equal(BigInt(await balance()), beforeLoss + 3n);
   const evidence = await ok(
     'maker',

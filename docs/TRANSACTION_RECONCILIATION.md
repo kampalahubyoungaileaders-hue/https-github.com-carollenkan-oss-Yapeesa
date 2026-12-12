@@ -43,14 +43,32 @@ native maker-checker approval through the authorised original workflow; never
 create a replacement cash posting. An accepted evidence match cannot be reused
 to reconcile another request with the same native audit reference.
 
-If the maker's native response is lost before the gateway receives the command
-ID, the pending native item has no successful receipt for the Yapesa approval
-queue to bind to. The disposable acceptance runner completes that exact native
-item using the individual checker directly. The hosted workflow still requires
-a way to prove the request reference against the native pending item and expose
-that item to an authorised checker through the gateway. The standard audit
-response omits the native idempotency key. A manual evidence match on its own
-cannot unlock the native queue item or allow another posting.
+## Recover a pending approval
+
+If a maker's response is lost while the native command is awaiting approval,
+the **Approvals** queue can recover eligible savings deposits and withdrawals,
+loan disbursements and repayments on individual accounts. A manager with the
+operation's native checker permission opens the row marked as recovered, checks
+the original reference and details, and approves or rejects it. The original
+maker cannot decide the approval. Reopen **Transaction reconciliation** to
+confirm the processed or rejected outcome through the accounting audit.
+
+The versioned private report reads the exact native request key, action, account
+and maker within the checker's native branch hierarchy. The gateway compares
+those fields with the current tenant connection and immutable Yapesa admission.
+It recomputes the complete original command fingerprint from the pending native
+body, and repeats the check immediately before a checker decision. A recovered
+approval never creates a replacement transaction or rewrites its original
+uncertain receipt. Missing, conflicting, already reconciled, legacy unscoped and
+unsupported commands remain outside recovery. The report is bounded to 100
+candidates and fails closed if the bound is exceeded.
+
+Operators can inspect the definition with `node --import tsx
+scripts/configure-cash-report.ts --pending-recovery` and install it by adding
+`--apply`. Use the private operator environment described by `--help`, the
+isolated gateway configuration, and the current managed staff permission plan.
+Only eligible managers need this report permission. The report is excluded
+from the ordinary accounting report list and execution routes.
 
 ## Storage and security
 

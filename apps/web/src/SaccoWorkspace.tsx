@@ -378,6 +378,14 @@ function Detail({
           </div>
         )}
       </dl>
+      {r['recovered'] === true && (
+        <>
+          <p>{s.recoveredApproval}</p>
+          <p>
+            {s.reference}: <code>{text(r['original_request'])}</code>
+          </p>
+        </>
+      )}
       {Object.keys(record(r['values'])).length > 0 && (
         <dl className="sacco-facts">
           {Object.entries(record(r['values']))

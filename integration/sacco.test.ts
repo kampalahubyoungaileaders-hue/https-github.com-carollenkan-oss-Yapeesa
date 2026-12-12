@@ -687,8 +687,25 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     reconciliation = v7();
   const interruptedArgs = { ...args, p_request: interrupted };
   assert.equal(
-    (await rpc('sacco_prepare', interruptedArgs, teller)).status,
+    (
+      await rpc(
+        'sacco_prepare_scoped',
+        { ...scoped, ...interruptedArgs },
+        teller,
+      )
+    ).status,
     200,
+  );
+  const recoveryArgs = {
+    p_org: org,
+    p_user: '90002',
+    p_version: managerVersion.version,
+    p_requests: [interrupted, scoped.p_request, v7()],
+  };
+  assert.deepEqual(
+    (await rpc('sacco_pending_approval_recovery', recoveryArgs, manager)).body,
+    [],
+    'A new in-flight claim and an already acknowledged command are excluded',
   );
   assert.equal(
     (
@@ -721,6 +738,53 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     409,
     'Uncertain receipt requires independent reconciliation, not replacement',
   );
+  assert.equal(
+    (await rpc('sacco_pending_approval_recovery', recoveryArgs, manager, false))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_pending_approval_recovery',
+        { ...recoveryArgs, p_user: '90001' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_pending_approval_recovery',
+        { ...recoveryArgs, p_version: v7() },
+        manager,
+      )
+    ).status,
+    403,
+  );
+  const recovery = await rpc(
+    'sacco_pending_approval_recovery',
+    recoveryArgs,
+    manager,
+  );
+  assert.equal(recovery.status, 200);
+  assert.deepEqual(recovery.body, [
+    {
+      request_id: interrupted,
+      actor_id: tellerPerson,
+      actor_name: (
+        await db.query('select display_name from public.person where id=$1', [
+          tellerPerson,
+        ])
+      ).rows[0].display_name,
+      operation: 'savings.deposit',
+      maker: '90001',
+      request_hash: args.p_hash,
+      account: scoped.p_scope.record,
+      office: scoped.p_scope.office,
+    },
+  ]);
   const reconciliationBase = { p_org: org, p_user: '90001', p_action: 'list' };
   assert.equal(
     (await rpc('sacco_reconciliation', reconciliationBase, teller, false))
@@ -842,6 +906,11 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
   assert.equal(
     reconciledRows.find((row) => row.id === interrupted)?.resolved,
     true,
+  );
+  assert.deepEqual(
+    (await rpc('sacco_pending_approval_recovery', recoveryArgs, manager)).body,
+    [],
+    'An independently resolved request stays out of pending recovery',
   );
   for (const table of [
     'sacco_reconciliation_proposal',

@@ -4,7 +4,16 @@ import {
   readCashCustody,
   scopedCashCustody,
 } from './sacco-cash-custody.js';
-import { admissionScope } from './sacco-admission.js';
+import {
+  admissionScope,
+  canonical,
+  commandFingerprint,
+} from './sacco-admission.js';
+import {
+  pendingApprovalPermission,
+  pendingApprovalReport,
+  recoverPendingApprovals,
+} from './sacco-pending-recovery.js';
 import {
   captureDispatch,
   persistDispatch,
@@ -94,14 +103,6 @@ const asArray = (v: unknown): Record<string, unknown>[] => {
   if (!Array.isArray(v)) throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
   return v.map(object);
 };
-const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.entries(v).sort(([a], [b]) => a.localeCompare(b)),
-        )
-      : v,
-  );
 export function registerSacco(
   app: FastifyInstance,
   config: ApiConfig | undefined,
@@ -237,10 +238,45 @@ export function registerSacco(
     const raw = c.roles.includes('manager')
       ? asArray(await c.client.request('GET', 'makercheckers?includeJson=true'))
       : [];
+    const byCommand = new Map(scope.map((s) => [s['command_id'], s]));
+    let recovered: Awaited<ReturnType<typeof recoverPendingApprovals>> = [];
+    if (
+      c.roles.includes('manager') &&
+      c.permissions.includes(pendingApprovalPermission) &&
+      (c.endpoint?.localTest || config?.fineractGatewayOnly)
+    ) {
+      try {
+        recovered = await recoverPendingApprovals(
+          c.client.request.bind(c.client),
+          c.permissions,
+          raw.filter((item) => !byCommand.has(item['id'])),
+          { person: user.context.person_id, engineUser: c.userId },
+          (references) =>
+            rpc(
+              'sacco_pending_approval_recovery',
+              {
+                p_org: org,
+                p_user: c.userId,
+                p_version: c.version,
+                p_requests: references,
+              },
+              user,
+            ),
+        );
+      } catch (error) {
+        // Failed recovery evidence must not enable an approval or stop
+        // unrelated approvals that already have normal receipts.
+        app.log.warn(
+          { code: error instanceof ApiError ? error.code : 'UNAVAILABLE' },
+          'SACCO pending approval recovery unavailable',
+        );
+      }
+    }
     return [
       ...local,
+      ...recovered,
       ...raw.flatMap((item) => {
-        const bound = scope.find((s) => s['command_id'] === item['id']);
+        const bound = byCommand.get(item['id']);
         if (!bound) return [];
         const body =
           typeof item['commandAsJson'] === 'string'
@@ -598,6 +634,7 @@ export function registerSacco(
             typeof row['reportName'] === 'string' &&
             row['reportName'] !== cashierCashReport.name &&
             row['reportName'] !== cashCustodyReport.name &&
+            row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
               [
@@ -1061,9 +1098,11 @@ export function registerSacco(
       throw new ApiError(403, 'PERMISSION_DENIED');
     const raw = object(await c.client.request('GET', `reports/${id(report)}`));
     if (
-      [cashierCashReport.name, cashCustodyReport.name].some(
-        (name) => name === raw['reportName'],
-      )
+      [
+        cashierCashReport.name,
+        cashCustodyReport.name,
+        pendingApprovalReport.name,
+      ].some((name) => name === raw['reportName'])
     )
       throw new ApiError(403, 'PERMISSION_DENIED');
     const definition = reportDefinition(raw, c.permissions);
@@ -1538,16 +1577,7 @@ export function registerSacco(
           status: 'preview',
           data: await c.client.request(op.method, path, body),
         };
-      const hash = createHash('sha256')
-        .update(
-          canonical({
-            operation: op.id,
-            path,
-            body,
-            review_hash: input.review_hash ?? null,
-          }),
-        )
-        .digest('hex');
+      const hash = commandFingerprint(op.id, path, body, input.review_hash);
       const receiptArgs = {
         p_org: org,
         p_request: input.request_id,

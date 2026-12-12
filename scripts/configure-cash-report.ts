@@ -8,15 +8,23 @@ import {
   inspectCashReport,
   installCashReport,
 } from '../apps/api/src/sacco-report-setup.js';
+import {
+  inspectPendingApprovalReport,
+  installPendingApprovalReport,
+  pendingApprovalReport,
+} from '../apps/api/src/sacco-pending-recovery.js';
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--help') {
   console.log(
-    'Configure the versioned native cashier read report; add --custody for original-maker custody evidence. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback development additionally requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
+    'Configure the versioned native cashier read report. Use --custody for original-maker custody evidence or --pending-recovery for interrupted approval evidence. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback development additionally requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
   );
 } else {
   try {
     if (
-      args.some((a) => !['--apply', '--custody'].includes(a)) ||
+      args.some(
+        (a) => !['--apply', '--custody', '--pending-recovery'].includes(a),
+      ) ||
+      (args.includes('--custody') && args.includes('--pending-recovery')) ||
       new Set(args).size !== args.length
     )
       throw new Error('arguments');
@@ -32,22 +40,29 @@ if (args.length === 1 && args[0] === '--help') {
       { username, password },
     );
     const request = native.request.bind(native);
-    const result = args.includes('--apply')
-      ? await (
-          args.includes('--custody')
-            ? installCashCustodyReport
-            : installCashReport
-        )(request)
-      : await (
-          args.includes('--custody')
-            ? inspectCashCustodyReport
-            : inspectCashReport
-        )(request);
+    const report = args.includes('--pending-recovery')
+      ? {
+          name: pendingApprovalReport.name,
+          inspect: inspectPendingApprovalReport,
+          install: installPendingApprovalReport,
+        }
+      : args.includes('--custody')
+        ? {
+            name: cashCustodyReport.name,
+            inspect: inspectCashCustodyReport,
+            install: installCashCustodyReport,
+          }
+        : {
+            name: 'Yapesa Cashier Cash v1',
+            inspect: inspectCashReport,
+            install: installCashReport,
+          };
+    const result = await (
+      args.includes('--apply') ? report.install : report.inspect
+    )(request);
     console.log(
       JSON.stringify({
-        report: args.includes('--custody')
-          ? cashCustodyReport.name
-          : 'Yapesa Cashier Cash v1',
+        report: report.name,
         status: result.status,
         ...('created' in result ? { created: result.created } : {}),
         financialRecordsPosted: 0,

@@ -1,4 +1,27 @@
 import type { SaccoOperation } from './sacco-catalog.js';
+import { createHash } from 'node:crypto';
+
+export const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v).sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : v,
+  );
+
+export function commandFingerprint(
+  operation: string,
+  path: string,
+  body: unknown,
+  reviewHash: unknown,
+) {
+  return createHash('sha256')
+    .update(
+      canonical({ operation, path, body, review_hash: reviewHash ?? null }),
+    )
+    .digest('hex');
+}
 
 const reference = (value: unknown): value is string =>
   typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value);
