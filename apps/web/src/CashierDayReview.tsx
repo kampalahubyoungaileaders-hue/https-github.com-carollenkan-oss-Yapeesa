@@ -84,8 +84,8 @@ export default function CashierDayReview({
       setHoldMessage(
         status === 'unsettled'
           ? s.holdUnsettled
-          : status === 'not_today'
-            ? s.holdNotToday
+          : status === 'future_day'
+            ? s.holdFutureDay
             : status === 'busy'
               ? s.holdBusy
               : '',

@@ -24,7 +24,8 @@ export const saccoTellerText = {
     'Another cashier day review is holding new postings for this institution.',
   holdUnsettled:
     'Resolve pending approvals and uncertain postings before starting a hold.',
-  holdNotToday: 'A hold is available for the current business day.',
+  holdFutureDay:
+    'Posting holds are available for today and earlier business days.',
   holdError:
     'The hold could not be confirmed. Refresh the review to check its status.',
   holdSnapshot: 'These figures were read during this posting hold.',

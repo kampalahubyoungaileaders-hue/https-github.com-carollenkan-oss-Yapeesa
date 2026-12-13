@@ -77,7 +77,7 @@ begin
     raise exception 'Hold reference already used' using errcode='23505';
    end if;
   else
-   if p_day<>today then return jsonb_build_object('status','not_today');end if;
+   if p_day>today then return jsonb_build_object('status','future_day');end if;
    active:=private.sacco_active_cash_review_hold(p_org);
    if active.id is not null then return jsonb_build_object('status','busy');end if;
    inventory:=private.sacco_admission_inventory(p_org);

@@ -159,7 +159,7 @@ general accounting reports.
 ### Posting hold during review
 
 A verified manager at the native root office can hold new Yapesa financial
-postings for up to ten minutes on the current business day. The scope is the
+postings for up to ten minutes while reviewing today's or an earlier cashier day. The scope is the
 entire institution. Existing receipts remain readable and replayable. A
 manager can release the hold early, and it expires even if the browser closes.
 The organisation's admission lock serialises hold acquisition with new

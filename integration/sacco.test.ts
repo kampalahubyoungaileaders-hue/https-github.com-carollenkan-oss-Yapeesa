@@ -740,6 +740,16 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     p_action: 'start',
     p_id: v7(),
   };
+  assert.deepEqual(
+    (
+      await rpc(
+        'sacco_cash_review_control',
+        { ...hold, p_day: '2999-01-01' },
+        manager,
+      )
+    ).body,
+    { status: 'future_day' },
+  );
   assert.equal(
     (await rpc('sacco_cash_review_control', hold, manager, false)).status,
     403,
