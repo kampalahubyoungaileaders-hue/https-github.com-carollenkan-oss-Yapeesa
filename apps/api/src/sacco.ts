@@ -884,7 +884,7 @@ export function registerSacco(
       canControl =
         office['id'] === officeId &&
         office['parentId'] == null &&
-        office['hierarchy'] === `.${officeId}.`;
+        (office['hierarchy'] === '.' || office['hierarchy'] === `.${officeId}.`);
     }
     const control = async (
       action: 'status' | 'start' | 'release',
