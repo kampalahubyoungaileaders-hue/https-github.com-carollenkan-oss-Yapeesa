@@ -31,13 +31,15 @@ export default function CashierDayReview({
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [holdMessage, setHoldMessage] = useState('');
+  const [hold, setHold] = useState<Record<string, SaccoJson>>({});
+  const [canControl, setCanControl] = useState(false);
   const startId = useRef<string | null>(null);
-  const hold = record(review?.['hold']);
   const expires = text(hold['expires_at']);
   useEffect(() => {
     if (!expires) return;
     const timer = setTimeout(
       () => {
+        setHold({ status: 'open' });
         setReview(undefined);
         setConsent(false);
       },
@@ -45,14 +47,25 @@ export default function CashierDayReview({
     );
     return () => clearTimeout(timer);
   }, [expires]);
+  async function refreshReview() {
+    const fresh = record(
+      await api.saccoCashDayReview(org, teller, cashier, currency),
+    );
+    setHold(record(fresh['hold']));
+    setCanControl(fresh['can_control_hold'] === true);
+    if (fresh['evidence_available'] === false) {
+      setReview(undefined);
+      setError(s.dayError);
+      return;
+    }
+    setReview(fresh);
+  }
   async function load() {
     setBusy(true);
     setError('');
     setReview(undefined);
     try {
-      setReview(
-        record(await api.saccoCashDayReview(org, teller, cashier, currency)),
-      );
+      await refreshReview();
     } catch (e) {
       setError(
         e instanceof ClientError && e.code === 'SACCO_CASH_DAY_LIMIT'
@@ -81,6 +94,9 @@ export default function CashierDayReview({
       startId.current = null;
       setConsent(false);
       const status = text(outcome['status']);
+      setHold(
+        status === 'held' || status === 'busy' ? outcome : { status: 'open' },
+      );
       setHoldMessage(
         status === 'unsettled'
           ? s.holdUnsettled
@@ -91,9 +107,7 @@ export default function CashierDayReview({
               : '',
       );
       setReview(undefined);
-      setReview(
-        record(await api.saccoCashDayReview(org, teller, cashier, currency)),
-      );
+      await refreshReview().catch(() => setError(s.dayError));
     } catch {
       setError(s.holdError);
     } finally {
@@ -114,50 +128,50 @@ export default function CashierDayReview({
       </button>
       {error && <p role="alert">{error}</p>}
       {holdMessage && <p role="status">{holdMessage}</p>}
+      {hold['status'] === 'busy' && !holdMessage && <p>{s.holdBusy}</p>}
+      {hold['status'] === 'held' && (
+        <div>
+          <p>
+            {s.holdUntil} {new Date(expires).toLocaleTimeString()}
+          </p>
+          {review?.['held_evidence_hash'] && <p>{s.holdSnapshot}</p>}
+          {canControl && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() => void updateHold('release')}
+            >
+              {s.holdRelease}
+            </button>
+          )}
+        </div>
+      )}
+      {hold['status'] === 'open' && canControl && (
+        <div>
+          <label>
+            <input
+              type="checkbox"
+              checked={consent}
+              disabled={busy}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            {s.holdConfirm}
+          </label>
+          <button
+            className="button"
+            disabled={busy || !consent}
+            onClick={() => void updateHold('start')}
+          >
+            {s.holdStart}
+          </button>
+        </div>
+      )}
       {review && (
         <>
           <p>
             {text(review['day'])} · {currency}
           </p>
           <p>{s.dayBlocked}</p>
-          {hold['status'] === 'busy' && !holdMessage && <p>{s.holdBusy}</p>}
-          {hold['status'] === 'held' && (
-            <div>
-              <p>
-                {s.holdUntil} {new Date(expires).toLocaleTimeString()}
-              </p>
-              {review['held_evidence_hash'] && <p>{s.holdSnapshot}</p>}
-              {review['can_control_hold'] === true && (
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void updateHold('release')}
-                >
-                  {s.holdRelease}
-                </button>
-              )}
-            </div>
-          )}
-          {hold['status'] === 'open' && review['can_control_hold'] === true && (
-            <div>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  disabled={busy}
-                  onChange={(e) => setConsent(e.target.checked)}
-                />
-                {s.holdConfirm}
-              </label>
-              <button
-                className="button"
-                disabled={busy || !consent}
-                onClick={() => void updateHold('start')}
-              >
-                {s.holdStart}
-              </button>
-            </div>
-          )}
           <dl className="sacco-facts">
             {(
               [

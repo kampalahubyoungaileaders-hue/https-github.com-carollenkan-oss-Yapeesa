@@ -6,6 +6,7 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   const cashier = '9007199254740993';
   const reads: string[] = [];
   let holdId: string | null = null;
+  let failReview = false;
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -67,6 +68,13 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
       return route.fulfill({ json: [{ id: '7', name: 'Fixture teller' }] });
     if (path.endsWith(`/tellers/7/cashiers/${cashier}/day-review`)) {
       expect(url.searchParams.get('currency')).toBe('UGX');
+      if (failReview) {
+        failReview = false;
+        return route.fulfill({
+          status: 503,
+          json: { error: 'FINERACT_UNAVAILABLE' },
+        });
+      }
       return route.fulfill({
         json: {
           day: '2026-12-06',
@@ -196,6 +204,14 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   await expect(
     review.getByText('loan:80 · Original drawer could not be confirmed'),
   ).toBeVisible();
+  await expect(
+    review.getByRole('button', { name: 'Start posting hold' }),
+  ).toBeDisabled();
+  failReview = true;
+  await review.getByRole('checkbox').check();
+  await review.getByRole('button', { name: 'Start posting hold' }).click();
+  await expect(review.getByRole('alert')).toBeVisible();
+  await review.getByRole('button', { name: 'Resume postings' }).click();
   await expect(
     review.getByRole('button', { name: 'Start posting hold' }),
   ).toBeDisabled();

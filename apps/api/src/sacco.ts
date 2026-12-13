@@ -884,7 +884,8 @@ export function registerSacco(
       canControl =
         office['id'] === officeId &&
         office['parentId'] == null &&
-        (office['hierarchy'] === '.' || office['hierarchy'] === `.${officeId}.`);
+        (office['hierarchy'] === '.' ||
+          office['hierarchy'] === `.${officeId}.`);
     }
     const control = async (
       action: 'status' | 'start' | 'release',
@@ -937,51 +938,72 @@ export function registerSacco(
         control,
       } = await dayContext(user, org, teller, cashier);
       const before = await control('status');
-      const rows = await readCashierDayRows(
-        engine,
-        c.permissions,
-        cashier,
-        currency,
-      );
-      const review = await reviewCashierDay(
-        { teller, cashier, staff: staffId, currency, day },
-        rows,
-        (items) =>
-          rpc(
-            'sacco_cashier_day_evidence',
-            {
-              p_org: org,
-              p_user: c.userId,
-              p_teller: teller,
-              p_cashier: cashier,
-              p_staff: staffId,
-              p_day: day,
-              p_items: items,
-            },
-            user,
-          ),
-      );
-      const pending =
-        canControl && before['status'] === 'held'
-          ? await readCashPostingQueue(engine, c.permissions)
-          : null;
-      const after = await control('status');
-      const heldSnapshot =
-        pending === '0' &&
-        after['status'] === 'held' &&
-        before['id'] === after['id'];
-      return {
-        ...review,
-        hold: after,
-        can_control_hold: canControl,
-        held_evidence_hash: heldSnapshot
-          ? createHash('sha256')
-              .update(
-                canonical([org, c.version, after['id'], review.evidence_hash]),
-              )
-              .digest('hex')
-          : null,
-      };
+      try {
+        const rows = await readCashierDayRows(
+          engine,
+          c.permissions,
+          cashier,
+          currency,
+        );
+        const review = await reviewCashierDay(
+          { teller, cashier, staff: staffId, currency, day },
+          rows,
+          (items) =>
+            rpc(
+              'sacco_cashier_day_evidence',
+              {
+                p_org: org,
+                p_user: c.userId,
+                p_teller: teller,
+                p_cashier: cashier,
+                p_staff: staffId,
+                p_day: day,
+                p_items: items,
+              },
+              user,
+            ),
+        );
+        const pending =
+          canControl && before['status'] === 'held'
+            ? await readCashPostingQueue(engine, c.permissions)
+            : null;
+        const after = await control('status');
+        const heldSnapshot =
+          pending === '0' &&
+          after['status'] === 'held' &&
+          before['id'] === after['id'];
+        return {
+          ...review,
+          evidence_available: true,
+          hold: after,
+          can_control_hold: canControl,
+          held_evidence_hash: heldSnapshot
+            ? createHash('sha256')
+                .update(
+                  canonical([
+                    org,
+                    c.version,
+                    after['id'],
+                    review.evidence_hash,
+                  ]),
+                )
+                .digest('hex')
+            : null,
+        };
+      } catch (error) {
+        if (!canControl || before['status'] !== 'held') throw error;
+        // A report can fail while the posting hold is still active. Keep the
+        // scoped manager's release control available without any stale figures.
+        return {
+          day,
+          currency,
+          hold: await control('status'),
+          can_control_hold: true,
+          evidence_available: false,
+          coverage_complete: false,
+          closed: false,
+        };
+      }
     },
   );
   app.post<{

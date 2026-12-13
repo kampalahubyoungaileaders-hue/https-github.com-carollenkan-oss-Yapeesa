@@ -2502,6 +2502,29 @@ try {
     assert.equal(BigInt(await balance()), assignedBefore + 4n);
     const second = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
     assert.equal(second.held_evidence_hash, first.held_evidence_hash);
+    const underlying = Fineract.prototype.request;
+    Fineract.prototype.request = function (method, path, body, key) {
+      if (
+        method === 'GET' &&
+        path.startsWith(
+          `runreports/${encodeURIComponent(cashierDayReport.name)}?`,
+        )
+      )
+        throw new ApiError(503, 'FINERACT_UNAVAILABLE');
+      return underlying.call(this, method, path, body, key);
+    };
+    try {
+      const unavailable = await ok(
+        'checker',
+        'GET',
+        `${holdPath}?currency=UGX`,
+      );
+      assert.equal(unavailable.evidence_available, false);
+      assert.equal(unavailable.hold.id, held.id);
+      assert.equal(unavailable.confirmed_subtotal, undefined);
+    } finally {
+      Fineract.prototype.request = underlying;
+    }
   } finally {
     assert.deepEqual(
       await ok('checker', 'POST', holdPath, { action: 'release', id: held.id }),
