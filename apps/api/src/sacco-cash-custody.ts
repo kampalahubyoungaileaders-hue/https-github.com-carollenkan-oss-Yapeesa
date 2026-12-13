@@ -85,6 +85,11 @@ export const cashierDayReport = {
   name: 'Yapesa Cashier Day Evidence v1',
   sql: custodySql(true),
 } as const;
+export const cashPostingQueueReport = {
+  name: 'Yapesa Cash Posting Queue v1',
+  sql: `select cast((select count(*) from m_portfolio_command_source where status not in (1,3,5)) as varchar) unsettled
+where exists(select 1 from m_office where parent_id is null and hierarchy='\${currentUserHierarchy}')`,
+} as const;
 export const cashCustodyColumns = [
   'source',
   'transaction_id',
@@ -311,6 +316,48 @@ export const inspectCashierDayReport = (request: Request) =>
   inspectReport(request, cashierDayReport);
 export const installCashierDayReport = (request: Request) =>
   installReport(request, cashierDayReport);
+export const inspectCashPostingQueueReport = (request: Request) =>
+  inspectReport(request, cashPostingQueueReport);
+export const installCashPostingQueueReport = (request: Request) =>
+  installReport(request, cashPostingQueueReport);
+
+export async function readCashPostingQueue(
+  request: Request,
+  permissions: string[],
+) {
+  if (
+    !permissions.includes('READ_REPORT') ||
+    !permissions.includes(`READ_${cashPostingQueueReport.name}`)
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  if (!(await definition(request, cashPostingQueueReport)))
+    throw new ApiError(503, 'SACCO_CASH_POSTING_QUEUE_REQUIRED');
+  const report = object(
+    await request(
+      'GET',
+      `runreports/${encodeURIComponent(cashPostingQueueReport.name)}`,
+    ),
+  );
+  const headers = report['columnHeaders'];
+  const rows = report['data'];
+  if (
+    !Array.isArray(headers) ||
+    headers.length !== 1 ||
+    object(headers[0])['columnName'] !== 'unsettled' ||
+    !Array.isArray(rows) ||
+    rows.length !== 1
+  )
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  const row = object(rows[0])['row'];
+  if (
+    !Array.isArray(row) ||
+    row.length !== 1 ||
+    typeof row[0] !== 'string' ||
+    !/^(0|[1-9]\d{0,18})$/.test(row[0])
+  )
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  return row[0];
+}
 
 export async function readCashierDayRows(
   request: Request,

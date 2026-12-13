@@ -384,6 +384,16 @@ export const api = {
     request<SaccoJson>(
       `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/day-review?${new URLSearchParams({ currency })}`,
     ),
+  saccoCashReviewHold: (
+    id: string,
+    teller: string,
+    cashier: string,
+    body: { action: 'start' | 'release'; id: string },
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/day-review`,
+      body,
+    ),
   saccoCashCount: (
     id: string,
     teller: string,

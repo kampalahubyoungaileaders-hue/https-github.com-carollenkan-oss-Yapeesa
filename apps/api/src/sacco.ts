@@ -2,8 +2,10 @@ import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import {
   cashCustodyReport,
   cashierDayReport,
+  cashPostingQueueReport,
   readCashCustody,
   readCashierDayRows,
+  readCashPostingQueue,
   scopedCashCustody,
 } from './sacco-cash-custody.js';
 import {
@@ -639,6 +641,7 @@ export function registerSacco(
             row['reportName'] !== cashierCashReport.name &&
             row['reportName'] !== cashCustodyReport.name &&
             row['reportName'] !== cashierDayReport.name &&
+            row['reportName'] !== cashPostingQueueReport.name &&
             row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
@@ -846,6 +849,66 @@ export function registerSacco(
     teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
     cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
   });
+  async function dayContext(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+  ) {
+    const { c, assignment, read } = await countContext(
+      user,
+      org,
+      teller,
+      cashier,
+    );
+    if (
+      !c.roles.includes('manager') ||
+      !c.permissions.includes(`READ_${cashierDayReport.name}`)
+    )
+      throw new ApiError(403, 'PERMISSION_DENIED');
+    const drawer = object(assignment);
+    const day = cashAssignmentDate(drawer['startDate']);
+    if (
+      day !== cashAssignmentDate(drawer['endDate']) ||
+      drawer['isFullDay'] !== true
+    )
+      throw new ApiError(422, 'SACCO_DAILY_ASSIGNMENT_REQUIRED');
+    const staffId = id(drawer['staffId']);
+    let canControl = false;
+    if (
+      (c.endpoint?.localTest || config?.fineractGatewayOnly) &&
+      c.permissions.includes(`READ_${cashPostingQueueReport.name}`)
+    ) {
+      const officeId = id(c.officeId);
+      const office = object(await read(`offices/${officeId}`));
+      canControl =
+        office['id'] === officeId &&
+        office['parentId'] == null &&
+        office['hierarchy'] === `.${officeId}.`;
+    }
+    const control = async (
+      action: 'status' | 'start' | 'release',
+      reference?: string,
+    ) =>
+      object(
+        await rpc(
+          'sacco_cash_review_control',
+          {
+            p_org: org,
+            p_user: c.userId,
+            p_version: c.version,
+            p_teller: teller,
+            p_cashier: cashier,
+            p_day: day,
+            p_action: action,
+            ...(reference ? { p_id: reference } : {}),
+          },
+          user,
+        ),
+      );
+    const request = c.client.request.bind(c.client);
+    return { c, request, day, staffId, canControl, control };
+  }
   app.get<{
     Params: { id: string; teller: string; cashier: string };
     Querystring: { currency: string };
@@ -865,27 +928,22 @@ export function registerSacco(
       const user = await authorise(request, reply);
       const { id: org, teller, cashier } = request.params;
       const { currency } = request.query;
-      const { c, assignment } = await countContext(user, org, teller, cashier);
-      if (
-        !c.roles.includes('manager') ||
-        !c.permissions.includes(`READ_${cashierDayReport.name}`)
-      )
-        throw new ApiError(403, 'PERMISSION_DENIED');
-      const drawer = object(assignment);
-      const day = cashAssignmentDate(drawer['startDate']);
-      if (
-        day !== cashAssignmentDate(drawer['endDate']) ||
-        drawer['isFullDay'] !== true
-      )
-        throw new ApiError(422, 'SACCO_DAILY_ASSIGNMENT_REQUIRED');
-      const staffId = id(drawer['staffId']);
+      const {
+        c,
+        request: engine,
+        day,
+        staffId,
+        canControl,
+        control,
+      } = await dayContext(user, org, teller, cashier);
+      const before = await control('status');
       const rows = await readCashierDayRows(
-        c.client.request.bind(c.client),
+        engine,
         c.permissions,
         cashier,
         currency,
       );
-      return reviewCashierDay(
+      const review = await reviewCashierDay(
         { teller, cashier, staff: staffId, currency, day },
         rows,
         (items) =>
@@ -903,6 +961,74 @@ export function registerSacco(
             user,
           ),
       );
+      const pending =
+        canControl && before['status'] === 'held'
+          ? await readCashPostingQueue(engine, c.permissions)
+          : null;
+      const after = await control('status');
+      const heldSnapshot =
+        pending === '0' &&
+        after['status'] === 'held' &&
+        before['id'] === after['id'];
+      return {
+        ...review,
+        hold: after,
+        can_control_hold: canControl,
+        held_evidence_hash: heldSnapshot
+          ? createHash('sha256')
+              .update(
+                canonical([org, c.version, after['id'], review.evidence_hash]),
+              )
+              .digest('hex')
+          : null,
+      };
+    },
+  );
+  app.post<{
+    Params: { id: string; teller: string; cashier: string };
+    Body: { action: 'start' | 'release'; id: string };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/day-review',
+    {
+      config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
+      schema: {
+        params: countParams,
+        body: obj({
+          action: { type: 'string', enum: ['start', 'release'] },
+          id: uuid,
+        }),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      const { id: org, teller, cashier } = request.params;
+      const { action, id: reference } = request.body;
+      const {
+        c,
+        request: engine,
+        canControl,
+        control,
+      } = await dayContext(user, org, teller, cashier);
+      if (!canControl) throw new ApiError(403, 'PERMISSION_DENIED');
+      if (action === 'release') return control('release', reference);
+      if ((await readCashPostingQueue(engine, c.permissions)) !== '0')
+        return { status: 'unsettled' };
+      const started = await control('start', reference);
+      if (started['status'] !== 'held' || started['id'] !== reference)
+        return started;
+      try {
+        // A maker request may have queued between the first native read and
+        // acquiring the admission lock. Release rather than strand the queue.
+        if ((await readCashPostingQueue(engine, c.permissions)) === '0')
+          return await control('status');
+      } catch (error) {
+        // Expiration limits the impact if the release acknowledgement is lost.
+        await control('release', reference).catch(() => undefined);
+        throw error;
+      }
+      await control('release', reference);
+      return { status: 'unsettled' };
     },
   );
   app.get<{
@@ -1169,6 +1295,7 @@ export function registerSacco(
         cashierCashReport.name,
         cashCustodyReport.name,
         cashierDayReport.name,
+        cashPostingQueueReport.name,
         pendingApprovalReport.name,
       ].some((name) => name === raw['reportName'])
     )

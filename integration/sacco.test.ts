@@ -724,6 +724,96 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     { audit: '8765', status: 'ambiguous' },
     { audit: '8766', status: 'unavailable' },
   ]);
+  const [{ today: holdDay }] = (
+    await db.query(
+      "select to_char(now() at time zone time_zone, 'YYYY-MM-DD') today from public.organisation where id=$1",
+      [org],
+    )
+  ).rows;
+  const hold = {
+    p_org: org,
+    p_user: '90002',
+    p_version: managerVersion.version,
+    p_teller: '5',
+    p_cashier: '6',
+    p_day: holdDay,
+    p_action: 'start',
+    p_id: v7(),
+  };
+  assert.equal(
+    (await rpc('sacco_cash_review_control', hold, manager, false)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cash_review_control',
+        { ...hold, p_user: '90001' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  const startedHold = await rpc('sacco_cash_review_control', hold, manager);
+  assert.equal(startedHold.status, 200);
+  assert.equal((startedHold.body as { status: string }).status, 'held');
+  assert.deepEqual(
+    (await rpc('sacco_cash_review_control', hold, manager)).body,
+    startedHold.body,
+  );
+  assert.deepEqual(
+    (
+      await rpc(
+        'sacco_cash_review_control',
+        { ...hold, p_cashier: '8', p_action: 'status', p_id: null },
+        manager,
+      )
+    ).body,
+    { status: 'busy' },
+  );
+  const heldRequest = { ...scoped, p_request: v7() };
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', heldRequest, teller)).status,
+    423,
+  );
+  assert.equal((await rpc('sacco_prepare', args, teller)).status, 200);
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text c from private.fineract_command where request_id=$1',
+        [heldRequest.p_request],
+      )
+    ).rows[0].c,
+    '0',
+  );
+  assert.deepEqual(
+    (
+      await rpc(
+        'sacco_cash_review_control',
+        { ...hold, p_action: 'release' },
+        manager,
+      )
+    ).body,
+    { status: 'open' },
+  );
+  assert.deepEqual(
+    (await rpc('sacco_cash_review_control', hold, manager)).body,
+    { status: 'open' },
+  );
+  await db.query(
+    "insert into private.sacco_cash_review_hold values($1,$2,$3,$4,'90002','5','6',$5,now()-interval '20 minutes',now()-interval '10 minutes')",
+    [v7(), org, managerVersion.version, managerPerson, holdDay],
+  );
+  assert.deepEqual(
+    (
+      await rpc(
+        'sacco_cash_review_control',
+        { ...hold, p_action: 'status', p_id: null },
+        manager,
+      )
+    ).body,
+    { status: 'open' },
+  );
   // Interrupted dispatch reconciliation is immutable metadata, never a retry.
   const interrupted = v7(),
     reconciliation = v7();
@@ -744,6 +834,12 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     p_version: managerVersion.version,
     p_requests: [interrupted, scoped.p_request, v7()],
   };
+  assert.deepEqual(
+    (await rpc('sacco_cash_review_control', { ...hold, p_id: v7() }, manager))
+      .body,
+    { status: 'unsettled' },
+    'The hold must wait for a posting claimed before it acquired the lock',
+  );
   assert.deepEqual(
     (await rpc('sacco_pending_approval_recovery', recoveryArgs, manager)).body,
     [],

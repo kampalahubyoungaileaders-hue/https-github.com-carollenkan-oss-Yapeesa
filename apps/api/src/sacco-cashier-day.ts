@@ -1,4 +1,6 @@
 import { ApiError, object } from './backend.js';
+import { createHash } from 'node:crypto';
+import { canonical } from './sacco-admission.js';
 import { fineractMinor } from './fineract.js';
 import { cashCustodyColumns, cashCustodyResult } from './sacco-cash-custody.js';
 
@@ -192,6 +194,20 @@ export async function reviewCashierDay(
     confirmed_subtotal: decimal(allocation + credits - debits - returned),
     movements: movementsConfirmed,
     unresolved,
+    evidence_hash: createHash('sha256')
+      .update(
+        canonical([
+          input,
+          rows.map((row) => canonical(object(row)['row'])).sort(),
+          candidates
+            .map(({ evidence }, i) => [
+              evidence.audit,
+              object(proofs[i])['status'],
+            ])
+            .sort(),
+        ]),
+      )
+      .digest('hex'),
     coverage_complete: false,
     closed: false,
   };

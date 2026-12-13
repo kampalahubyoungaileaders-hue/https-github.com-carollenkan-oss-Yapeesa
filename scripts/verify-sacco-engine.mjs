@@ -15,6 +15,8 @@ import {
   installCashCustodyReport,
   cashierDayReport,
   installCashierDayReport,
+  cashPostingQueueReport,
+  installCashPostingQueueReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
 import {
   installPendingApprovalReport,
@@ -312,6 +314,8 @@ try {
   const dayReport = await installCashierDayReport(reportRequest);
   assert.equal(dayReport.created, true);
   assert.equal((await installCashierDayReport(reportRequest)).created, false);
+  const postingQueueReport = await installCashPostingQueueReport(reportRequest);
+  assert.equal(postingQueueReport.created, true);
   const recoveryReport = await installPendingApprovalReport(reportRequest);
   assert.equal(recoveryReport.created, true);
   assert.equal(
@@ -364,6 +368,7 @@ try {
     `READ_${cashierCashReport.name}`,
     `READ_${cashCustodyReport.name}`,
     `READ_${cashierDayReport.name}`,
+    `READ_${cashPostingQueueReport.name}`,
     pendingApprovalPermission,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
@@ -2343,6 +2348,13 @@ try {
     { transactionDate: today, transactionAmount: '7', paymentTypeId },
     savingsId,
   );
+  const holdPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${cashierId}/day-review`;
+  const holdRequest = { action: 'start', id: v7() };
+  assert.deepEqual(
+    await ok('checker', 'POST', holdPath, holdRequest),
+    { status: 'unsettled' },
+    'A pending native approval must block the posting hold',
+  );
   assert.equal(
     BigInt(await balance()),
     assignedBefore,
@@ -2456,9 +2468,49 @@ try {
   assert.equal(checkerDay.json().paid, '0');
   assert.equal((await dayReview(cashierId, 'maker')).statusCode, 403);
   assert.equal(
+    (
+      await call(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/reports/${postingQueueReport.id}`,
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
     (await call('checker', 'GET', `/api/saccos/${org}/reports/${dayReport.id}`))
       .statusCode,
     403,
+  );
+  stage = 'cashier day posting hold and repeatable evidence';
+  const held = await ok('checker', 'POST', holdPath, holdRequest);
+  assert.equal(held.status, 'held');
+  assert.equal(held.id, holdRequest.id);
+  try {
+    const first = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
+    assert.match(first.held_evidence_hash, /^[a-f0-9]{64}$/);
+    assert.equal(first.closed, false);
+    assert.equal(first.confirmed_subtotal, '64');
+    const blocked = await call('maker', 'POST', `/api/saccos/${org}/commands`, {
+      request_id: v7(),
+      operation: 'savings.deposit',
+      record: savingsId,
+      values: { transactionDate: today, transactionAmount: '1', paymentTypeId },
+    });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.json().error, 'SACCO_CASH_REVIEW_HELD');
+    assert.equal(BigInt(await balance()), assignedBefore + 4n);
+    const second = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
+    assert.equal(second.held_evidence_hash, first.held_evidence_hash);
+  } finally {
+    assert.deepEqual(
+      await ok('checker', 'POST', holdPath, { action: 'release', id: held.id }),
+      { status: 'open' },
+    );
+  }
+  assert.equal(
+    (await ok('checker', 'GET', `${holdPath}?currency=UGX`)).held_evidence_hash,
+    null,
   );
   assert.equal(
     (

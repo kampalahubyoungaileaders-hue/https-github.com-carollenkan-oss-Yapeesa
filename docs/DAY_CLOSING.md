@@ -156,6 +156,29 @@ The day remains open. Install the private report using the operator tool's
 The report uses native hierarchy and drawer scope, and is excluded from the
 general accounting reports.
 
+### Posting hold during review
+
+A verified manager at the native root office can hold new Yapesa financial
+postings for up to ten minutes on the current business day. The scope is the
+entire institution. Existing receipts remain readable and replayable. A
+manager can release the hold early, and it expires even if the browser closes.
+The organisation's admission lock serialises hold acquisition with new
+posting claims. Outstanding gateway claims, unresolved dispatches and pending
+or processing Fineract commands block acquisition. The gateway checks the
+native queue again after acquisition and releases the hold if work is found.
+
+The private queue report returns a count for the native root office. The normal
+approval queue filters by checker permissions and cannot establish that all
+native pending work has drained. Install the report with
+`scripts/configure-cash-report.ts --posting-queue --apply` and refresh
+eligible manager permissions. The hold applies to Yapesa admissions. Native
+operators and scheduled jobs still require independent operational controls.
+
+A fresh cashier review can attach a fingerprint to the exact movement evidence
+read while the same hold is active. The partial subtotal still carries its
+coverage limits. The independent physical recount still needs to bind to that
+same snapshot before a final day-close receipt can be issued.
+
 The admission foundation establishes the common lock; the close orchestrator
 must use it and retain unresolved, in-flight and legacy-unscoped attempts as
 explicit blockers. Checking a count

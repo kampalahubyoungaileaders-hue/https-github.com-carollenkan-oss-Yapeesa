@@ -5,9 +5,25 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   const org = '00000000-0000-4000-8000-000000000010';
   const cashier = '9007199254740993';
   const reads: string[] = [];
+  let holdId: string | null = null;
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
+    if (
+      path.endsWith(`/tellers/7/cashiers/${cashier}/day-review`) &&
+      route.request().method() === 'POST'
+    ) {
+      const body = route.request().postDataJSON();
+      if (body.action === 'start') {
+        expect(holdId).toBeNull();
+        expect(body.id).toMatch(/^[a-f0-9-]{36}$/);
+        holdId = body.id;
+        return route.fulfill({ json: { status: 'held', id: holdId } });
+      }
+      expect(body).toEqual({ action: 'release', id: holdId });
+      holdId = null;
+      return route.fulfill({ json: { status: 'open' } });
+    }
     expect(route.request().method()).toBe('GET');
     if (path === '/api/session')
       return route.fulfill({
@@ -64,6 +80,15 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
           unresolved: [{ reference: 'loan:80', reason: 'original_drawer' }],
           coverage_complete: false,
           closed: false,
+          can_control_hold: true,
+          hold: holdId
+            ? {
+                status: 'held',
+                id: holdId,
+                expires_at: new Date(Date.now() + 600_000).toISOString(),
+              }
+            : { status: 'open' },
+          held_evidence_hash: holdId ? 'a'.repeat(64) : null,
         },
       });
     }
@@ -171,6 +196,20 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   await expect(
     review.getByText('loan:80 · Original drawer could not be confirmed'),
   ).toBeVisible();
+  await expect(
+    review.getByRole('button', { name: 'Start posting hold' }),
+  ).toBeDisabled();
+  await review
+    .getByRole('checkbox', { name: 'Pause new Yapesa postings', exact: false })
+    .check();
+  await review.getByRole('button', { name: 'Start posting hold' }).click();
+  await expect(
+    review.getByText('These figures were read during this posting hold.'),
+  ).toBeVisible();
+  await review.getByRole('button', { name: 'Resume postings' }).click();
+  await expect(
+    review.getByRole('button', { name: 'Start posting hold' }),
+  ).toBeDisabled();
   const count = panel.getByRole('region', {
     name: 'Physical cash-count worksheet',
   });

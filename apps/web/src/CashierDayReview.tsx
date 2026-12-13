@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { api, ClientError, type SaccoJson } from '@yapesa/api-client';
+import { useEffect, useRef, useState } from 'react';
+import {
+  api,
+  ClientError,
+  newTransactionId,
+  type SaccoJson,
+} from '@yapesa/api-client';
 import { saccoTellerText as s } from '@yapesa/i18n';
 
 function record(value: SaccoJson | undefined): Record<string, SaccoJson> {
@@ -24,6 +29,22 @@ export default function CashierDayReview({
   const [review, setReview] = useState<Record<string, SaccoJson>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [holdMessage, setHoldMessage] = useState('');
+  const startId = useRef<string | null>(null);
+  const hold = record(review?.['hold']);
+  const expires = text(hold['expires_at']);
+  useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(
+      () => {
+        setReview(undefined);
+        setConsent(false);
+      },
+      Math.max(0, new Date(expires).getTime() - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [expires]);
   async function load() {
     setBusy(true);
     setError('');
@@ -45,6 +66,40 @@ export default function CashierDayReview({
       setBusy(false);
     }
   }
+  async function updateHold(action: 'start' | 'release') {
+    const id =
+      action === 'start'
+        ? (startId.current ??= newTransactionId())
+        : text(hold['id']);
+    setBusy(true);
+    setError('');
+    setHoldMessage('');
+    try {
+      const outcome = record(
+        await api.saccoCashReviewHold(org, teller, cashier, { action, id }),
+      );
+      startId.current = null;
+      setConsent(false);
+      const status = text(outcome['status']);
+      setHoldMessage(
+        status === 'unsettled'
+          ? s.holdUnsettled
+          : status === 'not_today'
+            ? s.holdNotToday
+            : status === 'busy'
+              ? s.holdBusy
+              : '',
+      );
+      setReview(undefined);
+      setReview(
+        record(await api.saccoCashDayReview(org, teller, cashier, currency)),
+      );
+    } catch {
+      setError(s.holdError);
+    } finally {
+      setBusy(false);
+    }
+  }
   const confirmed = Array.isArray(review?.['movements'])
     ? review['movements'].map(record)
     : [];
@@ -58,12 +113,51 @@ export default function CashierDayReview({
         {busy ? s.working : s.dayLoad}
       </button>
       {error && <p role="alert">{error}</p>}
+      {holdMessage && <p role="status">{holdMessage}</p>}
       {review && (
         <>
           <p>
             {text(review['day'])} · {currency}
           </p>
           <p>{s.dayBlocked}</p>
+          {hold['status'] === 'busy' && !holdMessage && <p>{s.holdBusy}</p>}
+          {hold['status'] === 'held' && (
+            <div>
+              <p>
+                {s.holdUntil} {new Date(expires).toLocaleTimeString()}
+              </p>
+              {review['held_evidence_hash'] && <p>{s.holdSnapshot}</p>}
+              {review['can_control_hold'] === true && (
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void updateHold('release')}
+                >
+                  {s.holdRelease}
+                </button>
+              )}
+            </div>
+          )}
+          {hold['status'] === 'open' && review['can_control_hold'] === true && (
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  disabled={busy}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                {s.holdConfirm}
+              </label>
+              <button
+                className="button"
+                disabled={busy || !consent}
+                onClick={() => void updateHold('start')}
+              >
+                {s.holdStart}
+              </button>
+            </div>
+          )}
           <dl className="sacco-facts">
             {(
               [

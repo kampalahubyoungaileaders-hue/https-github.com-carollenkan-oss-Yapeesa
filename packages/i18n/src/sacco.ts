@@ -64,6 +64,8 @@ export const saccoText = {
   uncertain:
     'The outcome is not yet confirmed. Keep this reference and check the record or approval queue before any further action.',
   retry: 'Check or retry this same reference',
+  cashReviewHeld:
+    'New postings are on hold while a manager reviews cashier cash. Try again once postings resume.',
   reference: 'Command reference',
   error:
     'The operation could not be completed. Check your permissions, product settings and the entered values.',

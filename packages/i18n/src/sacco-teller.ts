@@ -15,6 +15,19 @@ export const saccoTellerText = {
   dayDailyAssignment:
     'This review requires a single-day, full-day cashier assignment.',
   dayError: 'The cashier day review is unavailable. The day remains open.',
+  holdConfirm:
+    'Pause new Yapesa postings across this institution for up to 10 minutes.',
+  holdStart: 'Start posting hold',
+  holdRelease: 'Resume postings',
+  holdUntil: 'Posting hold expires at',
+  holdBusy:
+    'Another cashier day review is holding new postings for this institution.',
+  holdUnsettled:
+    'Resolve pending approvals and uncertain postings before starting a hold.',
+  holdNotToday: 'A hold is available for the current business day.',
+  holdError:
+    'The hold could not be confirmed. Refresh the review to check its status.',
+  holdSnapshot: 'These figures were read during this posting hold.',
   custody: 'Review cash custody',
   custodyTitle: 'Cash movement custody',
   custodyHelp:
