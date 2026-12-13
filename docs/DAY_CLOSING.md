@@ -139,6 +139,23 @@ close attempt and resume the controlled review flow rather than bypass the gate.
 
 ## Remaining implementation and acceptance
 
+Managers can open **Cashier day review** on a full-day cashier assignment. The
+review reads dated allocations and returns for that drawer and investigates
+savings, loan, client and share movements in the drawer's native branch and currency.
+For supported customer cash it requires both the processed Fineract audit and
+the original teller's saved drawer at admission. A cashier's own transfer
+records are counted once, and cash belonging to a verified different drawer is
+excluded. Reversals, missing payment evidence, client cash charges, share movements and
+unmatched admissions appear as movements to investigate. The bounded report
+rejects a truncated review.
+
+The displayed subtotal only covers verified movements. Shares, cross-branch
+cash and other accounting paths still require a complete coverage check.
+The day remains open. Install the private report using the operator tool's
+`--day-review --apply` mode and refresh eligible managers' permission plans.
+The report uses native hierarchy and drawer scope, and is excluded from the
+general accounting reports.
+
 The admission foundation establishes the common lock; the close orchestrator
 must use it and retain unresolved, in-flight and legacy-unscoped attempts as
 explicit blockers. Checking a count

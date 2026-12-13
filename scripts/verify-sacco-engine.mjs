@@ -13,6 +13,8 @@ import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import {
   cashCustodyReport,
   installCashCustodyReport,
+  cashierDayReport,
+  installCashierDayReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
 import {
   installPendingApprovalReport,
@@ -307,6 +309,9 @@ try {
   assert.equal((await installCashReport(reportRequest)).created, false);
   assert.equal((await installCashCustodyReport(reportRequest)).created, true);
   assert.equal((await installCashCustodyReport(reportRequest)).created, false);
+  const dayReport = await installCashierDayReport(reportRequest);
+  assert.equal(dayReport.created, true);
+  assert.equal((await installCashierDayReport(reportRequest)).created, false);
   const recoveryReport = await installPendingApprovalReport(reportRequest);
   assert.equal(recoveryReport.created, true);
   assert.equal(
@@ -358,6 +363,7 @@ try {
     'READ_REPORT',
     `READ_${cashierCashReport.name}`,
     `READ_${cashCustodyReport.name}`,
+    `READ_${cashierDayReport.name}`,
     pendingApprovalPermission,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
@@ -2424,6 +2430,36 @@ try {
   assert.equal(assignedWithdrawalCustody.checker, checker.userId);
   assert.equal(assignedWithdrawalCustody.belongs_to_drawer, true);
   assert.equal(assignedWithdrawalCustody.admission_status, 'matched');
+  stage = 'cashier day original-maker subtotal and incomplete coverage';
+  const dayReview = (drawer, session = 'checker') =>
+    call(
+      session,
+      'GET',
+      `/api/saccos/${org}/tellers/${tellerId}/cashiers/${drawer}/day-review?currency=UGX`,
+    );
+  const review = await dayReview(cashierId);
+  assert.equal(review.statusCode, 200, review.body);
+  const day = review.json();
+  assert.equal(day.day, today);
+  assert.equal(day.received, '7');
+  assert.equal(day.paid, '3');
+  assert.equal(day.confirmed_subtotal, '64');
+  assert(
+    day.unresolved.length > 0,
+    'Cash with missing original drawer evidence must be listed',
+  );
+  assert.equal(day.coverage_complete, false);
+  assert.equal(day.closed, false);
+  const checkerDay = await dayReview(otherCashierId);
+  assert.equal(checkerDay.statusCode, 200, checkerDay.body);
+  assert.equal(checkerDay.json().received, '0');
+  assert.equal(checkerDay.json().paid, '0');
+  assert.equal((await dayReview(cashierId, 'maker')).statusCode, 403);
+  assert.equal(
+    (await call('checker', 'GET', `/api/saccos/${org}/reports/${dayReport.id}`))
+      .statusCode,
+    403,
+  );
   assert.equal(
     (
       await call(

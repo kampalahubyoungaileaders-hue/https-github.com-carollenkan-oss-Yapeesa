@@ -1,7 +1,9 @@
 import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import {
   cashCustodyReport,
+  cashierDayReport,
   readCashCustody,
+  readCashierDayRows,
   scopedCashCustody,
 } from './sacco-cash-custody.js';
 import {
@@ -25,10 +27,12 @@ import { registerMemberAccess } from './member-access.js';
 import { runSaccoStaffJob } from './sacco-staff-job.js';
 import {
   physicalCash,
+  cashAssignmentDate,
   cashCountEvidence,
   cashCountAmounts,
   sameCashEvidence,
 } from './sacco-cash-count.js';
+import { reviewCashierDay } from './sacco-cashier-day.js';
 import { readCashierCash, cashierCashReport } from './sacco-cash-report.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -634,6 +638,7 @@ export function registerSacco(
             typeof row['reportName'] === 'string' &&
             row['reportName'] !== cashierCashReport.name &&
             row['reportName'] !== cashCustodyReport.name &&
+            row['reportName'] !== cashierDayReport.name &&
             row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
@@ -841,6 +846,65 @@ export function registerSacco(
     teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
     cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
   });
+  app.get<{
+    Params: { id: string; teller: string; cashier: string };
+    Querystring: { currency: string };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/day-review',
+    {
+      config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
+      schema: {
+        params: countParams,
+        querystring: obj({
+          currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+        }),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      const { id: org, teller, cashier } = request.params;
+      const { currency } = request.query;
+      const { c, assignment } = await countContext(user, org, teller, cashier);
+      if (
+        !c.roles.includes('manager') ||
+        !c.permissions.includes(`READ_${cashierDayReport.name}`)
+      )
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      const drawer = object(assignment);
+      const day = cashAssignmentDate(drawer['startDate']);
+      if (
+        day !== cashAssignmentDate(drawer['endDate']) ||
+        drawer['isFullDay'] !== true
+      )
+        throw new ApiError(422, 'SACCO_DAILY_ASSIGNMENT_REQUIRED');
+      const staffId = id(drawer['staffId']);
+      const rows = await readCashierDayRows(
+        c.client.request.bind(c.client),
+        c.permissions,
+        cashier,
+        currency,
+      );
+      return reviewCashierDay(
+        { teller, cashier, staff: staffId, currency, day },
+        rows,
+        (items) =>
+          rpc(
+            'sacco_cashier_day_evidence',
+            {
+              p_org: org,
+              p_user: c.userId,
+              p_teller: teller,
+              p_cashier: cashier,
+              p_staff: staffId,
+              p_day: day,
+              p_items: items,
+            },
+            user,
+          ),
+      );
+    },
+  );
   app.get<{
     Params: { id: string; teller: string; cashier: string };
     Querystring: { offset?: string };
@@ -1070,6 +1134,9 @@ export function registerSacco(
           can_record_count:
             typeof c.staffId === 'string' &&
             scope.cashier?.['staffId'] === c.staffId,
+          can_review_cash_day:
+            c.roles.includes('manager') &&
+            c.permissions.includes(`READ_${cashierDayReport.name}`),
         };
       }
       const listed = object(await read(`tellers/${teller}/cashiers`));
@@ -1101,6 +1168,7 @@ export function registerSacco(
       [
         cashierCashReport.name,
         cashCustodyReport.name,
+        cashierDayReport.name,
         pendingApprovalReport.name,
       ].some((name) => name === raw['reportName'])
     )

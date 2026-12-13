@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { reviewCashierDay } from './sacco-cashier-day.js';
 import {
   cashCustodyReport,
   cashCustodyResult,
@@ -47,6 +48,99 @@ const denied = (change: Record<string, string | null>) =>
       cashCustodyResult(raw(change), 'savings', fixture.transaction_id, '12'),
     { code: 'SACCO_CASH_CUSTODY_UNVERIFIED' },
   );
+test('cashier day review totals original-maker cash and marks incomplete coverage', async () => {
+  const identity = {
+    teller: '10',
+    cashier: '12',
+    staff: '22',
+    currency: 'UGX',
+    day: fixture.day,
+  };
+  const row = (patch: Record<string, string | null>) => raw(patch).data[0]!;
+  const report = {
+    ...raw(),
+    data: [
+      row({
+        source: 'cashier',
+        transaction_id: '12',
+        account_id: '12',
+        action: 'ALLOCATION',
+        amount: '50',
+      }),
+      row({
+        source: 'cashier',
+        transaction_id: '13',
+        account_id: '12',
+        action: 'RETURN',
+        amount: '10',
+      }),
+      row({ amount: '7', maker_staff: '99' }),
+      row({
+        transaction_id: '91',
+        resource_id: '91',
+        result_resource: '91',
+        audit_id: '89',
+        action: 'WITHDRAWAL',
+        amount: '3',
+      }),
+      row({
+        transaction_id: '92',
+        resource_id: '92',
+        result_resource: '92',
+        audit_id: '90',
+        amount: '900',
+      }),
+      row({
+        transaction_id: '95',
+        resource_id: '95',
+        result_resource: '95',
+        audit_id: '91',
+        amount: '800',
+      }),
+      row({ source: 'client', transaction_id: '93', action: null }),
+      row({ transaction_id: '94', cash_payment: null }),
+    ],
+  };
+  const review = await reviewCashierDay(identity, report, async (items) => {
+    assert.deepEqual(
+      items.map((v) => v.audit),
+      ['88', '89', '90', '91'],
+    );
+    return items.map((v, i) => ({
+      audit: v.audit,
+      status: ['matched', 'matched', 'other_drawer', 'unavailable'][i],
+    }));
+  });
+  assert.equal(review.confirmed_subtotal, '44');
+  assert.equal(review.received, '7');
+  assert.equal(review.paid, '3');
+  assert.deepEqual(review.unresolved, [
+    { reference: 'client:93', reason: 'native_evidence' },
+    { reference: 'savings:94', reason: 'native_evidence' },
+    { reference: 'savings:95', reason: 'original_drawer' },
+  ]);
+  assert.equal(review.coverage_complete, false);
+  assert.equal(review.closed, false);
+  const noLookup = async () => {
+    throw Error('Lookup must not run');
+  };
+  await assert.rejects(
+    reviewCashierDay(
+      identity,
+      { ...report, data: Array(201).fill(row({})) },
+      noLookup,
+    ),
+    { code: 'SACCO_CASH_DAY_LIMIT' },
+  );
+  await assert.rejects(
+    reviewCashierDay(
+      identity,
+      { ...report, data: [row({ cashier_id: '13' })] },
+      noLookup,
+    ),
+    { code: 'INVALID_FINERACT_RESPONSE' },
+  );
+});
 test('cash custody uses the original maker even when the approver created the native cash transaction', () => {
   const r = cashCustodyResult(raw(), 'savings', fixture.transaction_id, '12');
   assert.equal(r.maker, '33');

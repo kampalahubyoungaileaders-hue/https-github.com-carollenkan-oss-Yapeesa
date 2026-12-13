@@ -8,7 +8,7 @@ function bounded(v: bigint) {
     throw new ApiError(422, 'SACCO_CASH_COUNT_LIMIT');
   return v.toString();
 }
-function date(v: unknown) {
+export function cashAssignmentDate(v: unknown) {
   const value =
     Array.isArray(v) &&
     v.length === 3 &&
@@ -62,8 +62,8 @@ export function cashCountEvidence(
 ) {
   const a = object(assignment),
     r = object(raw),
-    start = date(a['startDate']),
-    end = date(a['endDate']);
+    start = cashAssignmentDate(a['startDate']),
+    end = cashAssignmentDate(a['endDate']);
   if (start !== end) throw new ApiError(422, 'SACCO_DAILY_ASSIGNMENT_REQUIRED');
   if (
     a['id'] !== identity.cashier ||

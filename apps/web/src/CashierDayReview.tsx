@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { api, ClientError, type SaccoJson } from '@yapesa/api-client';
+import { saccoTellerText as s } from '@yapesa/i18n';
+
+function record(value: SaccoJson | undefined): Record<string, SaccoJson> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : {};
+}
+function text(value: SaccoJson | undefined) {
+  return typeof value === 'string' ? value : '';
+}
+export default function CashierDayReview({
+  org,
+  teller,
+  cashier,
+  currency,
+}: {
+  org: string;
+  teller: string;
+  cashier: string;
+  currency: string;
+}) {
+  const [review, setReview] = useState<Record<string, SaccoJson>>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true);
+    setError('');
+    setReview(undefined);
+    try {
+      setReview(
+        record(await api.saccoCashDayReview(org, teller, cashier, currency)),
+      );
+    } catch (e) {
+      setError(
+        e instanceof ClientError && e.code === 'SACCO_CASH_DAY_LIMIT'
+          ? s.dayLimit
+          : e instanceof ClientError &&
+              e.code === 'SACCO_DAILY_ASSIGNMENT_REQUIRED'
+            ? s.dayDailyAssignment
+            : s.dayError,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const confirmed = Array.isArray(review?.['movements'])
+    ? review['movements'].map(record)
+    : [];
+  const unresolved = Array.isArray(review?.['unresolved'])
+    ? review['unresolved'].map(record)
+    : [];
+  return (
+    <section aria-label={s.dayTitle}>
+      <h3>{s.dayTitle}</h3>
+      <button className="button" disabled={busy} onClick={() => void load()}>
+        {busy ? s.working : s.dayLoad}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {review && (
+        <>
+          <p>
+            {text(review['day'])} · {currency}
+          </p>
+          <p>{s.dayBlocked}</p>
+          <dl className="sacco-facts">
+            {(
+              [
+                [s.allocation, 'allocated'],
+                [s.dayReceived, 'received'],
+                [s.dayPaid, 'paid'],
+                [s.settlement, 'returned'],
+                [s.daySubtotal, 'confirmed_subtotal'],
+              ] as const
+            ).map(([label, field]) => (
+              <div key={field}>
+                <dt>{label}</dt>
+                <dd>{text(review[field])}</dd>
+              </div>
+            ))}
+          </dl>
+          {confirmed.length > 0 && (
+            <details>
+              <summary>{s.dayConfirmed}</summary>
+              <ul>
+                {confirmed.map((row) => (
+                  <li key={text(row['reference'])}>
+                    {text(row['reference'])} ·{' '}
+                    {row['direction'] === 'in' ? '+' : '−'}
+                    {text(row['amount'])}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {unresolved.length > 0 && (
+            <details open>
+              <summary>
+                {s.dayUnresolved} ({unresolved.length})
+              </summary>
+              <ul>
+                {unresolved.map((row) => (
+                  <li key={text(row['reference'])}>
+                    {text(row['reference'])} ·{' '}
+                    {row['reason'] === 'original_drawer'
+                      ? s.dayDrawerEvidence
+                      : s.dayNativeEvidence}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

@@ -682,6 +682,48 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).status,
     200,
   );
+  const dayArgs = {
+    p_org: org,
+    p_user: '90002',
+    p_teller: '5',
+    p_cashier: '6',
+    p_staff: '17',
+    p_day: '2026-12-12',
+    p_items: [
+      {
+        audit: '8765',
+        maker: '90001',
+        operation: 'savings.deposit',
+        account: '42',
+      },
+      {
+        audit: '8766',
+        maker: '90001',
+        operation: 'savings.deposit',
+        account: '42',
+      },
+    ],
+  };
+  assert.equal(
+    (await rpc('sacco_cashier_day_evidence', dayArgs, manager, false)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_cashier_day_evidence',
+        { ...dayArgs, p_user: '90001' },
+        teller,
+      )
+    ).status,
+    403,
+  );
+  const dayReview = await rpc('sacco_cashier_day_evidence', dayArgs, manager);
+  assert.equal(dayReview.status, 200);
+  assert.deepEqual(dayReview.body, [
+    { audit: '8765', status: 'ambiguous' },
+    { audit: '8766', status: 'unavailable' },
+  ]);
   // Interrupted dispatch reconciliation is immutable metadata, never a retry.
   const interrupted = v7(),
     reconciliation = v7();

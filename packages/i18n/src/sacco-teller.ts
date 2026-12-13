@@ -1,4 +1,20 @@
 export const saccoTellerText = {
+  dayTitle: 'Cashier day review',
+  dayLoad: 'Check cash for this day',
+  dayBlocked:
+    'Closing is blocked. Use the subtotal to investigate cash movements. A closing balance needs complete transaction evidence and an independent physical recount.',
+  dayReceived: 'Verified cash received',
+  dayPaid: 'Verified cash paid out',
+  daySubtotal: 'Subtotal from verified movements',
+  dayConfirmed: 'Verified customer cash movements',
+  dayUnresolved: 'Branch movements to investigate',
+  dayDrawerEvidence: 'Original drawer could not be confirmed',
+  dayNativeEvidence: 'Transaction, payment or approval evidence needs review',
+  dayLimit:
+    'This branch exceeds the review limit. A complete cash review is unavailable for this day.',
+  dayDailyAssignment:
+    'This review requires a single-day, full-day cashier assignment.',
+  dayError: 'The cashier day review is unavailable. The day remains open.',
   custody: 'Review cash custody',
   custodyTitle: 'Cash movement custody',
   custodyHelp:

@@ -49,6 +49,24 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
       });
     if (path.endsWith('/records/tellers'))
       return route.fulfill({ json: [{ id: '7', name: 'Fixture teller' }] });
+    if (path.endsWith(`/tellers/7/cashiers/${cashier}/day-review`)) {
+      expect(url.searchParams.get('currency')).toBe('UGX');
+      return route.fulfill({
+        json: {
+          day: '2026-12-06',
+          currency: 'UGX',
+          allocated: '60',
+          returned: '40',
+          received: '7',
+          paid: '3',
+          confirmed_subtotal: '24',
+          movements: [{ reference: 'savings:7', amount: '7', direction: 'in' }],
+          unresolved: [{ reference: 'loan:80', reason: 'original_drawer' }],
+          coverage_complete: false,
+          closed: false,
+        },
+      });
+    }
     if (path.includes('/custody/')) {
       if (path.endsWith('/loan/123'))
         return route.fulfill({
@@ -91,6 +109,7 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
           tellerId: '7',
           cashierId: cashier,
           assignment,
+          can_review_cash_day: true,
           sumCashAllocation: '100.25',
           sumInwardCash: '10.00',
           sumOutwardCash: '5.00',
@@ -143,6 +162,15 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
     panel.locator('dd').filter({ hasText: /^5\.20$/ }),
   ).toBeVisible();
   await expect(panel.getByText('2026-12-06', { exact: true })).toHaveCount(52);
+  const review = panel.getByRole('region', { name: 'Cashier day review' });
+  await review.getByRole('button', { name: 'Check cash for this day' }).click();
+  await expect(
+    review.getByText('Closing is blocked.', { exact: false }),
+  ).toBeVisible();
+  await expect(review.getByText('24', { exact: true })).toBeVisible();
+  await expect(
+    review.getByText('loan:80 · Original drawer could not be confirmed'),
+  ).toBeVisible();
   const count = panel.getByRole('region', {
     name: 'Physical cash-count worksheet',
   });

@@ -1,29 +1,53 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiError, object } from './backend.js';
 
-/** Read-only pinned 1.12 command/domain linkage. Never infer custody from created_by. */
-export const cashCustodyReport = {
-  name: 'Yapesa Cash Custody v1',
-  sql: `with movement as (
+/** Pinned command/domain linkage shared by the individual and daily reports. */
+function custodySql(day: boolean) {
+  const dayFilter = `where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
+and x.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and a.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)`;
+  const dayMovements = `
+union all
+select 'cashier',x.id,x.cashier_id,t.office_id,x.currency_code,cast(x.txn_date as date),x.txn_amount,false,null,true,false,
+case x.txn_type when 101 then 'ALLOCATION' when 102 then 'RETURN' end
+from m_cashier_transactions x join m_cashiers a on a.id=x.cashier_id
+join m_tellers t on t.id=a.teller_id
+where x.cashier_id=\${cashierId} and cast(x.txn_date as date)=a.start_date and x.currency_code='\${currencyCode}'
+union all
+select 'client',x.id,x.client_id,c.office_id,x.currency_code,x.transaction_date,x.amount,x.is_reversed,x.created_by,
+pt.is_cash_payment,false,null
+from m_client_transaction x join m_client c on c.id=x.client_id
+left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
+where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
+and c.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and x.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)
+union all
+select 'share',x.id,x.account_id,c.office_id,p.currency_code,x.transaction_date,x.amount,false,null,null,false,null
+from m_share_account_transactions x join m_share_account a on a.id=x.account_id
+join m_share_product p on p.id=a.product_id join m_client c on c.id=a.client_id
+where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
+and c.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and p.currency_code='\${currencyCode}'`;
+  return `with movement as (
 select 'savings' source,x.id txn_id,x.savings_account_id account_id,x.office_id,a.currency_code currency,
 x.transaction_date as txn_day,x.amount,x.is_reversed,x.created_by,
-coalesce(pt.is_cash_payment,false) cash_payment,
+${day ? 'pt.is_cash_payment' : 'coalesce(pt.is_cash_payment,false)'} cash_payment,
 exists(select 1 from m_account_transfer_transaction t where t.from_savings_transaction_id=x.id or t.to_savings_transaction_id=x.id) transferred,
 case e.enum_value when 'deposit' then 'DEPOSIT' when 'withdrawal' then 'WITHDRAWAL' end action
 from m_savings_account_transaction x join m_savings_account a on a.id=x.savings_account_id
-join r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='savings_transaction_type_enum'
+${day ? 'left join' : 'join'} r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='savings_transaction_type_enum'
 left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
-where '\${source}'='savings' and x.id=\${transactionId}
+${day ? dayFilter : `where '\${source}'='savings' and x.id=\${transactionId}`}
 union all
 select 'loan',x.id,x.loan_id,x.office_id,a.currency_code,x.transaction_date,x.amount,x.is_reversed,x.created_by,
-coalesce(pt.is_cash_payment,false),
+${day ? 'pt.is_cash_payment' : 'coalesce(pt.is_cash_payment,false)'},
 exists(select 1 from m_account_transfer_transaction t where t.from_loan_transaction_id=x.id or t.to_loan_transaction_id=x.id),
 case e.enum_value when 'DISBURSEMENT' then 'DISBURSE' when 'REPAYMENT' then 'REPAYMENT' end
 from m_loan_transaction x join m_loan a on a.id=x.loan_id
-join r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='loan_transaction_type_enum'
+${day ? 'left join' : 'join'} r_enum_value e on e.enum_id=x.transaction_type_enum and e.enum_name='loan_transaction_type_enum'
 left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
-where '\${source}'='loan' and x.id=\${transactionId}
-), drawer as (
+${day ? dayFilter : `where '\${source}'='loan' and x.id=\${transactionId}`}
+${day ? dayMovements : ''}), drawer as (
 select c.id,c.staff_id,c.start_date,c.end_date from m_cashiers c
 join m_tellers t on t.id=c.teller_id join m_office o on o.id=t.office_id
 where c.id=\${cashierId} and o.hierarchy like '\${currentUserHierarchy}%'
@@ -50,9 +74,18 @@ or (m.action='REPAYMENT' and c.resource_id=m.txn_id))))
 left join m_appuser u on u.id=c.maker_id left join m_staff s on s.id=u.staff_id
 left join m_appuser cu on cu.id=c.checker_id left join m_staff cs on cs.id=cu.staff_id
 where o.hierarchy like '\${currentUserHierarchy}%'
-order by c.id limit 2`,
+${day ? 'and not m.transferred order by m.source,m.txn_id,c.id limit 201' : 'order by c.id limit 2'}`;
+}
+
+export const cashCustodyReport = {
+  name: 'Yapesa Cash Custody v1',
+  sql: custodySql(false),
 } as const;
-const columns = [
+export const cashierDayReport = {
+  name: 'Yapesa Cashier Day Evidence v1',
+  sql: custodySql(true),
+} as const;
+export const cashCustodyColumns = [
   'source',
   'transaction_id',
   'account_id',
@@ -83,6 +116,7 @@ const columns = [
   'checker_name',
   'transaction_creator',
 ];
+const columns = cashCustodyColumns;
 const reference = (v: unknown): v is string =>
   typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v);
 const date = (v: unknown): v is string =>
@@ -210,39 +244,45 @@ type Request = (
   body?: unknown,
   requestId?: string,
 ) => Promise<unknown>;
-async function definition(request: Request) {
+async function definition(
+  request: Request,
+  contract = cashCustodyReport as { name: string; sql: string },
+) {
   const list = await request('GET', 'reports?fields=id%2CreportName');
   if (!Array.isArray(list))
     throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
   const found = list
     .map(object)
-    .filter((r) => r['reportName'] === cashCustodyReport.name);
+    .filter((r) => r['reportName'] === contract.name);
   if (!found.length) return null;
   if (found.length !== 1 || !reference(found[0]?.['id']))
     throw new ApiError(409, 'SACCO_REPORT_SETUP_CONFLICT');
   const id = found[0]['id'],
     r = object(await request('GET', `reports/${id}`));
   if (
-    r['reportSql'] !== cashCustodyReport.sql ||
-    r['reportName'] !== cashCustodyReport.name ||
+    r['reportSql'] !== contract.sql ||
+    r['reportName'] !== contract.name ||
     r['reportType'] !== 'Table' ||
     r['useReport'] !== true
   )
     throw new ApiError(409, 'SACCO_REPORT_SETUP_CONFLICT');
   return id;
 }
-export async function installCashCustodyReport(request: Request) {
-  const current = await definition(request);
+async function installReport(
+  request: Request,
+  contract: { name: string; sql: string },
+) {
+  const current = await definition(request, contract);
   if (current)
     return { id: current, status: 'current' as const, created: false };
   await request(
     'POST',
     'reports',
     {
-      reportName: cashCustodyReport.name,
+      reportName: contract.name,
       reportType: 'Table',
       reportCategory: 'Teller',
-      reportSql: cashCustodyReport.sql,
+      reportSql: contract.sql,
       useReport: true,
       reportParameters: [],
       description:
@@ -250,16 +290,53 @@ export async function installCashCustodyReport(request: Request) {
     },
     randomUUID(),
   );
-  const id = await definition(request);
+  const id = await definition(request, contract);
   if (!id) throw new ApiError(409, 'SACCO_REPORT_SETUP_UNCONFIRMED');
   return { id, status: 'current' as const, created: true };
 }
-export async function inspectCashCustodyReport(request: Request) {
-  const id = await definition(request);
+async function inspectReport(
+  request: Request,
+  contract: { name: string; sql: string },
+) {
+  const id = await definition(request, contract);
   return id
     ? { id, status: 'current' as const }
     : { status: 'missing' as const };
 }
+export const inspectCashCustodyReport = (request: Request) =>
+  inspectReport(request, cashCustodyReport);
+export const installCashCustodyReport = (request: Request) =>
+  installReport(request, cashCustodyReport);
+export const inspectCashierDayReport = (request: Request) =>
+  inspectReport(request, cashierDayReport);
+export const installCashierDayReport = (request: Request) =>
+  installReport(request, cashierDayReport);
+
+export async function readCashierDayRows(
+  request: Request,
+  permissions: string[],
+  cashier: string,
+  currency: string,
+) {
+  if (!reference(cashier) || !/^[A-Z]{3}$/.test(currency))
+    throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+  if (
+    !permissions.includes('READ_REPORT') ||
+    !permissions.includes(`READ_${cashierDayReport.name}`)
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  if (!(await definition(request, cashierDayReport)))
+    throw new ApiError(503, 'SACCO_CASH_DAY_REPORT_REQUIRED');
+  const query = new URLSearchParams({
+    R_cashierId: cashier,
+    R_currencyCode: currency,
+  });
+  return request(
+    'GET',
+    `runreports/${encodeURIComponent(cashierDayReport.name)}?${query}`,
+  );
+}
+
 export async function readCashCustody(
   request: Request,
   permissions: string[],
