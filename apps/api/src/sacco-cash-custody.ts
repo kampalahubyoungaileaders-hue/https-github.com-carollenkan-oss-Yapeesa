@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiError, object } from './backend.js';
+import {
+  cashJournalReport,
+  compareCashJournals,
+  type CashJournalMovement,
+} from './sacco-cash-journal.js';
 
 /** Pinned command/domain linkage shared by the individual and daily reports. */
 function custodySql(day: boolean, includeOtherOffices = false) {
@@ -335,6 +340,34 @@ export const inspectCashPostingQueueReport = (request: Request) =>
   inspectReport(request, cashPostingQueueReport);
 export const installCashPostingQueueReport = (request: Request) =>
   installReport(request, cashPostingQueueReport);
+
+export const inspectCashJournalReport = (request: Request) =>
+  inspectReport(request, cashJournalReport);
+export const installCashJournalReport = (request: Request) =>
+  installReport(request, cashJournalReport);
+
+export async function readCashJournalEvidence(
+  request: Request,
+  day: string,
+  currency: string,
+  movements: CashJournalMovement[],
+) {
+  if (!date(day) || !/^[A-Z]{3}$/.test(currency))
+    throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+  if (!(await definition(request, cashJournalReport)))
+    throw new ApiError(503, 'SACCO_CASH_JOURNAL_REPORT_REQUIRED');
+  const query = new URLSearchParams({
+    R_cashDate: day,
+    R_currencyCode: currency,
+  });
+  return compareCashJournals(
+    await request(
+      'GET',
+      `runreports/${encodeURIComponent(cashJournalReport.name)}?${query}`,
+    ),
+    movements,
+  );
+}
 
 export async function readCashPostingQueue(
   request: Request,

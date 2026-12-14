@@ -141,6 +141,10 @@ export default function CashierDayReview({
   const unresolved = Array.isArray(review?.['unresolved'])
     ? review['unresolved'].map(record)
     : [];
+  const journal = record(review?.['cash_journal']);
+  const journalExceptions = Array.isArray(journal['exceptions'])
+    ? journal['exceptions'].map(record)
+    : [];
   return (
     <section aria-label={s.dayTitle}>
       <h3>{s.dayTitle}</h3>
@@ -218,6 +222,53 @@ export default function CashierDayReview({
               </div>
             ))}
           </dl>
+          {canControl && (
+            <section aria-label={s.journalTitle}>
+              <h4>{s.journalTitle}</h4>
+              {typeof journal['journal_count'] === 'number' ? (
+                <>
+                  {journal['mapping_ready'] !== true && (
+                    <p>{s.journalMapping}</p>
+                  )}
+                  <dl className="sacco-facts">
+                    <div>
+                      <dt>{s.journalEntries}</dt>
+                      <dd>{journal['journal_count']}</dd>
+                    </div>
+                    {typeof journal['unmatched_transfers'] === 'number' &&
+                      journal['unmatched_transfers'] > 0 && (
+                        <div>
+                          <dt>{s.journalUnmatchedTransfers}</dt>
+                          <dd>{journal['unmatched_transfers']}</dd>
+                        </div>
+                      )}
+                  </dl>
+                  {journalExceptions.length > 0 && (
+                    <details>
+                      <summary>
+                        {s.journalExceptions} ({journalExceptions.length})
+                      </summary>
+                      <ul>
+                        {journalExceptions.map((entry) => {
+                          const reason = text(
+                            entry['reason'],
+                          ) as keyof typeof s.journalReasons;
+                          return (
+                            <li key={`${text(entry['reference'])}/${reason}`}>
+                              {text(entry['reference'])} ·{' '}
+                              {s.journalReasons[reason]}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <p>{s.journalUnavailable}</p>
+              )}
+            </section>
+          )}
           {confirmed.length > 0 && (
             <details>
               <summary>{s.dayConfirmed}</summary>

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { canonical } from './sacco-admission.js';
 import { fineractMinor } from './fineract.js';
 import { cashCustodyColumns, cashCustodyResult } from './sacco-cash-custody.js';
+import type { CashJournalMovement } from './sacco-cash-journal.js';
 
 const movements = {
   DEPOSIT: { operation: 'savings.deposit', inward: true },
@@ -194,12 +195,23 @@ export async function reviewCashierDay(
     direction: 'in' | 'out';
     posting_office?: string;
   }[] = [];
+  const journal_movements: CashJournalMovement[] = [];
   for (const [i, candidate] of candidates.entries()) {
     const { reference, evidence, inward, location } = candidate;
     const proof = object(proofs[i]);
     const status = proof['status'];
     if (proof['audit'] !== evidence.audit)
       throw new ApiError(502, 'INVALID_BACKEND_RESPONSE');
+    if (
+      location.posting_office &&
+      (status === 'matched' || status === 'other_drawer')
+    )
+      journal_movements.push({
+        reference,
+        posting_office: location.posting_office,
+        amount: evidence.amount,
+        direction: inward ? 'in' : 'out',
+      });
     if (status === 'other_drawer') continue;
     if (status !== 'matched') {
       if (!['ambiguous', 'conflict', 'unavailable'].includes(String(status)))
@@ -225,6 +237,7 @@ export async function reviewCashierDay(
     paid: decimal(debits),
     confirmed_subtotal: decimal(allocation + credits - debits - returned),
     movements: movementsConfirmed,
+    journal_movements,
     unresolved,
     evidence_hash: createHash('sha256')
       .update(

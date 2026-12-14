@@ -1,3 +1,4 @@
+import { cashJournalReport } from './sacco-cash-journal.js';
 import { kycNativePermissions } from './kyc-native.js';
 import {
   cashCustodyReport,
@@ -97,6 +98,8 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
     available.has(`READ_${cashPostingQueueReport.name}`)
   )
     codes.add(`READ_${cashPostingQueueReport.name}`);
+  if (role === 'manager' && available.has(`READ_${cashJournalReport.name}`))
+    codes.add(`READ_${cashJournalReport.name}`);
   for (const op of saccoOperations.filter(
     (o) => o.roles.includes(role) && !o.checker && !o.quote,
   )) {

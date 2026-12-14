@@ -6,6 +6,7 @@ import {
   cashPostingQueueReport,
   readCashCustody,
   readCashierDayRows,
+  readCashJournalEvidence,
   readCashPostingQueue,
   scopedCashCustody,
 } from './sacco-cash-custody.js';
@@ -36,6 +37,7 @@ import {
   sameCashEvidence,
 } from './sacco-cash-count.js';
 import { reviewCashierDay } from './sacco-cashier-day.js';
+import { cashJournalReport } from './sacco-cash-journal.js';
 import { readCashierCash, cashierCashReport } from './sacco-cash-report.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
@@ -643,6 +645,7 @@ export function registerSacco(
             row['reportName'] !== cashCustodyReport.name &&
             !cashierDayReports.some(({ name }) => name === row['reportName']) &&
             row['reportName'] !== cashPostingQueueReport.name &&
+            row['reportName'] !== cashJournalReport.name &&
             row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
@@ -924,7 +927,7 @@ export function registerSacco(
       cashier,
       currency,
     );
-    const review = await reviewCashierDay(
+    const { journal_movements, ...review } = await reviewCashierDay(
       { teller, cashier, staff: staffId, currency, day },
       rows,
       (items) =>
@@ -943,6 +946,17 @@ export function registerSacco(
         ),
       hasPostingOffice,
     );
+    const cashJournal =
+      canControl &&
+      hasPostingOffice &&
+      c.permissions.includes(`READ_${cashJournalReport.name}`)
+        ? await readCashJournalEvidence(
+            engine,
+            day,
+            currency,
+            journal_movements,
+          )
+        : null;
     const pending =
       canControl && before['status'] === 'held'
         ? await readCashPostingQueue(engine, c.permissions)
@@ -955,12 +969,19 @@ export function registerSacco(
     return {
       ...review,
       evidence_available: true,
+      cash_journal: cashJournal,
       hold: after,
       can_control_hold: canControl,
       held_evidence_hash: heldSnapshot
         ? createHash('sha256')
             .update(
-              canonical([org, c.version, after['id'], review.evidence_hash]),
+              canonical([
+                org,
+                c.version,
+                after['id'],
+                review.evidence_hash,
+                ...(cashJournal ? [cashJournal.evidence_hash] : []),
+              ]),
             )
             .digest('hex')
         : null,
@@ -1454,6 +1475,7 @@ export function registerSacco(
         cashCustodyReport.name,
         ...cashierDayReports.map(({ name }) => name),
         cashPostingQueueReport.name,
+        cashJournalReport.name,
         pendingApprovalReport.name,
       ].some((name) => name === raw['reportName'])
     )

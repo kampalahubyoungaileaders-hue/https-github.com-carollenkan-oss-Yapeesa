@@ -160,6 +160,29 @@ managers' permission plans. Both versions are excluded from general accounting
 reports. Changing report versions invalidates the fingerprint of an in-progress
 count review, so finish that review or allow the hold to expire before upgrading.
 
+### Compare the general ledger
+
+Head office can compare the booked movements with an independent native report
+of the selected date and currency. It reads the vault, teller and other native
+fund-source and product cash-reference accounts. The review checks the exact
+sign and amount of matched savings and loan movements. It lists manual entries,
+reversals, share and client-charge entries, and cash journal groups that lack
+drawer evidence. It flags missing and extra vault-to-drawer journal pairs.
+
+Native vault/drawer journals lack a cashier-transaction foreign key. The review
+compares the number of pairs for each office, direction and exact amount
+against the native transfers. This corroborates office-level totals. Equal
+amounts do not identify an individual cashier journal. Treat the native cash
+mapping as a review scope that requires verification before final closing.
+The report applies a hard limit of 500 lines and 500 transfers and never returns
+a partial result as a completed comparison.
+
+Install with `scripts/configure-cash-report.ts --cash-journal --apply` and refresh
+eligible manager permissions. The report is available only from the head-office
+review. Its fingerprint is included in the held cash evidence when installed,
+so a ledger-only change invalidates a pending recount. Install between holds
+because the evidence fingerprint changes.
+
 ### Posting hold during review
 
 A verified manager at the native root office can hold new Yapesa financial

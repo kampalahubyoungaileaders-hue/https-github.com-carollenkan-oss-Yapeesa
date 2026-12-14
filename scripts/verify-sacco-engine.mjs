@@ -1,3 +1,4 @@
+import { cashJournalReport } from '../apps/api/src/sacco-cash-journal.ts';
 import {
   installKycTable,
   kycNativePermissions,
@@ -15,6 +16,7 @@ import {
   installCashCustodyReport,
   cashierDayReport,
   installCashierDayReport,
+  installCashJournalReport,
   cashPostingQueueReport,
   installCashPostingQueueReport,
 } from '../apps/api/src/sacco-cash-custody.ts';
@@ -314,6 +316,9 @@ try {
   const dayReport = await installCashierDayReport(reportRequest);
   assert.equal(dayReport.created, true);
   assert.equal((await installCashierDayReport(reportRequest)).created, false);
+  const journalReport = await installCashJournalReport(reportRequest);
+  assert.equal(journalReport.created, true);
+  assert.equal((await installCashJournalReport(reportRequest)).created, false);
   const postingQueueReport = await installCashPostingQueueReport(reportRequest);
   assert.equal(postingQueueReport.created, true);
   const recoveryReport = await installPendingApprovalReport(reportRequest);
@@ -369,6 +374,7 @@ try {
     `READ_${cashCustodyReport.name}`,
     `READ_${cashierDayReport.name}`,
     `READ_${cashPostingQueueReport.name}`,
+    `READ_${cashJournalReport.name}`,
     pendingApprovalPermission,
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
@@ -2456,6 +2462,28 @@ try {
   assert.equal(day.received, '7');
   assert.equal(day.paid, '3');
   assert.equal(day.confirmed_subtotal, '64');
+  assert.equal(day.cash_journal.mapping_ready, true);
+  assert(day.cash_journal.journal_count > 0);
+  for (const transaction of [assignedDepositId, assignedWithdrawalId])
+    assert(
+      !day.cash_journal.exceptions.some(
+        (row) =>
+          row.reference === `savings:${transaction}` &&
+          row.reason === 'amount_mismatch',
+      ),
+      'Assigned savings cash must agree with the mapped native cash journal',
+    );
+  assert.equal(
+    (
+      await call(
+        'checker',
+        'GET',
+        `/api/saccos/${org}/reports/${journalReport.id}`,
+      )
+    ).statusCode,
+    403,
+  );
+
   assert(
     day.unresolved.length > 0,
     'Cash with missing original drawer evidence must be listed',
@@ -2732,6 +2760,64 @@ try {
     ),
     'Cash at another native office must appear even without a Yapesa admission',
   );
+  stage = 'manual cash journal changes the held evidence and blocks a recount';
+  const journalHold = await ok('checker', 'POST', holdPath, {
+    ...holdRequest,
+    id: v7(),
+  });
+  assert.equal(journalHold.status, 'held');
+  try {
+    const before = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
+    const dayCountPath = holdPath.replace(/day-review$/, 'day-count');
+    await ok('checker', 'POST', dayCountPath, {
+      id: journalHold.id,
+      action: 'save',
+      currency: 'UGX',
+      evidence_hash: before.held_evidence_hash,
+    });
+    await ok('maker', 'POST', dayCountPath, {
+      id: journalHold.id,
+      action: 'count',
+      amount: '64',
+    });
+    // This isolated fixture deliberately exercises a native-only manual posting.
+    // The Yapesa hold still blocks gateway admissions.
+    await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+      enabled: false,
+    });
+    try {
+      await native(root, 'POST', 'journalentries', {
+        officeId: office,
+        currencyCode: 'UGX',
+        transactionDate: today,
+        ...apiDate,
+        debits: [{ glAccountId: gl.cash, amount: '1' }],
+        credits: [{ glAccountId: gl.equity, amount: '1' }],
+      });
+    } finally {
+      await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+        enabled: true,
+      });
+    }
+    const after = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
+    assert.equal(after.confirmed_subtotal, before.confirmed_subtotal);
+    assert(
+      after.cash_journal.exceptions.some((row) => row.reason === 'manual'),
+    );
+    assert.notEqual(after.held_evidence_hash, before.held_evidence_hash);
+    const refused = await call('checker', 'POST', dayCountPath, {
+      id: journalHold.id,
+      action: 'recount',
+      amount: '64',
+    });
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.equal(refused.json().error, 'SACCO_CASH_COUNT_CHANGED');
+  } finally {
+    await ok('checker', 'POST', holdPath, {
+      action: 'release',
+      id: journalHold.id,
+    });
+  }
   stage = 'durable native staff creation and revocation';
   const staffJob = {
     request_id: v7(),
