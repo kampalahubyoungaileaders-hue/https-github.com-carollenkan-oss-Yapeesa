@@ -17,6 +17,10 @@ import {
   importSavingsOpening,
   prepareSavingsOpening,
 } from '../apps/api/src/savings-opening-import.ts';
+import {
+  importShareOpening,
+  prepareShareOpening,
+} from '../apps/api/src/share-opening-import.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
 // Phase 5 operator spike. Only fresh randomly named tenants in the exact local
@@ -254,12 +258,13 @@ async function openingJournalRows(client) {
       currency_code currency, entry_date::text "date", transaction_id "transaction",
       case type_enum when 2 then 'debit' when 1 then 'credit' end side,
       amount::text, manual_entry manual, reversed, savings_transaction_id::text savings,
+      share_transaction_id::text share,
       to_jsonb(j)::text snapshot
     from acc_gl_journal_entry j order by j.id
   `)
   ).rows;
 }
-async function rehearseOpeningBalances(plan, bridge) {
+async function rehearseOpeningBalances(plan, bridge, shareBridge) {
   const { operator, office, accounts } = plan;
   const contraId = resource(
     await native(operator, 'POST', 'glaccounts', {
@@ -284,14 +289,16 @@ async function rehearseOpeningBalances(plan, bridge) {
     controls: { debitMinor: '10000025', creditMinor: '10000025' },
     balances: [
       { source: 'CASH', debit: '100000.25', credit: '0' },
-      { source: 'CAPITAL', debit: '0', credit: '99180.00' },
+      { source: 'CAPITAL', debit: '0', credit: '96180.00' },
       { source: 'SAVINGS-OPENING', debit: '0', credit: '820.25' },
+      { source: 'SHARES-OPENING', debit: '0', credit: '3000.00' },
       { source: 'LOANS', debit: '0', credit: '0' },
     ],
     mapping: [
       { source: 'CASH', glAccountId: accounts.cash, kind: 'ledger' },
       { source: 'CAPITAL', glAccountId: accounts.capital, kind: 'ledger' },
       { source: 'SAVINGS-OPENING', glAccountId: bridge, kind: 'ledger' },
+      { source: 'SHARES-OPENING', glAccountId: shareBridge, kind: 'ledger' },
       { source: 'LOANS', glAccountId: accounts.portfolio, kind: 'subledger' },
     ],
   });
@@ -492,9 +499,185 @@ async function rehearseSavingsOpening(plan, bridge) {
   );
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  plan.openingSavings = result.receipts;
   return {
     accounts: result.receipts.length,
     totalMinor: result.totalMinor,
+    journalRows: journals.length,
+  };
+}
+
+async function rehearseShareOpening(plan, bridgeId) {
+  const { operator, office } = plan;
+  const book = await openingJournalRows(plan.client);
+  const createLedgerAccount = async (name, glCode, type) =>
+    resource(
+      await native(operator, 'POST', 'glaccounts', {
+        name,
+        glCode,
+        type,
+        usage: '1',
+        manualEntriesAllowed: true,
+      }),
+    );
+  const suspenseId = await createLedgerAccount(
+    'Synthetic share suspense',
+    'YP217',
+    '2',
+  );
+  const equityId = await createLedgerAccount(
+    'Synthetic member share capital',
+    'YP311',
+    '3',
+  );
+  const productId = resource(
+    await native(operator, 'POST', 'products/share', {
+      name: 'Synthetic opening shares',
+      shortName: 'YPSH',
+      description: 'Disposable member share migration proof',
+      currencyCode: 'UGX',
+      digitsAfterDecimal: '2',
+      inMultiplesOf: '0',
+      totalShares: '1000',
+      sharesIssued: '1000',
+      unitPrice: '1000',
+      minimumShares: '1',
+      nominalShares: '10',
+      maximumShares: '100',
+      allowDividendCalculationForInactiveClients: false,
+      minimumActivePeriodForDividends: '1',
+      minimumactiveperiodFrequencyType: '0',
+      lockinPeriodFrequency: '1',
+      lockinPeriodFrequencyType: '0',
+      accountingRule: '2',
+      shareReferenceId: bridgeId,
+      shareSuspenseId: suspenseId,
+      shareEquityId: equityId,
+      incomeFromFeeAccountId: plan.accounts.fees,
+      locale: 'en',
+    }),
+  );
+  const [first, second] = plan.openingSavings;
+  const input = {
+    tenant: plan.identifier,
+    namespace: 'synthetic-share-opening',
+    officeId: office,
+    productId,
+    bridgeId,
+    suspenseId,
+    equityId,
+    currency: 'UGX',
+    digits: 2,
+    cutoff: migrationCutoff,
+    unitPrice: '1000',
+    expectedTotalShares: '3',
+    expectedCapitalMinor: '300000',
+    rows: [
+      {
+        sourceRef: 'holdingA',
+        clientId: first.clientId,
+        savingsId: first.savingsId,
+        shares: '2',
+        capital: '2000',
+      },
+      {
+        sourceRef: 'holdingB',
+        clientId: second.clientId,
+        savingsId: second.savingsId,
+        shares: '1',
+        capital: '1000',
+      },
+    ],
+  };
+  const prepared = prepareShareOpening(input);
+  const engine = {
+    tenant: plan.identifier,
+    request: (...args) => native(operator, ...args),
+  };
+  stage = 'apply and read back synthetic share holdings';
+  const result = await importShareOpening(engine, input, prepared.fingerprint);
+  stage = 'verify both native share journal pairs and reconcile share capital';
+  const after = await openingJournalRows(plan.client);
+  assert.deepEqual(after.slice(0, book.length), book);
+  const journals = after.slice(book.length);
+  const shareTransactions = (
+    await plan.client.query(
+      'select id::text, account_id::text account from m_share_account_transactions',
+    )
+  ).rows;
+  assert.equal(shareTransactions.length, result.receipts.length);
+  const expected = result.receipts
+    .flatMap((receipt) => {
+      const transaction = shareTransactions.find(
+        (row) => row.account === receipt.shareId,
+      );
+      assert(transaction);
+      return [
+        [transaction.id, bridgeId, 'debit', receipt.capitalMinor],
+        [transaction.id, suspenseId, 'credit', receipt.capitalMinor],
+        [transaction.id, suspenseId, 'debit', receipt.capitalMinor],
+        [transaction.id, equityId, 'credit', receipt.capitalMinor],
+      ];
+    })
+    .map((row) => JSON.stringify(row))
+    .sort();
+  assert(
+    journals.every(
+      (row) =>
+        row.date === migrationCutoff &&
+        row.office === office &&
+        row.currency === 'UGX' &&
+        row.reversed === false &&
+        row.manual === false,
+    ),
+  );
+  assert.deepEqual(
+    journals
+      .map((row) =>
+        JSON.stringify([
+          row.share,
+          row.account,
+          row.side,
+          fineractMinor(row.amount, 2),
+        ]),
+      )
+      .sort(),
+    expected,
+  );
+  const net = (account) =>
+    after
+      .filter((row) => row.account === account)
+      .reduce(
+        (total, row) =>
+          total +
+          BigInt(fineractMinor(row.amount, 2)) *
+            (row.side === 'debit' ? 1n : -1n),
+        0n,
+      );
+  assert.equal(net(bridgeId), 0n);
+  assert.equal(net(suspenseId), 0n);
+  assert.equal(net(equityId), -BigInt(prepared.totalCapitalMinor));
+  await assert.rejects(
+    () =>
+      importShareOpening(
+        {
+          tenant: engine.tenant,
+          request: (method, ...args) => {
+            assert.equal(method, 'GET');
+            return engine.request(method, ...args);
+          },
+        },
+        input,
+        prepared.fingerprint,
+      ),
+    /Existing share holding/,
+  );
+  assert.deepEqual(await openingJournalRows(plan.client), after);
+  plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  return {
+    holdings: result.receipts.length,
+    shares: result.totalShares,
+    capitalMinor: result.totalCapitalMinor,
     journalRows: journals.length,
   };
 }
@@ -798,9 +981,24 @@ try {
       manualEntriesAllowed: true,
     }),
   );
-  const openingProof = await rehearseOpeningBalances(plans[0], bridge);
+  const shareBridge = resource(
+    await native(plans[0].operator, 'POST', 'glaccounts', {
+      name: 'Synthetic member share migration bridge',
+      glCode: 'YP119',
+      type: '1',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
+  const openingProof = await rehearseOpeningBalances(
+    plans[0],
+    bridge,
+    shareBridge,
+  );
   stage = 'reconcile member savings and native opening journals';
   const savingsOpeningProof = await rehearseSavingsOpening(plans[0], bridge);
+  stage = 'configure synthetic share migration';
+  const shareOpeningProof = await rehearseShareOpening(plans[0], shareBridge);
   assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
     JSON.stringify({
@@ -821,6 +1019,7 @@ try {
         .digest('hex'),
       syntheticOpeningBalanceReconciled: openingProof,
       syntheticSavingsOpeningReconciled: savingsOpeningProof,
+      syntheticShareOpeningReconciled: shareOpeningProof,
       otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,

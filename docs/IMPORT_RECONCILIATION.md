@@ -139,3 +139,28 @@ tenant test. Live operation requires durable execution and recovery evidence,
 approved real source mappings and verified native accounting configuration.
 Overdrawn or inactive savings, historical transactions, loans and shares need
 their own migration workflows.
+
+## Member share opening balances
+
+The share importer accepts reviewed positive whole holdings in one currency at
+a single fixed unit price. It reconciles both the number of shares and the
+paid-up capital to separate source totals. Each source holding must link to an
+active member and that member's existing active savings account. The stable
+source reference is retained in the opening receipt and used to derive the
+native account and external references.
+
+The disposable test credits the dedicated share migration bridge in the
+general-ledger opening. Fineract then debits the bridge and credits share
+suspense when the application is submitted. Approval debits suspense and
+credits members' share capital. The test independently checks these journal
+pairs per native purchase transaction, the zero balances of the bridge and
+suspense accounts, each activated holding and the linked savings balances.
+An existing holding blocks a repeat import.
+
+This version covers fixed-price holdings with matching existing savings
+accounts. Share products with charges or a market-price schedule, historical
+purchases and redemptions, partial payments, and mismatched capital need separate
+migration rules. The bridge mapping is for the controlled cutover only. Before
+using the product for ordinary purchases, the operator must verify the normal
+fund-source mapping and independently reconcile the opening. A hosted worker
+with durable review and interrupted-batch recovery remains required.
