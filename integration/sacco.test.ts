@@ -767,6 +767,103 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
   const startedHold = await rpc('sacco_cash_review_control', hold, manager);
   assert.equal(startedHold.status, 200);
   assert.equal((startedHold.body as { status: string }).status, 'held');
+  const heldCounts = {
+    p_org: org,
+    p_user: '90002',
+    p_version: managerVersion.version,
+    p_teller: '5',
+    p_cashier: '6',
+    p_day: holdDay,
+    p_drawer_staff: '17',
+    p_staff: '18',
+    p_hold: hold.p_id,
+  };
+  const savedSnapshot = {
+    hash: 'f'.repeat(64),
+    currency: 'UGX',
+    subtotal: '60',
+    unresolved: 1,
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_held_cash_review',
+        { ...heldCounts, p_action: 'save', p_snapshot: savedSnapshot },
+        manager,
+      )
+    ).status,
+    200,
+  );
+  const count = {
+    ...heldCounts,
+    p_user: '90001',
+    p_staff: '17',
+    p_action: 'count',
+    p_amount: '64',
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_held_cash_review',
+        { ...count, p_amount: '64.1' },
+        teller,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await rpc('sacco_held_cash_review', count, teller)).status,
+    200,
+  );
+  const blindRead = await rpc(
+    'sacco_held_cash_review',
+    { ...heldCounts, p_action: 'read' },
+    manager,
+  );
+  assert.equal((blindRead.body as { count_minor: unknown }).count_minor, null);
+  const recount = {
+    ...heldCounts,
+    p_action: 'recount',
+    p_amount: '63',
+    p_snapshot: savedSnapshot,
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_held_cash_review',
+        { ...recount, p_staff: '17' },
+        manager,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_held_cash_review',
+        { ...recount, p_snapshot: { ...savedSnapshot, hash: 'e'.repeat(64) } },
+        manager,
+      )
+    ).status,
+    409,
+  );
+  const difference = await rpc('sacco_held_cash_review', recount, manager);
+  assert.equal(difference.status, 200);
+  assert.equal((difference.body as { status: string }).status, 'counts_differ');
+  assert.deepEqual(
+    (await rpc('sacco_held_cash_review', recount, manager)).body,
+    difference.body,
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_held_cash_review',
+        { ...recount, p_amount: '64' },
+        manager,
+      )
+    ).status,
+    409,
+  );
   assert.deepEqual(
     (await rpc('sacco_cash_review_control', hold, manager)).body,
     startedHold.body,
@@ -809,6 +906,10 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
   assert.deepEqual(
     (await rpc('sacco_cash_review_control', hold, manager)).body,
     { status: 'open' },
+  );
+  assert.equal(
+    (await rpc('sacco_held_cash_review', recount, manager)).status,
+    200,
   );
   await db.query(
     "insert into private.sacco_cash_review_hold values($1,$2,$3,$4,'90002','5','6',$5,now()-interval '20 minutes',now()-interval '10 minutes')",

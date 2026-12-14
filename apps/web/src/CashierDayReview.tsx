@@ -114,6 +114,27 @@ export default function CashierDayReview({
       setBusy(false);
     }
   }
+  async function saveFigures() {
+    const id = text(hold['id']);
+    const evidence_hash = text(review?.['held_evidence_hash']);
+    if (!id || !evidence_hash) return;
+    setBusy(true);
+    setError('');
+    setHoldMessage('');
+    try {
+      await api.saccoHeldCashCount(org, teller, cashier, {
+        id,
+        action: 'save',
+        currency,
+        evidence_hash,
+      });
+      setHoldMessage(s.heldFiguresSaved);
+    } catch {
+      setError(s.heldCountError);
+    } finally {
+      setBusy(false);
+    }
+  }
   const confirmed = Array.isArray(review?.['movements'])
     ? review['movements'].map(record)
     : [];
@@ -142,6 +163,15 @@ export default function CashierDayReview({
               onClick={() => void updateHold('release')}
             >
               {s.holdRelease}
+            </button>
+          )}
+          {canControl && review?.['held_evidence_hash'] && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() => void saveFigures()}
+            >
+              {s.saveHeldFigures}
             </button>
           )}
         </div>

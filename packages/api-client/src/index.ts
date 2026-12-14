@@ -404,6 +404,22 @@ export const api = {
       `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/counts`,
       body,
     ),
+  saccoHeldCashCount: (
+    id: string,
+    teller: string,
+    cashier: string,
+    body?: {
+      id: string;
+      action: 'save' | 'count' | 'recount';
+      currency?: string;
+      evidence_hash?: string;
+      amount?: string;
+    },
+  ) =>
+    request<SaccoJson>(
+      `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/day-count`,
+      body,
+    ),
 
   saccoCashiers: (
     id: string,

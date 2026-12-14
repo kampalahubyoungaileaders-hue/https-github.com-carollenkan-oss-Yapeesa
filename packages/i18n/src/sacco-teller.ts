@@ -29,6 +29,29 @@ export const saccoTellerText = {
   holdError:
     'The hold could not be confirmed. Refresh the review to check its status.',
   holdSnapshot: 'These figures were read during this posting hold.',
+  saveHeldFigures: 'Save figures for the cash count',
+  heldFiguresSaved:
+    'Figures saved. The teller can now record their physical count.',
+  heldCountTitle: 'Counts for the saved cashier day',
+  heldCountLoad: 'Check saved figures and counts',
+  heldCountUnavailable:
+    'A manager needs to save the figures during a posting hold.',
+  heldCountAwaiting: 'Waiting for the teller’s physical count.',
+  heldRecountAwaiting: 'Waiting for a different manager’s independent recount.',
+  heldCountEnded: 'The posting hold ended before both counts were recorded.',
+  heldCountAgree: 'The teller’s count and manager’s recount agree.',
+  heldCountDiffer: 'The teller’s count and manager’s recount differ.',
+  heldCountAmount: 'Physical cash you counted',
+  heldCountSubmit: 'Record physical count',
+  heldRecountSubmit: 'Record independent recount',
+  heldCountTeller: 'Teller counted',
+  heldCountManager: 'Manager recounted',
+  heldCountError:
+    'The count could not be confirmed. Check the saved figures and the posting hold.',
+  heldCountChanged:
+    'The figures or posting hold changed. Start a new review before recording a recount.',
+  heldCountOpen:
+    'The day remains open until cash-movement coverage is complete.',
   custody: 'Review cash custody',
   custodyTitle: 'Cash movement custody',
   custodyHelp:

@@ -7,6 +7,8 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   const reads: string[] = [];
   let holdId: string | null = null;
   let failReview = false;
+  let savedFigures = false;
+  let savedRecount = false;
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -24,6 +26,34 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
       expect(body).toEqual({ action: 'release', id: holdId });
       holdId = null;
       return route.fulfill({ json: { status: 'open' } });
+    }
+    if (path.endsWith(`/tellers/7/cashiers/${cashier}/day-count`)) {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        expect(body.id).toBe(holdId);
+        if (body.action === 'save') {
+          expect(body.evidence_hash).toBe('a'.repeat(64));
+          expect(body.currency).toBe('UGX');
+          savedFigures = true;
+        } else {
+          expect(body).toEqual({ id: holdId, action: 'recount', amount: '24' });
+          savedRecount = true;
+        }
+      }
+      expect(savedFigures).toBe(true);
+      return route.fulfill({
+        json: {
+          status: savedRecount ? 'counts_agree' : 'awaiting_recount',
+          hold_id: holdId,
+          currency: 'UGX',
+          digits: 0,
+          expires_at: new Date(Date.now() + 600_000).toISOString(),
+          can_recount: !savedRecount,
+          count_minor: savedRecount ? '24' : null,
+          recount_minor: savedRecount ? '24' : null,
+          closed: false,
+        },
+      });
     }
     expect(route.request().method()).toBe('GET');
     if (path === '/api/session')
@@ -222,6 +252,27 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
   await expect(
     review.getByText('These figures were read during this posting hold.'),
   ).toBeVisible();
+  await review
+    .getByRole('button', { name: 'Save figures for the cash count' })
+    .click();
+  await expect(
+    review.getByText('Figures saved.', { exact: false }),
+  ).toBeVisible();
+  const heldCounts = panel.getByRole('region', {
+    name: 'Counts for the saved cashier day',
+  });
+  await heldCounts
+    .getByRole('button', { name: 'Check saved figures and counts' })
+    .click();
+  await expect(heldCounts.getByText('Teller counted')).toHaveCount(0);
+  await heldCounts.getByLabel('Physical cash you counted').fill('24');
+  await heldCounts
+    .getByRole('button', { name: 'Record independent recount' })
+    .click();
+  await expect(
+    heldCounts.getByText('The teller’s count and manager’s recount agree.'),
+  ).toBeVisible();
+  await expect(heldCounts.getByText('24 UGX', { exact: true })).toHaveCount(2);
   await review.getByRole('button', { name: 'Resume postings' }).click();
   await expect(
     review.getByRole('button', { name: 'Start posting hold' }),

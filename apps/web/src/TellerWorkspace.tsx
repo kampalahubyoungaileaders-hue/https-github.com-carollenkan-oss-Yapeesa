@@ -1,5 +1,6 @@
 import SavedCashCounts from './SavedCashCounts';
 import CashierDayReview from './CashierDayReview';
+import HeldCashCounts from './HeldCashCounts';
 import CashCustody from './CashCustody';
 import { useEffect, useRef, useState } from 'react';
 import CashCountWorksheet from './CashCountWorksheet';
@@ -162,6 +163,15 @@ function Drawer({ org, currency }: { org: string; currency: string }) {
               teller={teller}
               cashier={cashier}
               currency={currency}
+            />
+          )}
+          {(summary['can_review_cash_day'] === true ||
+            summary['can_record_count'] === true) && (
+            <HeldCashCounts
+              key={`${org}/${teller}/${cashier}`}
+              org={org}
+              teller={teller}
+              cashier={cashier}
             />
           )}
           <dl className="sacco-facts">

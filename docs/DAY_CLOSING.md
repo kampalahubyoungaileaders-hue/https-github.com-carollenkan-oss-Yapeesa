@@ -174,10 +174,17 @@ native pending work has drained. Install the report with
 eligible manager permissions. The hold applies to Yapesa admissions. Native
 operators and scheduled jobs still require independent operational controls.
 
-A fresh cashier review can attach a fingerprint to the exact movement evidence
-read while the same hold is active. The partial subtotal still carries its
-coverage limits. The independent physical recount still needs to bind to that
-same snapshot before a final day-close receipt can be issued.
+A head-office manager can save the exact figures and movement fingerprint while
+the posting hold is active. The assigned teller then records the physical count
+on that saved book. A different current manager with an independent native
+employee identity records a recount and the server re-reads the evidence under
+the same hold. Changed figures or an ended hold prevent a new recount. The UI
+keeps the teller's physical amount hidden until the recount is saved.
+
+Both amounts are retained unchanged after the hold ends. The outcome records
+whether the physical counts agree, and differences remain reviewable. Matching
+counts still require complete cash-movement coverage and comparison with the
+authoritative posting balance before a final day-close receipt can be issued.
 
 The admission foundation establishes the common lock; the close orchestrator
 must use it and retain unresolved, in-flight and legacy-unscoped attempts as

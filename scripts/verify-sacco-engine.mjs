@@ -2502,6 +2502,41 @@ try {
     assert.equal(BigInt(await balance()), assignedBefore + 4n);
     const second = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
     assert.equal(second.held_evidence_hash, first.held_evidence_hash);
+    const dayCountPath = holdPath.replace(/day-review$/, 'day-count');
+    const savedBook = await ok('checker', 'POST', dayCountPath, {
+      id: held.id,
+      action: 'save',
+      currency: 'UGX',
+      evidence_hash: first.held_evidence_hash,
+    });
+    assert.equal(savedBook.status, 'awaiting_count');
+    const counting = await ok('maker', 'GET', dayCountPath);
+    assert.equal(counting.can_count, true);
+    assert.equal(counting.subtotal, null);
+    const tellerCount = { id: held.id, action: 'count', amount: '64' };
+    assert.equal(
+      (await ok('maker', 'POST', dayCountPath, tellerCount)).status,
+      'awaiting_recount',
+    );
+    const blind = await ok('checker', 'GET', dayCountPath);
+    assert.equal(blind.can_recount, true);
+    assert.equal(blind.count_minor, null);
+    assert.equal(blind.subtotal, null);
+    const recount = { id: held.id, action: 'recount', amount: '64' };
+    assert.equal(
+      (await call('maker', 'POST', dayCountPath, recount)).statusCode,
+      403,
+    );
+    const verified = await ok('checker', 'POST', dayCountPath, recount);
+    assert.equal(verified.status, 'counts_agree');
+    assert.equal(verified.count_minor, '64');
+    assert.equal(verified.recount_minor, '64');
+    assert.equal(verified.coverage_complete, false);
+    assert.equal(verified.closed, false);
+    assert.deepEqual(
+      await ok('checker', 'POST', dayCountPath, recount),
+      verified,
+    );
     const underlying = Fineract.prototype.request;
     Fineract.prototype.request = function (method, path, body, key) {
       if (
@@ -2535,6 +2570,13 @@ try {
     (await ok('checker', 'GET', `${holdPath}?currency=UGX`)).held_evidence_hash,
     null,
   );
+  const retained = await ok(
+    'maker',
+    'GET',
+    holdPath.replace(/day-review$/, 'day-count'),
+  );
+  assert.equal(retained.status, 'counts_agree');
+  assert.equal(retained.closed, false);
   assert.equal(
     (
       await call(

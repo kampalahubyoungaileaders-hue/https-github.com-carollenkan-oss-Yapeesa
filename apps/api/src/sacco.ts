@@ -849,23 +849,7 @@ export function registerSacco(
     teller: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
     cashier: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
   });
-  async function dayContext(
-    user: StaffIdentity,
-    org: string,
-    teller: string,
-    cashier: string,
-  ) {
-    const { c, assignment, read } = await countContext(
-      user,
-      org,
-      teller,
-      cashier,
-    );
-    if (
-      !c.roles.includes('manager') ||
-      !c.permissions.includes(`READ_${cashierDayReport.name}`)
-    )
-      throw new ApiError(403, 'PERMISSION_DENIED');
+  function dailyDrawer(assignment: unknown) {
     const drawer = object(assignment);
     const day = cashAssignmentDate(drawer['startDate']);
     if (
@@ -873,7 +857,23 @@ export function registerSacco(
       drawer['isFullDay'] !== true
     )
       throw new ApiError(422, 'SACCO_DAILY_ASSIGNMENT_REQUIRED');
-    const staffId = id(drawer['staffId']);
+    return { day, staffId: id(drawer['staffId']) };
+  }
+  async function dayContext(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+    current?: Awaited<ReturnType<typeof countContext>>,
+  ) {
+    const { c, assignment, read } =
+      current ?? (await countContext(user, org, teller, cashier));
+    if (
+      !c.roles.includes('manager') ||
+      !c.permissions.includes(`READ_${cashierDayReport.name}`)
+    )
+      throw new ApiError(403, 'PERMISSION_DENIED');
+    const { day, staffId } = dailyDrawer(assignment);
     let canControl = false;
     if (
       (c.endpoint?.localTest || config?.fineractGatewayOnly) &&
@@ -910,6 +910,63 @@ export function registerSacco(
     const request = c.client.request.bind(c.client);
     return { c, request, day, staffId, canControl, control };
   }
+  async function heldDayReview(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+    currency: string,
+    ctx: Awaited<ReturnType<typeof dayContext>>,
+  ) {
+    const { c, request: engine, day, staffId, canControl, control } = ctx;
+    const before = await control('status');
+    const rows = await readCashierDayRows(
+      engine,
+      c.permissions,
+      cashier,
+      currency,
+    );
+    const review = await reviewCashierDay(
+      { teller, cashier, staff: staffId, currency, day },
+      rows,
+      (items) =>
+        rpc(
+          'sacco_cashier_day_evidence',
+          {
+            p_org: org,
+            p_user: c.userId,
+            p_teller: teller,
+            p_cashier: cashier,
+            p_staff: staffId,
+            p_day: day,
+            p_items: items,
+          },
+          user,
+        ),
+    );
+    const pending =
+      canControl && before['status'] === 'held'
+        ? await readCashPostingQueue(engine, c.permissions)
+        : null;
+    const after = await control('status');
+    const heldSnapshot =
+      pending === '0' &&
+      after['status'] === 'held' &&
+      before['id'] === after['id'];
+    return {
+      ...review,
+      evidence_available: true,
+      hold: after,
+      can_control_hold: canControl,
+      held_evidence_hash: heldSnapshot
+        ? createHash('sha256')
+            .update(
+              canonical([org, c.version, after['id'], review.evidence_hash]),
+            )
+            .digest('hex')
+        : null,
+    };
+  }
   app.get<{
     Params: { id: string; teller: string; cashier: string };
     Querystring: { currency: string };
@@ -929,75 +986,19 @@ export function registerSacco(
       const user = await authorise(request, reply);
       const { id: org, teller, cashier } = request.params;
       const { currency } = request.query;
-      const {
-        c,
-        request: engine,
-        day,
-        staffId,
-        canControl,
-        control,
-      } = await dayContext(user, org, teller, cashier);
-      const before = await control('status');
+      const ctx = await dayContext(user, org, teller, cashier);
       try {
-        const rows = await readCashierDayRows(
-          engine,
-          c.permissions,
-          cashier,
-          currency,
-        );
-        const review = await reviewCashierDay(
-          { teller, cashier, staff: staffId, currency, day },
-          rows,
-          (items) =>
-            rpc(
-              'sacco_cashier_day_evidence',
-              {
-                p_org: org,
-                p_user: c.userId,
-                p_teller: teller,
-                p_cashier: cashier,
-                p_staff: staffId,
-                p_day: day,
-                p_items: items,
-              },
-              user,
-            ),
-        );
-        const pending =
-          canControl && before['status'] === 'held'
-            ? await readCashPostingQueue(engine, c.permissions)
-            : null;
-        const after = await control('status');
-        const heldSnapshot =
-          pending === '0' &&
-          after['status'] === 'held' &&
-          before['id'] === after['id'];
-        return {
-          ...review,
-          evidence_available: true,
-          hold: after,
-          can_control_hold: canControl,
-          held_evidence_hash: heldSnapshot
-            ? createHash('sha256')
-                .update(
-                  canonical([
-                    org,
-                    c.version,
-                    after['id'],
-                    review.evidence_hash,
-                  ]),
-                )
-                .digest('hex')
-            : null,
-        };
+        return await heldDayReview(user, org, teller, cashier, currency, ctx);
       } catch (error) {
-        if (!canControl || before['status'] !== 'held') throw error;
+        if (!ctx.canControl) throw error;
+        const hold = await ctx.control('status');
+        if (hold['status'] !== 'held') throw error;
         // A report can fail while the posting hold is still active. Keep the
         // scoped manager's release control available without any stale figures.
         return {
-          day,
+          day: ctx.day,
           currency,
-          hold: await control('status'),
+          hold,
           can_control_hold: true,
           evidence_available: false,
           coverage_complete: false,
@@ -1051,6 +1052,142 @@ export function registerSacco(
       }
       await control('release', reference);
       return { status: 'unsettled' };
+    },
+  );
+  async function heldCountContext(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+  ) {
+    const native = await countContext(user, org, teller, cashier);
+    const { c, assignment } = native;
+    const { day, staffId } = dailyDrawer(assignment);
+    const heldCount = (args: Record<string, unknown>) =>
+      rpc(
+        'sacco_held_cash_review',
+        {
+          p_org: org,
+          p_user: c.userId,
+          p_version: c.version,
+          p_teller: teller,
+          p_cashier: cashier,
+          p_day: day,
+          p_drawer_staff: staffId,
+          p_staff: typeof c.staffId === 'string' ? c.staffId : null,
+          ...args,
+        },
+        user,
+      );
+    return { native, heldCount };
+  }
+  app.get<{ Params: { id: string; teller: string; cashier: string } }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/day-count',
+    {
+      schema: {
+        params: countParams,
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      const { id: org, teller, cashier } = request.params;
+      const { heldCount } = await heldCountContext(user, org, teller, cashier);
+      return heldCount({ p_action: 'read' });
+    },
+  );
+  app.post<{
+    Params: { id: string; teller: string; cashier: string };
+    Body: {
+      id: string;
+      action: 'save' | 'count' | 'recount';
+      amount?: string;
+      currency?: string;
+      evidence_hash?: string;
+    };
+  }>(
+    '/api/saccos/:id/tellers/:teller/cashiers/:cashier/day-count',
+    {
+      config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
+      schema: {
+        params: countParams,
+        body: obj(
+          {
+            id: uuid,
+            action: { type: 'string', enum: ['save', 'count', 'recount'] },
+            amount: {
+              type: 'string',
+              pattern: '^(0|[1-9][0-9]{0,18})(\\.[0-9]{1,6})?$',
+            },
+            currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+            evidence_hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+          ['id', 'action'],
+        ),
+        response: { 200: nativeSchema, ...errors },
+      },
+    },
+    async (request, reply) => {
+      const user = await authorise(request, reply);
+      const { id: org, teller, cashier } = request.params;
+      const b = request.body;
+      const { native, heldCount } = await heldCountContext(
+        user,
+        org,
+        teller,
+        cashier,
+      );
+      const args = { p_action: b.action, p_hold: b.id };
+      if (b.action !== 'save') {
+        if (
+          b.amount === undefined ||
+          b.currency !== undefined ||
+          b.evidence_hash !== undefined
+        )
+          throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+        if (b.action === 'count')
+          return heldCount({ ...args, p_amount: b.amount });
+      } else if (!b.currency || !b.evidence_hash || b.amount !== undefined) {
+        throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+      }
+      const ctx = await dayContext(user, org, teller, cashier, native);
+      if (!ctx.canControl) throw new ApiError(403, 'PERMISSION_DENIED');
+      let currency = b.currency;
+      let expectedHash = b.evidence_hash;
+      if (b.action === 'recount') {
+        const existing = object(
+          await heldCount({ p_action: 'read', p_hold: b.id }),
+        );
+        if (
+          ['counts_agree', 'counts_differ'].includes(String(existing['status']))
+        )
+          return heldCount({ ...args, p_amount: b.amount });
+        if (existing['can_recount'] !== true)
+          throw new ApiError(409, 'SACCO_HELD_COUNT_UNAVAILABLE');
+        currency = textField(existing, 'currency');
+        expectedHash = textField(existing, 'evidence_hash');
+      }
+      const review = await heldDayReview(
+        user,
+        org,
+        teller,
+        cashier,
+        currency!,
+        ctx,
+      );
+      const hash = review.held_evidence_hash;
+      if (!hash || review.hold['id'] !== b.id || hash !== expectedHash)
+        throw new ApiError(409, 'SACCO_CASH_COUNT_CHANGED');
+      return heldCount({
+        ...args,
+        p_snapshot: {
+          hash,
+          currency,
+          subtotal: review.confirmed_subtotal,
+          unresolved: review.unresolved.length,
+        },
+        ...(b.action === 'recount' ? { p_amount: b.amount } : {}),
+      });
     },
   );
   app.get<{
