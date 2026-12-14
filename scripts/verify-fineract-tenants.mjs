@@ -297,12 +297,17 @@ async function rehearseOpeningBalances(plan) {
 
   // Only one dispatch in the lifetime of this random tenant. Native opening
   // balance commands can reverse previous journals, so never retry a write.
+  // Fineract 1.12 stores idempotency keys in VARCHAR(50). Encode the full
+  // digest in 43 base64url characters to preserve its identity.
+  const idempotencyKey = Buffer.from(opening.fingerprint, 'hex').toString(
+    'base64url',
+  );
   const result = await native(
     operator,
     'POST',
     'journalentries?command=defineOpeningBalance',
     opening.journal,
-    `opening-${opening.fingerprint}`,
+    idempotencyKey,
   );
   const rows = await openingJournalRows(plan.client);
   const proof = verifyOpeningJournal(opening, result.transactionId, rows);
