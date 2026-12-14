@@ -72,6 +72,7 @@ function errorText(error: unknown) {
       );
     if (error.code === 'FINERACT_OUTCOME_UNCERTAIN') return s.uncertain;
     if (error.code === 'SACCO_CASH_REVIEW_HELD') return s.cashReviewHeld;
+    if (error.code === 'SACCO_POSTING_CUTOFF') return s.postingCutoff;
     if (error.code === 'FINERACT_NOT_CONFIGURED') return s.unavailable;
     if (error.code === 'FINERACT_APPROVAL_CONTROLS_REQUIRED')
       return s.controlHelp;

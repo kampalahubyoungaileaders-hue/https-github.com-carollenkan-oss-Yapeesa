@@ -72,6 +72,7 @@ export class Backend {
           : '';
       if (path.startsWith('/rest/v1/rpc/sacco_')) {
         if (code === 'PT423') throw new ApiError(409, 'SACCO_CASH_REVIEW_HELD');
+        if (code === 'PT409') throw new ApiError(409, 'SACCO_POSTING_CUTOFF');
         if (code === '42501') throw new ApiError(403, 'PERMISSION_DENIED');
         if (code === '23505')
           throw new ApiError(409, 'SACCO_REFERENCE_CONFLICT');

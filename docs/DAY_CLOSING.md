@@ -228,3 +228,24 @@ to make a physical count match.
 
 Native source inspection establishes these constraints. It is not a substitute
 for full cash-path coverage, actual close orchestration and close acceptance tests.
+
+### Preserve signed-off posting periods
+
+A private, append-only institution cutoff enforces an effective-date boundary
+on new gateway admissions. Its insertion shares the posting transaction lock.
+The guard reads the saved scope in the same transaction that reserves the
+posting, including claims through older RPCs. It rejects a posting on or
+before the cutoff and rolls back its reservation. Existing results can
+still be read or replayed without re-dispatch.
+
+For native approval, the guard resolves the immutable maker receipt and uses
+the maker's posting date. Scoped native rejection remains available because
+it does not execute the pending transaction. The guard currently recognizes
+the dated deposit, withdrawal, disbursement, repayment, allocation and return
+paths. It rejects operations with unverified financial dates once a cutoff
+is set. Classify the remaining paths before enabling the cutoff in production.
+
+The cutoff has no staff write endpoint. The final close service must insert it
+in the same locked transaction as the institution's verified closing evidence,
+after draining pending and uncertain items and checking native posting
+isolation. A single drawer count cannot establish an institution-wide cutoff.

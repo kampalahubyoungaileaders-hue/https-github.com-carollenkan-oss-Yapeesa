@@ -2917,6 +2917,153 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     ).rows[0].count,
     '0',
   );
+  // Only the disposable owner may install a cutoff in this fixture. All
+  // posting attempts below go through the same RPCs used by the gateway.
+  const cutoffArgs = { ...args, p_user: '88' };
+  const calendar = (
+    await db.query(
+      `select to_char((clock_timestamp() at time zone time_zone)::date-1,'YYYY-MM-DD') prior,
+              to_char((clock_timestamp() at time zone time_zone)::date,'YYYY-MM-DD') current
+       from public.organisation where id=$1`,
+      [org],
+    )
+  ).rows[0] as { prior: string; current: string };
+  const pendingMaker = async (day: string, nativeId: string) => {
+    const ref = v7();
+    const attempt = {
+      ...cutoffArgs,
+      p_request: ref,
+      p_scope: {
+        office: '1',
+        staff: '17',
+        record: '42',
+        dates: { transactionDate: day },
+      },
+    };
+    const prepared = await rpc('sacco_prepare_scoped', attempt, teller);
+    assert.equal(prepared.status, 200, JSON.stringify(prepared.body));
+    const finished = await rpc(
+      'sacco_finish',
+      {
+        p_org: org,
+        p_request: ref,
+        p_status: 'succeeded',
+        p_result: { command_id: nativeId, status: 'awaiting_checker' },
+      },
+      teller,
+    );
+    assert.equal(finished.status, 200);
+    return attempt;
+  };
+  const preceding = await pendingMaker(calendar.prior, '998191');
+  await pendingMaker(calendar.current, '998192');
+  await db.query(
+    'insert into private.sacco_posting_cutoff(organisation_id,through_day,evidence_hash) values($1,$2,$3)',
+    [org, calendar.prior, 'a'.repeat(64)],
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select has_table_privilege('authenticated','private.sacco_posting_cutoff','INSERT') insert_allowed",
+      )
+    ).rows[0].insert_allowed,
+    false,
+  );
+  await assert.rejects(
+    db.query(
+      'update private.sacco_posting_cutoff set evidence_hash=evidence_hash where organisation_id=$1',
+      [org],
+    ),
+    { code: '55000' },
+  );
+  const postToClosedDate = { ...preceding, p_request: v7() };
+  const blockedBackdate = await rpc(
+    'sacco_prepare_scoped',
+    postToClosedDate,
+    teller,
+  );
+  assert.equal(blockedBackdate.status, 409);
+  assert.equal((blockedBackdate.body as { code: string }).code, 'PT409');
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::text n from private.fineract_command where request_id=$1',
+        [postToClosedDate.p_request],
+      )
+    ).rows[0].n,
+    '0',
+    'A blocked posting must roll back the command reservation',
+  );
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', preceding, teller)).status,
+    200,
+    'Replaying an already saved receipt never dispatches again',
+  );
+  assert.equal(
+    (await rpc('sacco_prepare', { ...cutoffArgs, p_request: v7() }, teller))
+      .status,
+    409,
+    'Old unscoped claims must not bypass a cutoff',
+  );
+  const approval = {
+    ...cutoffArgs,
+    p_request: v7(),
+    p_user: '90002',
+    p_operation: 'checker.approve',
+    p_scope: { record: '998191', dates: { transactionDate: calendar.current } },
+  };
+  assert.equal(
+    (await rpc('sacco_prepare_scoped', approval, manager)).status,
+    409,
+    'An approval must use the original maker date even if a later date is supplied',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_prepare_scoped',
+        {
+          ...approval,
+          p_request: v7(),
+          p_scope: { record: '998192', dates: {} },
+        },
+        manager,
+      )
+    ).status,
+    200,
+    'The posting cutoff must allow a proven later approval',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_prepare_scoped',
+        {
+          ...approval,
+          p_request: v7(),
+          p_operation: 'checker.reject',
+          p_scope: { record: '998191', dates: {} },
+        },
+        manager,
+      )
+    ).status,
+    200,
+    'Staff can reject a pending command without posting it',
+  );
+  assert.equal(
+    (
+      await rpc(
+        'sacco_prepare_scoped',
+        {
+          ...cutoffArgs,
+          p_request: v7(),
+          p_operation: 'savings.undo',
+          p_scope: { record: '42', sub_record: '4', dates: {} },
+        },
+        teller,
+      )
+    ).status,
+    409,
+    'An unverified reversal date must remain blocked',
+  );
 });
 test.after(async () => {
   await app.close();
