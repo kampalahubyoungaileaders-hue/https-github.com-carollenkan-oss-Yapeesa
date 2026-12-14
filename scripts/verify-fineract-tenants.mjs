@@ -133,6 +133,7 @@ async function ready() {
   }
   throw new Error(`Native tenant migrations did not become ready at ${stage}`);
 }
+const migrationCutoff = '2026-11-02';
 const terms = {
   currencyCode: 'UGX',
   digitsAfterDecimal: '0',
@@ -279,7 +280,7 @@ async function rehearseOpeningBalances(plan, bridge) {
     contraId,
     currencyCode: terms.currencyCode,
     digits: 2,
-    transactionDate: '2026-11-01',
+    transactionDate: migrationCutoff,
     controls: { debitMinor: '10000025', creditMinor: '10000025' },
     balances: [
       { source: 'CASH', debit: '100000.25', credit: '0' },
@@ -334,6 +335,15 @@ async function rehearseSavingsOpening(plan, bridge) {
       manualEntriesAllowed: true,
     }),
   );
+  const transferSuspense = resource(
+    await native(operator, 'POST', 'glaccounts', {
+      name: 'Synthetic savings transfer suspense',
+      glCode: 'YP216',
+      type: '2',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
   const paymentTypeId = resource(
     await native(operator, 'POST', 'paymenttypes', {
       name: 'Synthetic savings opening only',
@@ -359,7 +369,7 @@ async function rehearseSavingsOpening(plan, bridge) {
       allowOverdraft: false,
       savingsReferenceAccountId: accounts.cash,
       savingsControlAccountId: liability,
-      transfersInSuspenseAccountId: accounts.suspense,
+      transfersInSuspenseAccountId: transferSuspense,
       interestOnSavingsAccountId: accounts.expense,
       incomeFromFeeAccountId: accounts.fees,
       incomeFromPenaltyAccountId: accounts.penalties,
@@ -372,25 +382,8 @@ async function rehearseSavingsOpening(plan, bridge) {
       ],
     }),
   );
-  const cutoff = '2026-11-01';
-  const members = [];
-  for (const name of ['Alpha', 'Beta']) {
-    members.push(
-      resource(
-        await native(operator, 'POST', 'clients', {
-          officeId: office,
-          legalFormId: '1',
-          firstname: 'Synthetic',
-          lastname: name,
-          active: true,
-          activationDate: cutoff,
-          submittedOnDate: cutoff,
-          dateFormat: 'yyyy-MM-dd',
-          locale: 'en',
-        }),
-      ),
-    );
-  }
+  const { members } = plan;
+  const cutoff = migrationCutoff;
   const input = {
     tenant: plan.identifier,
     namespace: 'synthetic-savings-opening',
@@ -673,6 +666,26 @@ try {
       isSelfServiceUser: false,
       passwordNeverExpires: true,
     });
+    if (index === 0) {
+      plan.members = [];
+      for (const name of ['Alpha', 'Beta']) {
+        plan.members.push(
+          resource(
+            await native(operator, 'POST', 'clients', {
+              officeId: office,
+              legalFormId: '1',
+              firstname: 'Synthetic',
+              lastname: name,
+              active: true,
+              activationDate: migrationCutoff,
+              submittedOnDate: migrationCutoff,
+              dateFormat: 'yyyy-MM-dd',
+              locale: 'en',
+            }),
+          ),
+        );
+      }
+    }
     await native(operator, 'PUT', `configurations/${applied.makerCheckerId}`, {
       enabled: true,
     });

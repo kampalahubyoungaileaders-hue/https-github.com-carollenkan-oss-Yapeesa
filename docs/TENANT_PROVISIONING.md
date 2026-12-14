@@ -10,7 +10,7 @@ an HTTP provisioning service or a hosted onboarding release.
 FINERACT_LOCAL_TENANT_PROOF=1 node --env-file=.env --import tsx scripts/verify-fineract-tenants.mjs
 ```
 
-Run after the local stack's existing financial and recovery checks. It requires
+Run after the pinned local Fineract service is ready. It requires
 the exact `yapesa-fineract` Compose database, generated development credentials and
 loopback engine. There is no hosted URL, customer-file or existing-tenant option.
 
@@ -33,7 +33,8 @@ loopback engine. There is no hosted URL, customer-file or existing-tenant option
    account must read its own tenant and fail authentication in the other tenant.
    A valid database login must also be denied connection to the other database.
 6. Confirm both ledgers start empty. Post and reconcile a synthetic opening
-   journal in the first tenant and confirm the second remains empty. See
+   journal and member savings deposits in the first tenant, then confirm the
+   second remains empty. See
    [the opening-balance rehearsal](IMPORT_RECONCILIATION.md#general-ledger-opening-balances).
    Cleanup pauses the engine and removes only this run's random test databases,
    configuration and roles. It checks the full journal rows against the
