@@ -112,3 +112,30 @@ debit and credit in the clearing account. It also verifies that the sibling
 tenant ledger stays empty. The preparation command runs without Fineract
 credentials and makes zero journal writes. Live migration still requires
 approved source records, a linked subledger import, and hosted acceptance.
+
+## Member savings opening balances
+
+The savings importer accepts a reviewed batch for one tenant, office, savings
+product, currency and cutoff. Each row carries an existing native member ID,
+a stable source-account reference, an approved `active` status and a nonnegative
+decimal balance. A separate source-control total must match in integer minor
+units. Reuse the same source namespace for repeated exports from the same
+institution. The native external account ID derives from that namespace and
+source reference, independent of the cutoff and newly assigned native IDs.
+
+The test stages any pre-existing savings liability as a credit to a dedicated
+migration bridge account in the general-ledger opening. It then posts the
+member-level balances through the product's dedicated migration payment type.
+This debits the bridge and credits savings liabilities. The test independently
+checks both journal sides for each deposit and verifies the bridge closes to
+zero. Ordinary payment types continue to use their configured accounts.
+
+Fineract must return the reviewed member, product and exact balance, with one
+matching opening transaction for a positive balance. Zero-balance accounts use
+no deposit. The importer stops on a conflicting account reference or an
+uncertain write. An operator must reconcile any partially applied batch from
+native records before continuing. The importer currently runs in the disposable
+tenant test. Live operation requires durable execution and recovery evidence,
+approved real source mappings and verified native accounting configuration.
+Overdrawn or inactive savings, historical transactions, loans and shares need
+their own migration workflows.

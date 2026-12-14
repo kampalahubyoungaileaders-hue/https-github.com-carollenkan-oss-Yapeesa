@@ -13,6 +13,10 @@ import {
   planOpeningBalances,
   verifyOpeningJournal,
 } from '../apps/api/src/opening-balances.ts';
+import {
+  importSavingsOpening,
+  prepareSavingsOpening,
+} from '../apps/api/src/savings-opening-import.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
 // Phase 5 operator spike. Only fresh randomly named tenants in the exact local
@@ -248,12 +252,13 @@ async function openingJournalRows(client) {
     select id::text, account_id::text account, office_id::text office,
       currency_code currency, entry_date::text "date", transaction_id "transaction",
       case type_enum when 2 then 'debit' when 1 then 'credit' end side,
-      amount::text, manual_entry manual, reversed, to_jsonb(j)::text snapshot
+      amount::text, manual_entry manual, reversed, savings_transaction_id::text savings,
+      to_jsonb(j)::text snapshot
     from acc_gl_journal_entry j order by j.id
   `)
   ).rows;
 }
-async function rehearseOpeningBalances(plan) {
+async function rehearseOpeningBalances(plan, bridge) {
   const { operator, office, accounts } = plan;
   const contraId = resource(
     await native(operator, 'POST', 'glaccounts', {
@@ -278,12 +283,14 @@ async function rehearseOpeningBalances(plan) {
     controls: { debitMinor: '10000025', creditMinor: '10000025' },
     balances: [
       { source: 'CASH', debit: '100000.25', credit: '0' },
-      { source: 'CAPITAL', debit: '0', credit: '100000.25' },
+      { source: 'CAPITAL', debit: '0', credit: '99180.00' },
+      { source: 'SAVINGS-OPENING', debit: '0', credit: '820.25' },
       { source: 'LOANS', debit: '0', credit: '0' },
     ],
     mapping: [
       { source: 'CASH', glAccountId: accounts.cash, kind: 'ledger' },
       { source: 'CAPITAL', glAccountId: accounts.capital, kind: 'ledger' },
+      { source: 'SAVINGS-OPENING', glAccountId: bridge, kind: 'ledger' },
       { source: 'LOANS', glAccountId: accounts.portfolio, kind: 'subledger' },
     ],
   });
@@ -313,6 +320,190 @@ async function rehearseOpeningBalances(plan) {
   const proof = verifyOpeningJournal(opening, result.transactionId, rows);
   plan.expectedOpeningJournals = rows.map((row) => row.snapshot);
   return proof;
+}
+
+async function rehearseSavingsOpening(plan, bridge) {
+  const { operator, office, accounts } = plan;
+  const book = await openingJournalRows(plan.client);
+  const liability = resource(
+    await native(operator, 'POST', 'glaccounts', {
+      name: 'Synthetic member savings liability',
+      glCode: 'YP215',
+      type: '2',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
+  const paymentTypeId = resource(
+    await native(operator, 'POST', 'paymenttypes', {
+      name: 'Synthetic savings opening only',
+      isCashPayment: false,
+      position: '1',
+    }),
+  );
+  const productId = resource(
+    await native(operator, 'POST', 'savingsproducts', {
+      name: 'Synthetic migration savings',
+      shortName: 'YPSO',
+      currencyCode: 'UGX',
+      digitsAfterDecimal: '2',
+      inMultiplesOf: '0',
+      nominalAnnualInterestRate: '0',
+      interestCompoundingPeriodType: '1',
+      interestPostingPeriodType: '4',
+      interestCalculationType: '1',
+      interestCalculationDaysInYearType: '365',
+      accountingRule: '2',
+      minRequiredOpeningBalance: '0',
+      withdrawalFeeForTransfers: false,
+      allowOverdraft: false,
+      savingsReferenceAccountId: accounts.cash,
+      savingsControlAccountId: liability,
+      transfersInSuspenseAccountId: accounts.suspense,
+      interestOnSavingsAccountId: accounts.expense,
+      incomeFromFeeAccountId: accounts.fees,
+      incomeFromPenaltyAccountId: accounts.penalties,
+      overdraftPortfolioControlId: accounts.cash,
+      incomeFromInterestId: accounts.interest,
+      writeOffAccountId: accounts.expense,
+      locale: 'en',
+      paymentChannelToFundSourceMappings: [
+        { paymentTypeId, fundSourceAccountId: bridge },
+      ],
+    }),
+  );
+  const cutoff = '2026-11-01';
+  const members = [];
+  for (const name of ['Alpha', 'Beta']) {
+    members.push(
+      resource(
+        await native(operator, 'POST', 'clients', {
+          officeId: office,
+          legalFormId: '1',
+          firstname: 'Synthetic',
+          lastname: name,
+          active: true,
+          activationDate: cutoff,
+          submittedOnDate: cutoff,
+          dateFormat: 'yyyy-MM-dd',
+          locale: 'en',
+        }),
+      ),
+    );
+  }
+  const input = {
+    tenant: plan.identifier,
+    namespace: 'synthetic-savings-opening',
+    officeId: office,
+    productId,
+    paymentTypeId,
+    bridgeId: bridge,
+    liabilityId: liability,
+    currency: 'UGX',
+    digits: 2,
+    cutoff,
+    expectedTotalMinor: '82025',
+    rows: [
+      {
+        sourceRef: 'refA',
+        clientId: members[0],
+        status: 'active',
+        amount: '775.15',
+      },
+      {
+        sourceRef: 'refB',
+        clientId: members[1],
+        status: 'active',
+        amount: '45.10',
+      },
+      {
+        sourceRef: 'refC',
+        clientId: members[1],
+        status: 'active',
+        amount: '0.00',
+      },
+    ],
+  };
+  const prepared = prepareSavingsOpening(input);
+  const engine = {
+    tenant: plan.identifier,
+    request: (...args) => native(operator, ...args),
+  };
+  const result = await importSavingsOpening(
+    engine,
+    input,
+    prepared.fingerprint,
+  );
+  const after = await openingJournalRows(plan.client);
+  assert.deepEqual(after.slice(0, book.length), book);
+  const journals = after.slice(book.length);
+  const expected = result.receipts
+    .flatMap((receipt) =>
+      receipt.transactionId
+        ? [
+            [receipt.transactionId, bridge, 'debit', receipt.balanceMinor],
+            [receipt.transactionId, liability, 'credit', receipt.balanceMinor],
+          ]
+        : [],
+    )
+    .map((row) => JSON.stringify(row))
+    .sort();
+  assert(
+    journals.every(
+      (row) =>
+        row.date === cutoff &&
+        row.office === office &&
+        row.currency === 'UGX' &&
+        row.reversed === false &&
+        row.manual === false,
+    ),
+  );
+  assert.deepEqual(
+    journals
+      .map((row) =>
+        JSON.stringify([
+          row.savings,
+          row.account,
+          row.side,
+          fineractMinor(row.amount, 2),
+        ]),
+      )
+      .sort(),
+    expected,
+  );
+  const bridgeNet = after
+    .filter((row) => row.account === bridge)
+    .reduce(
+      (sum, row) =>
+        sum +
+        BigInt(fineractMinor(row.amount, 2)) *
+          (row.side === 'debit' ? 1n : -1n),
+      0n,
+    );
+  assert.equal(bridgeNet, 0n);
+  // Verify a replay cannot dispatch anything. Compare the whole ledger as well.
+  await assert.rejects(
+    () =>
+      importSavingsOpening(
+        {
+          tenant: engine.tenant,
+          request: (method, ...args) => {
+            assert.equal(method, 'GET');
+            return engine.request(method, ...args);
+          },
+        },
+        input,
+        prepared.fingerprint,
+      ),
+    /Existing savings import reference/,
+  );
+  assert.deepEqual(await openingJournalRows(plan.client), after);
+  plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  return {
+    accounts: result.receipts.length,
+    totalMinor: result.totalMinor,
+    journalRows: journals.length,
+  };
 }
 
 try {
@@ -583,7 +774,18 @@ try {
     );
   }
   stage = 'reconcile native opening balances in the first disposable tenant';
-  const openingProof = await rehearseOpeningBalances(plans[0]);
+  const bridge = resource(
+    await native(plans[0].operator, 'POST', 'glaccounts', {
+      name: 'Synthetic savings import bridge',
+      glCode: 'YP118',
+      type: '1',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
+  const openingProof = await rehearseOpeningBalances(plans[0], bridge);
+  stage = 'reconcile member savings and native opening journals';
+  const savingsOpeningProof = await rehearseSavingsOpening(plans[0], bridge);
   assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
     JSON.stringify({
@@ -603,6 +805,7 @@ try {
         .update(JSON.stringify(lenderTemplate))
         .digest('hex'),
       syntheticOpeningBalanceReconciled: openingProof,
+      syntheticSavingsOpeningReconciled: savingsOpeningProof,
       otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,
