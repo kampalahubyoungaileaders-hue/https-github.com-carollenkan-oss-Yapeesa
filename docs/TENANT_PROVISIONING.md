@@ -32,9 +32,13 @@ loopback engine. There is no hosted URL, customer-file or existing-tenant option
 5. Use overlapping native client IDs with different synthetic profiles. Each staff
    account must read its own tenant and fail authentication in the other tenant.
    A valid database login must also be denied connection to the other database.
-6. Confirm that no financial journals were created. Cleanup pauses the engine,
-   removes only this run's random test configuration/databases/roles, and restarts
-   the original service. Cleanup refuses to delete unexpected financial entries.
+6. Confirm both ledgers start empty. Post and reconcile a synthetic opening
+   journal in the first tenant and confirm the second remains empty. See
+   [the opening-balance rehearsal](IMPORT_RECONCILIATION.md#general-ledger-opening-balances).
+   Cleanup pauses the engine and removes only this run's random test databases,
+   configuration and roles. It checks the full journal rows against the
+   verified synthetic entries before dropping the first database and requires
+   an empty ledger in the second, then restarts the original service.
 
 The template in `infra/templates/lender-v1.json` defines configuration structure,
 account classifications and role permissions. The product builder requires explicit
