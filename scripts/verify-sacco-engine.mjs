@@ -2825,16 +2825,15 @@ try {
   }
   stage = 'single-drawer closing receipt, exact counts and posting cutoff';
   const closingDay = iso(-1);
-  const closingAssignment = await execute(
-    'cashier.assign',
-    {
-      staffId: maker.staffId,
-      startDate: closingDay,
-      endDate: closingDay,
-      isFullDay: 'true',
-    },
-    tellerId,
-  );
+  // The maker has already returned to the teller-only role. Provision the
+  // isolated historical assignment through the fixture's native administrator.
+  await native(root, 'POST', `tellers/${tellerId}/cashiers`, {
+    staffId: maker.staffId,
+    startDate: closingDay,
+    endDate: closingDay,
+    isFullDay: true,
+    ...apiDate,
+  });
   const dateKey = closingDay.replaceAll('-', '');
   const closingAssignments = await native(
     maker.client,
@@ -2843,7 +2842,7 @@ try {
   );
   const closingCashier = cashierFor(
     maker.staffId,
-    closingAssignment,
+    undefined,
     closingAssignments.cashiers,
   );
   const closingPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${closingCashier}/day-review`;
