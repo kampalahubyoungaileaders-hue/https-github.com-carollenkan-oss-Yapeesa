@@ -138,7 +138,7 @@ function Dialog({
     </dialog>
   );
 }
-export default function App() {
+export default function App({ sampleOnly = false }: { sampleOnly?: boolean }) {
   const [session, setSession] = useState(loadDemo);
   const [page, setPage] = useState<Page>(readPage);
   const [groupId, setGroupId] = useState('umoja');
@@ -434,9 +434,11 @@ export default function App() {
             <Icon name="reset" size={16} />
             {t('resetDemo')}
           </button>
-          <a className="button open-saved" href="#live">
-            {t('openSaved')}
-          </a>
+          {!sampleOnly && (
+            <a className="button open-saved" href="#live">
+              {t('openSaved')}
+            </a>
+          )}
           <p className="powered">{t('poweredBy')}</p>
         </div>
       </aside>
