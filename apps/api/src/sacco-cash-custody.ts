@@ -116,7 +116,8 @@ export const cashCloseReport = {
  union
  select gl_account_id from acc_product_mapping where product_type in (1,2,4) and financial_account_type=1
 )
-select cast((select count(*) from m_cashiers c where c.start_date<=d.business_day and c.end_date>=d.business_day) as varchar) drawers,
+select cast((select count(*) from m_cashiers c where (c.start_date is null or c.start_date<=d.business_day)
+   and (c.end_date is null or c.end_date>=d.business_day)) as varchar) drawers,
  cast((select count(*) from m_office o where not exists (
    select 1 from acc_gl_closure l where l.office_id=o.id and l.is_deleted=false and l.closing_date>=d.business_day
  )) as varchar) open_offices,
