@@ -2853,14 +2853,18 @@ try {
     id: v7(),
   });
   assert.equal(closeHold.status, 'held');
-  const evidence = await ok('checker', 'GET', `${closingPath}?currency=UGX`);
-  assert.equal(evidence.confirmed_subtotal, '0');
-  assert.deepEqual(evidence.unresolved, []);
+  const closeEvidence = await ok(
+    'checker',
+    'GET',
+    `${closingPath}?currency=UGX`,
+  );
+  assert.equal(closeEvidence.confirmed_subtotal, '0');
+  assert.deepEqual(closeEvidence.unresolved, []);
   const close = {
     action: 'close',
     id: closeHold.id,
     currency: 'UGX',
-    evidence_hash: evidence.held_evidence_hash,
+    evidence_hash: closeEvidence.held_evidence_hash,
   };
   assert.equal(
     (await call('checker', 'POST', closingPath, close)).statusCode,
