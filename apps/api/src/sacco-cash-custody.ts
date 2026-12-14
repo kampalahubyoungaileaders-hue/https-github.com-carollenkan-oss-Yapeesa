@@ -105,9 +105,17 @@ export function allowedCashierDayReport(permissions: string[]) {
     permissions.includes(`READ_${name}`),
   );
 }
-export const cashCloseReport = {
-  name: 'Yapesa Cash Close Evidence v1',
-  sql: `with root_office as (
+function cashCloseSql(inventory: boolean) {
+  const drawerScope = `(c.start_date is null or c.start_date<=d.business_day)
+   and (c.end_date is null or c.end_date>=d.business_day)`;
+  const drawers = inventory
+    ? `cast(coalesce((select jsonb_agg(to_jsonb(a) order by a.cashier) from (
+      select c.id::text cashier,c.teller_id::text teller,c.staff_id::text staff,
+      (c.full_day is true and c.start_date=d.business_day and c.end_date=d.business_day) full_day
+      from m_cashiers c where ${drawerScope} order by c.id limit 21
+    ) a),'[]'::jsonb) as varchar)`
+    : `cast((select count(*) from m_cashiers c where ${drawerScope}) as varchar)`;
+  return `with root_office as (
  select id from m_office where parent_id is null and hierarchy='\${currentUserHierarchy}'
 ), book_date as (
  select cast('\${cashDate}' as date) as business_day
@@ -116,8 +124,7 @@ export const cashCloseReport = {
  union
  select gl_account_id from acc_product_mapping where product_type in (1,2,4) and financial_account_type=1
 )
-select cast((select count(*) from m_cashiers c where (c.start_date is null or c.start_date<=d.business_day)
-   and (c.end_date is null or c.end_date>=d.business_day)) as varchar) drawers,
+select ${drawers} drawers,
  cast((select count(*) from m_office o where not exists (
    select 1 from acc_gl_closure l where l.office_id=o.id and l.is_deleted=false and l.closing_date>=d.business_day
  )) as varchar) open_offices,
@@ -129,8 +136,23 @@ select cast((select count(*) from m_cashiers c where (c.start_date is null or c.
  ) as varchar) unexpected_journals,
  cast((select count(*) from m_cashier_transactions x where cast(x.txn_date as date)=d.business_day
    and x.currency_code<>'\${currencyCode}') as varchar) other_currency
-from root_office cross join book_date d`,
+from root_office cross join book_date d`;
+}
+const legacyCashCloseReport = {
+  name: 'Yapesa Cash Close Evidence v1',
+  sql: cashCloseSql(false),
 } as const;
+export const cashCloseReport = {
+  name: 'Yapesa Cash Close Evidence v2',
+  sql: cashCloseSql(true),
+} as const;
+export const cashCloseReports = [cashCloseReport, legacyCashCloseReport];
+export function allowedCashCloseReport(permissions: string[]) {
+  return cashCloseReports.find(({ name }) =>
+    permissions.includes(`READ_${name}`),
+  );
+}
+
 export const cashPostingQueueReport = {
   name: 'Yapesa Cash Posting Queue v1',
   sql: `select cast((select count(*) from m_portfolio_command_source where status not in (1,3,5)) as varchar) unsettled
@@ -400,14 +422,21 @@ export const inspectCashCloseReport = (request: Request) =>
 export const installCashCloseReport = (request: Request) =>
   installReport(request, cashCloseReport);
 
+export type CashCloseDrawer = {
+  teller: string;
+  cashier: string;
+  staff: string;
+};
+
 export async function readCashCloseEvidence(
   request: Request,
   day: string,
   currency: string,
+  contract: NonNullable<ReturnType<typeof allowedCashCloseReport>>,
 ) {
   if (!date(day) || !/^[A-Z]{3}$/.test(currency))
     throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
-  if (!(await definition(request, cashCloseReport)))
+  if (!(await definition(request, contract)))
     throw new ApiError(503, 'SACCO_CASH_CLOSE_REPORT_REQUIRED');
   const query = new URLSearchParams({
     R_cashDate: day,
@@ -416,7 +445,7 @@ export async function readCashCloseEvidence(
   const report = object(
     await request(
       'GET',
-      `runreports/${encodeURIComponent(cashCloseReport.name)}?${query}`,
+      `runreports/${encodeURIComponent(contract.name)}?${query}`,
     ),
   );
   const headers = report['columnHeaders'];
@@ -439,17 +468,51 @@ export async function readCashCloseEvidence(
   if (
     !Array.isArray(row) ||
     row.length !== columns.length ||
-    row.some((v) => typeof v !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(v))
+    typeof row[0] !== 'string' ||
+    row
+      .slice(1)
+      .some((v) => typeof v !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(v))
   )
     throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
-  if (row[0] !== '1') return { status: 'drawer_scope' as const };
+  let drawers: CashCloseDrawer[] | null = null;
+  if (contract.name === cashCloseReport.name) {
+    if (row[0].length > 5000)
+      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+    let values: unknown;
+    try {
+      values = JSON.parse(row[0]);
+    } catch {
+      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+    }
+    if (!Array.isArray(values) || values.length === 0 || values.length > 20)
+      return { status: 'drawer_scope' as const };
+    drawers = [];
+    const seen = new Set<string>();
+    for (const raw of values) {
+      const { teller, cashier, staff, full_day } = object(raw);
+      if (
+        !reference(teller) ||
+        !reference(cashier) ||
+        !reference(staff) ||
+        full_day !== true ||
+        seen.has(cashier)
+      )
+        return { status: 'drawer_scope' as const };
+      seen.add(cashier);
+      drawers.push({ teller, cashier, staff });
+    }
+  } else if (row[0] !== '1') {
+    return { status: 'drawer_scope' as const };
+  }
+
   if (row[1] !== '0') return { status: 'native_period' as const };
   if (row[2] !== '0' || row[3] !== '0')
     return { status: 'journal_scope' as const };
   return {
     status: 'complete' as const,
+    drawers,
     hash: createHash('sha256')
-      .update(JSON.stringify([cashCloseReport.name, day, currency, row]))
+      .update(JSON.stringify([contract.name, day, currency, row]))
       .digest('hex'),
   };
 }

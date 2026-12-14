@@ -2,7 +2,7 @@ import { cashJournalReport } from './sacco-cash-journal.js';
 import { kycNativePermissions } from './kyc-native.js';
 import {
   cashCustodyReport,
-  cashCloseReport,
+  allowedCashCloseReport,
   allowedCashierDayReport,
   cashPostingQueueReport,
 } from './sacco-cash-custody.js';
@@ -101,8 +101,8 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
     codes.add(`READ_${cashPostingQueueReport.name}`);
   if (role === 'manager' && available.has(`READ_${cashJournalReport.name}`))
     codes.add(`READ_${cashJournalReport.name}`);
-  if (role === 'manager' && available.has(`READ_${cashCloseReport.name}`))
-    codes.add(`READ_${cashCloseReport.name}`);
+  const closeReport = allowedCashCloseReport([...available]);
+  if (role === 'manager' && closeReport) codes.add(`READ_${closeReport.name}`);
   for (const op of saccoOperations.filter(
     (o) => o.roles.includes(role) && !o.checker && !o.quote,
   )) {

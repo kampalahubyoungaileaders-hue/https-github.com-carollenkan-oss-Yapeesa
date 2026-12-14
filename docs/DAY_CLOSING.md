@@ -252,22 +252,27 @@ isolation. A single drawer count cannot establish an institution-wide cutoff.
 
 ### Final close in a disposable institution
 
-A head-office manager can confirm **Close cashier day** on the disposable
-engine when the institution has a single full-day drawer for the date. The
-engine must already have closed the accounting period for every office. A
-private, versioned report checks those closures and rejects unmapped asset
-journals and other currencies. Install the report with
-`scripts/configure-cash-report.ts --cash-close --apply` in the disposable
-engine and refresh manager permissions.
+For each full-day drawer, start a posting hold, save the book, record the teller
+count and obtain a different manager's recount. Release that hold before
+working on the next drawer. Keep the last drawer's hold active while confirming
+**Close cashier day**. The accounting period must already be closed in Fineract
+for every office.
 
-The gateway rechecks the held report, native pending queue, drawer evidence
-and mapped ledger. Under the institution lock, the database independently
-checks that the saved book has no unresolved items and that the teller count
-and manager recount exactly match its subtotal in minor units. It records one
-immutable receipt, activates the posting cutoff and releases the temporary
-posting hold as one database transaction. A retry reads the original receipt.
+Install version 2 of the private close report with
+`scripts/configure-cash-report.ts --cash-close --apply` and refresh manager
+permissions. It inventories up to 20 full-day assignments and rejects ambiguous
+assignments, unmapped asset journals and other currencies. Existing version 1
+installations retain the single-drawer check.
 
-Hosted activation and multi-drawer closure remain pending. The first version
-requires a completed native period instead of granting managers permission to
-create or reverse Fineract closures. The gateway must also classify remaining
+The gateway re-reads every drawer under the last institution-wide hold and
+compares each fresh book to the evidence signed during that drawer's original
+hold. An outdated book, a missing count, any difference or a changed inventory
+blocks the entire close. Under the institution lock, the database checks all
+of the latest saved books and both counts, adds their exact minor-unit amounts,
+and records the institution receipt and its drawer references together with
+the cutoff and hold release. Staff can retrieve the same receipt from every
+drawer it covered.
+
+Hosted activation remains pending. The workflow requires a completed native
+period and complete verified cash records. The gateway must classify remaining
 post-cutoff operations before exposing the cutoff in hosted institutions.

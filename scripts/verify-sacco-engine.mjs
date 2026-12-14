@@ -2824,7 +2824,7 @@ try {
       id: journalHold.id,
     });
   }
-  stage = 'single-drawer closing receipt, exact counts and posting cutoff';
+  stage = 'multi-drawer closing receipt, mismatch rejection and posting cutoff';
   const closingDay = iso(-1);
   // The maker has already returned to the teller-only role. Provision the
   // isolated historical assignment through the fixture's native administrator.
@@ -2840,6 +2840,24 @@ try {
       ...apiDate,
     },
   );
+  const secondNativeAssignment = await native(
+    root,
+    'POST',
+    `tellers/${tellerId}/cashiers`,
+    {
+      staffId: checker.staffId,
+      startDate: closingDay,
+      endDate: closingDay,
+      isFullDay: true,
+      ...apiDate,
+    },
+  );
+  await setup('role', {
+    org,
+    person: makerSession.user.person_id,
+    role: 'manager',
+    enabled: true,
+  });
   const dateKey = closingDay.replaceAll('-', '');
   const closingAssignments = await native(
     maker.client,
@@ -2855,6 +2873,49 @@ try {
         cashAssignmentDate(assignment.endDate) === closingDay,
     ),
   );
+  const secondCashier = cashierFor(
+    checker.staffId,
+    secondNativeAssignment.subResourceId,
+    closingAssignments.cashiers.filter(
+      (assignment) =>
+        cashAssignmentDate(assignment.startDate) === closingDay &&
+        cashAssignmentDate(assignment.endDate) === closingDay,
+    ),
+  );
+  const secondPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${secondCashier}/day-review`;
+  const secondCountPath = secondPath.replace(/day-review$/, 'day-count');
+  async function countSecondDrawer(recount) {
+    const hold = await ok('maker', 'POST', secondPath, {
+      action: 'start',
+      id: v7(),
+    });
+    assert.equal(hold.status, 'held');
+    const evidence = await ok('maker', 'GET', `${secondPath}?currency=UGX`);
+    const close = {
+      action: 'close',
+      id: hold.id,
+      currency: 'UGX',
+      evidence_hash: evidence.held_evidence_hash,
+    };
+    await ok('maker', 'POST', secondCountPath, { ...close, action: 'save' });
+    await ok('checker', 'POST', secondCountPath, {
+      action: 'count',
+      id: hold.id,
+      amount: '0',
+    });
+    const result = await ok('maker', 'POST', secondCountPath, {
+      action: 'recount',
+      id: hold.id,
+      amount: recount,
+    });
+    assert.equal(
+      result.status,
+      recount === '0' ? 'counts_agree' : 'counts_differ',
+    );
+    return close;
+  }
+  const mismatch = await countSecondDrawer('1');
+  await ok('maker', 'POST', secondPath, { action: 'release', id: mismatch.id });
   const closingPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${closingCashier}/day-review`;
   const countPath = closingPath.replace(/day-review$/, 'day-count');
   const closeHold = await ok('checker', 'POST', closingPath, {
@@ -2910,22 +2971,42 @@ try {
       enabled: true,
     });
   }
+  const blockedBySecondDrawer = await ok(
+    'checker',
+    'GET',
+    `${closingPath}?currency=UGX`,
+  );
+  assert.equal(blockedBySecondDrawer.close_status, 'counts');
+  assert.equal(blockedBySecondDrawer.close_cashier, secondCashier);
   assert.equal(
-    (await ok('checker', 'GET', `${closingPath}?currency=UGX`)).close_status,
+    (await call('checker', 'POST', closingPath, close)).statusCode,
+    409,
+  );
+  await ok('checker', 'POST', closingPath, { action: 'release', id: close.id });
+  const finalClose = await countSecondDrawer('0');
+  assert.equal(
+    (await ok('maker', 'GET', `${secondPath}?currency=UGX`)).close_status,
     'complete',
   );
-  const closeReceipt = await ok('checker', 'POST', closingPath, close);
+  const closeReceipt = await ok('maker', 'POST', secondPath, finalClose);
   assert.equal(closeReceipt.closed, true);
   assert.equal(closeReceipt.day, closingDay);
   assert.equal(closeReceipt.amount_minor, '0');
+  assert.equal(closeReceipt.drawer_count, 2);
   assert.deepEqual(
-    await ok('checker', 'POST', closingPath, close),
+    await ok('maker', 'POST', secondPath, finalClose),
     closeReceipt,
   );
   assert.deepEqual(
     (await ok('checker', 'GET', `${closingPath}?currency=UGX`)).receipt,
     closeReceipt,
   );
+  await setup('role', {
+    org,
+    person: makerSession.user.person_id,
+    role: 'manager',
+    enabled: false,
+  });
   const cutoffBlocked = await call(
     'maker',
     'POST',

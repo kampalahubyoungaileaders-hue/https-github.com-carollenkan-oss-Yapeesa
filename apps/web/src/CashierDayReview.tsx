@@ -261,6 +261,12 @@ export default function CashierDayReview({
           <p>
             {s.closeReference} {text(receipt['id'])}
           </p>
+          {typeof receipt['drawer_count'] === 'number' &&
+            receipt['drawer_count'] > 1 && (
+              <p>
+                {s.closedDrawers} {receipt['drawer_count']}
+              </p>
+            )}
         </section>
       )}
       {review && review['closed'] !== true && (
@@ -269,7 +275,15 @@ export default function CashierDayReview({
             {text(review['day'])} · {currency}
           </p>
           {closeStatus !== 'complete' && (
-            <p>{s.closeReasons[closeStatus] ?? s.dayBlocked}</p>
+            <p>
+              {s.closeReasons[closeStatus] ?? s.dayBlocked}
+              {typeof review['close_cashier'] === 'string' && (
+                <>
+                  {' '}
+                  {s.closeCashier} {review['close_cashier']}.
+                </>
+              )}
+            </p>
           )}
           <dl className="sacco-facts">
             {(

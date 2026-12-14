@@ -10,12 +10,14 @@ export const saccoTellerText = {
     'The day could not be closed. Refresh the figures and check the closing requirements.',
   closeReceipt: 'Cashier day closed',
   closeReference: 'Closing receipt',
+  closedDrawers: 'Cashier drawers closed',
+  closeCashier: 'Cashier assignment to review',
   closeReasons: {
     cash_evidence: 'Both the held cash review and the ledger must reconcile.',
     counts:
-      'The teller count and independent recount must match the ledger balance.',
+      'Each drawer’s teller count and independent recount must match its ledger balance.',
     drawer_scope:
-      'This closing workflow requires one cashier assignment for the institution on this date.',
+      'Review the cashier assignments for this date. The closing report requires complete full-day assignments.',
     native_period:
       'The accounting period must be closed in Fineract for every office.',
     journal_scope:
