@@ -166,11 +166,10 @@ export async function importSavingsOpening(
     throw new Error('Savings import product or currency does not match');
 
   const nativeMappings = record(product.accountingMappings);
-  const primaryCash = id(record(nativeMappings.savingsReferenceAccountId).id);
+  const primaryCash = id(record(nativeMappings.savingsReferenceAccount).id);
   const paymentMappings = product.paymentChannelToFundSourceMappings;
   if (
-    id(record(nativeMappings.savingsControlAccountId).id) !==
-      plan.liabilityId ||
+    id(record(nativeMappings.savingsControlAccount).id) !== plan.liabilityId ||
     primaryCash === plan.bridgeId ||
     primaryCash === plan.liabilityId ||
     !Array.isArray(paymentMappings)

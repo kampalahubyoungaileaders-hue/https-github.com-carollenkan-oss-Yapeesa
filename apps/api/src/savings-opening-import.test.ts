@@ -73,8 +73,8 @@ test('savings opening preflight refuses the whole batch before the first write o
           currency,
           accountingRule: { id: '2' },
           accountingMappings: {
-            savingsReferenceAccountId: { id: '1' },
-            savingsControlAccountId: { id: '5' },
+            savingsReferenceAccount: { id: '1' },
+            savingsControlAccount: { id: '5' },
           },
           paymentChannelToFundSourceMappings: [
             { paymentType: { id: '3' }, fundSourceAccount: { id: '4' } },
