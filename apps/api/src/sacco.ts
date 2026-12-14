@@ -1,6 +1,8 @@
 import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import {
   cashCustodyReport,
+  cashCloseReport,
+  readCashCloseEvidence,
   allowedCashierDayReport,
   cashierDayReports,
   cashPostingQueueReport,
@@ -46,6 +48,7 @@ import type { ApiConfig } from './config.js';
 import {
   Fineract,
   fineractJson,
+  fineractMinor,
   type FineractCredentials,
 } from './fineract.js';
 import { openFineract, sealFineract } from './sacco-credentials.js';
@@ -646,6 +649,7 @@ export function registerSacco(
             !cashierDayReports.some(({ name }) => name === row['reportName']) &&
             row['reportName'] !== cashPostingQueueReport.name &&
             row['reportName'] !== cashJournalReport.name &&
+            row['reportName'] !== cashCloseReport.name &&
             row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
             c.permissions.some((p) =>
@@ -987,6 +991,50 @@ export function registerSacco(
         : null,
     };
   }
+  function cashierClose(
+    user: StaffIdentity,
+    org: string,
+    teller: string,
+    cashier: string,
+    ctx: Awaited<ReturnType<typeof dayContext>>,
+  ) {
+    // Activation in hosted tenants needs acceptance of all ordinary
+    // post-cutoff operations and a verified native administration perimeter.
+    if (
+      !ctx.canControl ||
+      !ctx.c.endpoint?.localTest ||
+      !ctx.c.permissions.includes(`READ_${cashCloseReport.name}`)
+    )
+      return null;
+    return async (proof: Record<string, string> = {}) =>
+      object(
+        await rpc(
+          'sacco_cashier_day_close',
+          {
+            p_org: org,
+            p_user: ctx.c.userId,
+            p_version: ctx.c.version,
+            p_teller: teller,
+            p_cashier: cashier,
+            p_day: ctx.day,
+            ...proof,
+          },
+          user,
+        ),
+      );
+  }
+
+  function closeLedgerReady(review: Awaited<ReturnType<typeof heldDayReview>>) {
+    const journal = review.cash_journal;
+    return (
+      review.held_evidence_hash !== null &&
+      review.unresolved.length === 0 &&
+      journal?.mapping_ready === true &&
+      journal.exceptions.length === 0 &&
+      journal.unmatched_transfers === 0 &&
+      journal.unmatched_portfolio === 0
+    );
+  }
   app.get<{
     Params: { id: string; teller: string; cashier: string };
     Querystring: { currency: string };
@@ -1007,8 +1055,45 @@ export function registerSacco(
       const { id: org, teller, cashier } = request.params;
       const { currency } = request.query;
       const ctx = await dayContext(user, org, teller, cashier);
+      const finalise = cashierClose(user, org, teller, cashier, ctx);
+      const receipt = await finalise?.();
+      if (receipt?.['closed'] === true)
+        return { day: ctx.day, currency, closed: true, receipt };
       try {
-        return await heldDayReview(user, org, teller, cashier, currency, ctx);
+        const review = await heldDayReview(
+          user,
+          org,
+          teller,
+          cashier,
+          currency,
+          ctx,
+        );
+        if (!finalise) return review;
+        if (!closeLedgerReady(review))
+          return { ...review, close_status: 'cash_evidence' };
+        const { heldCount } = await heldCountContext(
+          user,
+          org,
+          teller,
+          cashier,
+        );
+        const counts = object(
+          await heldCount({ p_action: 'read', p_hold: review.hold['id'] }),
+        );
+        if (
+          counts['status'] !== 'counts_agree' ||
+          counts['evidence_hash'] !== review.held_evidence_hash ||
+          typeof counts['digits'] !== 'number' ||
+          fineractMinor(review.confirmed_subtotal, counts['digits']) !==
+            counts['count_minor']
+        )
+          return { ...review, close_status: 'counts' };
+        const coverage = await readCashCloseEvidence(
+          ctx.request,
+          ctx.day,
+          currency,
+        );
+        return { ...review, close_status: coverage.status };
       } catch (error) {
         if (!ctx.canControl) throw error;
         const hold = await ctx.control('status');
@@ -1029,17 +1114,27 @@ export function registerSacco(
   );
   app.post<{
     Params: { id: string; teller: string; cashier: string };
-    Body: { action: 'start' | 'release'; id: string };
+    Body: {
+      action: 'start' | 'release' | 'close';
+      id: string;
+      currency?: string;
+      evidence_hash?: string;
+    };
   }>(
     '/api/saccos/:id/tellers/:teller/cashiers/:cashier/day-review',
     {
       config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
       schema: {
         params: countParams,
-        body: obj({
-          action: { type: 'string', enum: ['start', 'release'] },
-          id: uuid,
-        }),
+        body: obj(
+          {
+            action: { type: 'string', enum: ['start', 'release', 'close'] },
+            id: uuid,
+            currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+            evidence_hash: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+          ['id', 'action'],
+        ),
         response: { 200: nativeSchema, ...errors },
       },
     },
@@ -1047,14 +1142,43 @@ export function registerSacco(
       const user = await authorise(request, reply);
       const { id: org, teller, cashier } = request.params;
       const { action, id: reference } = request.body;
-      const {
-        c,
-        request: engine,
-        canControl,
-        control,
-      } = await dayContext(user, org, teller, cashier);
+      const ctx = await dayContext(user, org, teller, cashier);
+      const { c, request: engine, canControl, control } = ctx;
       if (!canControl) throw new ApiError(403, 'PERMISSION_DENIED');
       if (action === 'release') return control('release', reference);
+      const finalise = cashierClose(user, org, teller, cashier, ctx);
+      if (action === 'close') {
+        if (!finalise) throw new ApiError(403, 'PERMISSION_DENIED');
+        const { currency, evidence_hash } = request.body;
+        if (!currency || !evidence_hash)
+          throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+        const existing = await finalise();
+        if (existing['closed'] === true) return existing;
+        const coverage = await readCashCloseEvidence(engine, ctx.day, currency);
+        if (coverage.status !== 'complete')
+          throw new ApiError(409, 'SACCO_CASH_CLOSE_INCOMPLETE');
+        const review = await heldDayReview(
+          user,
+          org,
+          teller,
+          cashier,
+          currency,
+          ctx,
+        );
+        if (
+          !closeLedgerReady(review) ||
+          review.hold['id'] !== reference ||
+          review.held_evidence_hash !== evidence_hash
+        )
+          throw new ApiError(409, 'SACCO_CASH_CLOSE_INCOMPLETE');
+        return finalise({
+          p_hold: reference,
+          p_hash: evidence_hash,
+          p_native: coverage.hash,
+        });
+      }
+      if ((await finalise?.())?.['closed'] === true)
+        throw new ApiError(409, 'SACCO_POSTING_CUTOFF');
       if ((await readCashPostingQueue(engine, c.permissions)) !== '0')
         return { status: 'unsettled' };
       const started = await control('start', reference);
@@ -1476,6 +1600,7 @@ export function registerSacco(
         ...cashierDayReports.map(({ name }) => name),
         cashPostingQueueReport.name,
         cashJournalReport.name,
+        cashCloseReport.name,
         pendingApprovalReport.name,
       ].some((name) => name === raw['reportName'])
     )

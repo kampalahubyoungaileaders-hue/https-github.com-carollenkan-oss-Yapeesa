@@ -388,7 +388,12 @@ export const api = {
     id: string,
     teller: string,
     cashier: string,
-    body: { action: 'start' | 'release'; id: string },
+    body: {
+      action: 'start' | 'release' | 'close';
+      id: string;
+      currency?: string;
+      evidence_hash?: string;
+    },
   ) =>
     request<SaccoJson>(
       `/api/saccos/${id}/tellers/${teller}/cashiers/${cashier}/day-review`,

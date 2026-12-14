@@ -3,6 +3,24 @@ export const saccoTellerText = {
   dayLoad: 'Check cash for this day',
   dayBlocked:
     'Closing is blocked. Use the subtotal to investigate cash movements. A closing balance needs complete transaction evidence and an independent physical recount.',
+  closeDay: 'Close cashier day',
+  closeConfirm:
+    'Confirm the closing receipt and prevent further postings to this period.',
+  closeFailed:
+    'The day could not be closed. Refresh the figures and check the closing requirements.',
+  closeReceipt: 'Cashier day closed',
+  closeReference: 'Closing receipt',
+  closeReasons: {
+    cash_evidence: 'Both the held cash review and the ledger must reconcile.',
+    counts:
+      'The teller count and independent recount must match the ledger balance.',
+    drawer_scope:
+      'This closing workflow requires one cashier assignment for the institution on this date.',
+    native_period:
+      'The accounting period must be closed in Fineract for every office.',
+    journal_scope:
+      'Unclassified or other-currency journal activity needs reconciliation.',
+  },
   dayReceived: 'Verified cash received',
   dayPaid: 'Verified cash paid out',
   daySubtotal: 'Subtotal from verified movements',

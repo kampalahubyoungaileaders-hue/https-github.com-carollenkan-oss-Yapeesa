@@ -105,6 +105,31 @@ export function allowedCashierDayReport(permissions: string[]) {
     permissions.includes(`READ_${name}`),
   );
 }
+export const cashCloseReport = {
+  name: 'Yapesa Cash Close Evidence v1',
+  sql: `with root_office as (
+ select id from m_office where parent_id is null and hierarchy='\${currentUserHierarchy}'
+), book_date as (
+ select cast('\${cashDate}' as date) as business_day
+), accounts as (
+ select gl_account_id id from acc_gl_financial_activity_account where financial_activity_type in (101,102,103)
+ union
+ select gl_account_id from acc_product_mapping where product_type in (1,2,4) and financial_account_type=1
+)
+select cast((select count(*) from m_cashiers c where c.start_date<=d.business_day and c.end_date>=d.business_day) as varchar) drawers,
+ cast((select count(*) from m_office o where not exists (
+   select 1 from acc_gl_closure l where l.office_id=o.id and l.is_deleted=false and l.closing_date>=d.business_day
+ )) as varchar) open_offices,
+ cast((select count(*) from acc_gl_journal_entry j join acc_gl_account a on a.id=j.account_id
+   where j.entry_date=d.business_day and (
+     j.currency_code<>'\${currencyCode}' or
+     (a.classification_enum=1 and not exists(select 1 from accounts where id=j.account_id))
+   )
+ ) as varchar) unexpected_journals,
+ cast((select count(*) from m_cashier_transactions x where cast(x.txn_date as date)=d.business_day
+   and x.currency_code<>'\${currencyCode}') as varchar) other_currency
+from root_office cross join book_date d`,
+} as const;
 export const cashPostingQueueReport = {
   name: 'Yapesa Cash Posting Queue v1',
   sql: `select cast((select count(*) from m_portfolio_command_source where status not in (1,3,5)) as varchar) unsettled
@@ -367,6 +392,65 @@ export async function readCashJournalEvidence(
     ),
     movements,
   );
+}
+
+export const inspectCashCloseReport = (request: Request) =>
+  inspectReport(request, cashCloseReport);
+export const installCashCloseReport = (request: Request) =>
+  installReport(request, cashCloseReport);
+
+export async function readCashCloseEvidence(
+  request: Request,
+  day: string,
+  currency: string,
+) {
+  if (!date(day) || !/^[A-Z]{3}$/.test(currency))
+    throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
+  if (!(await definition(request, cashCloseReport)))
+    throw new ApiError(503, 'SACCO_CASH_CLOSE_REPORT_REQUIRED');
+  const query = new URLSearchParams({
+    R_cashDate: day,
+    R_currencyCode: currency,
+  });
+  const report = object(
+    await request(
+      'GET',
+      `runreports/${encodeURIComponent(cashCloseReport.name)}?${query}`,
+    ),
+  );
+  const headers = report['columnHeaders'];
+  const rows = report['data'];
+  const columns = [
+    'drawers',
+    'open_offices',
+    'unexpected_journals',
+    'other_currency',
+  ];
+  if (
+    !Array.isArray(headers) ||
+    headers.length !== columns.length ||
+    headers.some((h, i) => object(h)['columnName'] !== columns[i]) ||
+    !Array.isArray(rows) ||
+    rows.length !== 1
+  )
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  const row = object(rows[0])['row'];
+  if (
+    !Array.isArray(row) ||
+    row.length !== columns.length ||
+    row.some((v) => typeof v !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(v))
+  )
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  if (row[0] !== '1') return { status: 'drawer_scope' as const };
+  if (row[1] !== '0') return { status: 'native_period' as const };
+  if (row[2] !== '0' || row[3] !== '0')
+    return { status: 'journal_scope' as const };
+  return {
+    status: 'complete' as const,
+    hash: createHash('sha256')
+      .update(JSON.stringify([cashCloseReport.name, day, currency, row]))
+      .digest('hex'),
+  };
 }
 
 export async function readCashPostingQueue(

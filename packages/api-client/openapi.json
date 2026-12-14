@@ -10144,14 +10144,22 @@
                 "properties": {
                   "action": {
                     "type": "string",
-                    "enum": ["start", "release"]
+                    "enum": ["start", "release", "close"]
                   },
                   "id": {
                     "type": "string",
                     "format": "uuid"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "evidence_hash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
                   }
                 },
-                "required": ["action", "id"]
+                "required": ["id", "action"]
               }
             }
           }

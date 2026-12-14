@@ -6114,9 +6114,11 @@ export interface paths {
         content: {
           'application/json': {
             /** @enum {string} */
-            action: 'start' | 'release';
+            action: 'start' | 'release' | 'close';
             /** Format: uuid */
             id: string;
+            currency?: string;
+            evidence_hash?: string;
           };
         };
       };

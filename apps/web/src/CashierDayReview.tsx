@@ -29,6 +29,7 @@ export default function CashierDayReview({
   const [review, setReview] = useState<Record<string, SaccoJson>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [closeConfirmed, setCloseConfirmed] = useState(false);
   const [consent, setConsent] = useState(false);
   const [holdMessage, setHoldMessage] = useState('');
   const [hold, setHold] = useState<Record<string, SaccoJson>>({});
@@ -42,6 +43,7 @@ export default function CashierDayReview({
         setHold({ status: 'open' });
         setReview(undefined);
         setConsent(false);
+        setCloseConfirmed(false);
       },
       Math.max(0, new Date(expires).getTime() - Date.now()),
     );
@@ -135,6 +137,35 @@ export default function CashierDayReview({
       setBusy(false);
     }
   }
+  async function closeDay() {
+    const id = text(hold['id']);
+    const evidence_hash = text(review?.['held_evidence_hash']);
+    if (!id || !evidence_hash || !closeConfirmed) return;
+    setBusy(true);
+    setError('');
+    try {
+      const receipt = record(
+        await api.saccoCashReviewHold(org, teller, cashier, {
+          action: 'close',
+          id,
+          currency,
+          evidence_hash,
+        }),
+      );
+      if (receipt['closed'] !== true) throw Error('Missing closing receipt');
+      setHold({});
+      setHoldMessage('');
+      setReview({ closed: true, receipt });
+    } catch {
+      setError(s.closeFailed);
+    } finally {
+      setCloseConfirmed(false);
+      setBusy(false);
+    }
+  }
+  const receipt = record(review?.['receipt']);
+  const closeStatus = text(review?.['close_status']) as
+    keyof typeof s.closeReasons | 'complete';
   const confirmed = Array.isArray(review?.['movements'])
     ? review['movements'].map(record)
     : [];
@@ -160,6 +191,26 @@ export default function CashierDayReview({
             {s.holdUntil} {new Date(expires).toLocaleTimeString()}
           </p>
           {review?.['held_evidence_hash'] && <p>{s.holdSnapshot}</p>}
+          {closeStatus === 'complete' && (
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={closeConfirmed}
+                  disabled={busy}
+                  onChange={(event) => setCloseConfirmed(event.target.checked)}
+                />
+                {s.closeConfirm}
+              </label>
+              <button
+                className="button"
+                disabled={busy || !closeConfirmed}
+                onClick={() => void closeDay()}
+              >
+                {s.closeDay}
+              </button>
+            </div>
+          )}
           {canControl && (
             <button
               className="button"
@@ -200,12 +251,26 @@ export default function CashierDayReview({
           </button>
         </div>
       )}
-      {review && (
+      {receipt['closed'] === true && (
+        <section aria-label={s.closeReceipt}>
+          <h4>{s.closeReceipt}</h4>
+          <p>
+            {text(receipt['day'])} · {text(receipt['amount'])}{' '}
+            {text(receipt['currency'])}
+          </p>
+          <p>
+            {s.closeReference} {text(receipt['id'])}
+          </p>
+        </section>
+      )}
+      {review && review['closed'] !== true && (
         <>
           <p>
             {text(review['day'])} · {currency}
           </p>
-          <p>{s.dayBlocked}</p>
+          {closeStatus !== 'complete' && (
+            <p>{s.closeReasons[closeStatus] ?? s.dayBlocked}</p>
+          )}
           <dl className="sacco-facts">
             {(
               [

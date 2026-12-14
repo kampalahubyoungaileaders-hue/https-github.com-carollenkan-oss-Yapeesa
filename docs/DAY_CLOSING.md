@@ -249,3 +249,25 @@ The cutoff has no staff write endpoint. The final close service must insert it
 in the same locked transaction as the institution's verified closing evidence,
 after draining pending and uncertain items and checking native posting
 isolation. A single drawer count cannot establish an institution-wide cutoff.
+
+### Final close in a disposable institution
+
+A head-office manager can confirm **Close cashier day** on the disposable
+engine when the institution has a single full-day drawer for the date. The
+engine must already have closed the accounting period for every office. A
+private, versioned report checks those closures and rejects unmapped asset
+journals and other currencies. Install the report with
+`scripts/configure-cash-report.ts --cash-close --apply` in the disposable
+engine and refresh manager permissions.
+
+The gateway rechecks the held report, native pending queue, drawer evidence
+and mapped ledger. Under the institution lock, the database independently
+checks that the saved book has no unresolved items and that the teller count
+and manager recount exactly match its subtotal in minor units. It records one
+immutable receipt, activates the posting cutoff and releases the temporary
+posting hold as one database transaction. A retry reads the original receipt.
+
+Hosted activation and multi-drawer closure remain pending. The first version
+requires a completed native period instead of granting managers permission to
+create or reverse Fineract closures. The gateway must also classify remaining
+post-cutoff operations before exposing the cutoff in hosted institutions.

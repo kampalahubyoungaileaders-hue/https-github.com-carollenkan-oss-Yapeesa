@@ -13,6 +13,8 @@ import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
 import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import {
   cashCustodyReport,
+  cashCloseReport,
+  installCashCloseReport,
   installCashCustodyReport,
   cashierDayReport,
   installCashierDayReport,
@@ -313,6 +315,8 @@ try {
   assert.equal((await installCashReport(reportRequest)).created, false);
   assert.equal((await installCashCustodyReport(reportRequest)).created, true);
   assert.equal((await installCashCustodyReport(reportRequest)).created, false);
+  const closeReport = await installCashCloseReport(reportRequest);
+  assert.equal(closeReport.created, true);
   const dayReport = await installCashierDayReport(reportRequest);
   assert.equal(dayReport.created, true);
   assert.equal((await installCashierDayReport(reportRequest)).created, false);
@@ -373,6 +377,7 @@ try {
     `READ_${cashierCashReport.name}`,
     `READ_${cashCustodyReport.name}`,
     `READ_${cashierDayReport.name}`,
+    `READ_${cashCloseReport.name}`,
     `READ_${cashPostingQueueReport.name}`,
     `READ_${cashJournalReport.name}`,
     pendingApprovalPermission,
@@ -2818,6 +2823,113 @@ try {
       id: journalHold.id,
     });
   }
+  stage = 'single-drawer closing receipt, exact counts and posting cutoff';
+  const closingDay = iso(-1);
+  const closingAssignment = await execute(
+    'cashier.assign',
+    {
+      staffId: maker.staffId,
+      startDate: closingDay,
+      endDate: closingDay,
+      isFullDay: 'true',
+    },
+    tellerId,
+  );
+  const dateKey = closingDay.replaceAll('-', '');
+  const closingAssignments = await native(
+    maker.client,
+    'GET',
+    `tellers/${tellerId}/cashiers?fromdate=${dateKey}&todate=${dateKey}`,
+  );
+  const closingCashier = cashierFor(
+    maker.staffId,
+    closingAssignment,
+    closingAssignments.cashiers,
+  );
+  const closingPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${closingCashier}/day-review`;
+  const countPath = closingPath.replace(/day-review$/, 'day-count');
+  const closeHold = await ok('checker', 'POST', closingPath, {
+    action: 'start',
+    id: v7(),
+  });
+  assert.equal(closeHold.status, 'held');
+  const evidence = await ok('checker', 'GET', `${closingPath}?currency=UGX`);
+  assert.equal(evidence.confirmed_subtotal, '0');
+  assert.deepEqual(evidence.unresolved, []);
+  const close = {
+    action: 'close',
+    id: closeHold.id,
+    currency: 'UGX',
+    evidence_hash: evidence.held_evidence_hash,
+  };
+  assert.equal(
+    (await call('checker', 'POST', closingPath, close)).statusCode,
+    409,
+  );
+  await ok('checker', 'POST', countPath, { ...close, action: 'save' });
+  await ok('maker', 'POST', countPath, {
+    action: 'count',
+    id: closeHold.id,
+    amount: '0',
+  });
+  await ok('checker', 'POST', countPath, {
+    action: 'recount',
+    id: closeHold.id,
+    amount: '0',
+  });
+  assert.equal(
+    (await ok('checker', 'GET', `${closingPath}?currency=UGX`)).close_status,
+    'native_period',
+  );
+  await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+    enabled: false,
+  });
+  try {
+    for (const officeId of [office, branchOffice])
+      await native(root, 'POST', 'glclosures', {
+        officeId,
+        closingDate: closingDay,
+        comments: 'Disposable verified cashier day',
+        ...apiDate,
+      });
+  } finally {
+    await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+      enabled: true,
+    });
+  }
+  assert.equal(
+    (await ok('checker', 'GET', `${closingPath}?currency=UGX`)).close_status,
+    'complete',
+  );
+  const closeReceipt = await ok('checker', 'POST', closingPath, close);
+  assert.equal(closeReceipt.closed, true);
+  assert.equal(closeReceipt.day, closingDay);
+  assert.equal(closeReceipt.amount_minor, '0');
+  assert.deepEqual(
+    await ok('checker', 'POST', closingPath, close),
+    closeReceipt,
+  );
+  assert.deepEqual(
+    (await ok('checker', 'GET', `${closingPath}?currency=UGX`)).receipt,
+    closeReceipt,
+  );
+  const cutoffBlocked = await call(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/commands`,
+    {
+      request_id: v7(),
+      operation: 'savings.deposit',
+      record: savingsId,
+      values: {
+        transactionDate: closingDay,
+        transactionAmount: '1',
+        paymentTypeId,
+      },
+    },
+  );
+  assert.equal(cutoffBlocked.statusCode, 409, cutoffBlocked.body);
+  assert.equal(cutoffBlocked.json().error, 'SACCO_POSTING_CUTOFF');
   stage = 'durable native staff creation and revocation';
   const staffJob = {
     request_id: v7(),
