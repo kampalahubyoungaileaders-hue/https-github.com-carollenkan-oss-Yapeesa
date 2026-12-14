@@ -2647,6 +2647,91 @@ try {
       closed: false,
     }),
   );
+  stage = 'cross-branch native cash is visible to head-office review';
+  const apiDate = { dateFormat: 'yyyy-MM-dd', locale: 'en' };
+  let branchTxn;
+  let branchOffice;
+  // Deliberately post a cash movement without a Yapesa admission in this
+  // disposable engine. Head office must see the movement as unresolved.
+  await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+    enabled: false,
+  });
+  try {
+    branchOffice = scalarId(
+      await native(root, 'POST', 'offices', {
+        name: `${prefix} separate branch`,
+        parentId: office,
+        openingDate: start,
+        ...apiDate,
+      }),
+    );
+    const branchClient = scalarId(
+      await native(root, 'POST', 'clients', {
+        officeId: branchOffice,
+        legalFormId: '1',
+        firstname: 'CrossBranch',
+        lastname: 'SyntheticMember',
+        active: true,
+        activationDate: today,
+        submittedOnDate: today,
+        ...apiDate,
+      }),
+    );
+    const branchSavings = scalarId(
+      await native(root, 'POST', 'savingsaccounts', {
+        clientId: branchClient,
+        productId: product,
+        submittedOnDate: today,
+        ...apiDate,
+      }),
+    );
+    await native(
+      root,
+      'POST',
+      `savingsaccounts/${branchSavings}?command=approve`,
+      {
+        approvedOnDate: today,
+        ...apiDate,
+      },
+    );
+    await native(
+      root,
+      'POST',
+      `savingsaccounts/${branchSavings}?command=activate`,
+      {
+        activatedOnDate: today,
+        ...apiDate,
+      },
+    );
+    branchTxn = scalarId(
+      await native(
+        root,
+        'POST',
+        `savingsaccounts/${branchSavings}/transactions?command=deposit`,
+        {
+          transactionDate: today,
+          transactionAmount: '17',
+          paymentTypeId,
+          ...apiDate,
+        },
+      ),
+    );
+  } finally {
+    await native(root, 'PUT', `configurations/${oldConfiguration.id}`, {
+      enabled: true,
+    });
+  }
+  const crossBranch = await ok('checker', 'GET', `${holdPath}?currency=UGX`);
+  assert.equal(crossBranch.confirmed_subtotal, '64');
+  assert.equal(crossBranch.closed, false);
+  assert(
+    crossBranch.unresolved.some(
+      (row) =>
+        row.reference === `savings:${branchTxn}` &&
+        row.posting_office === branchOffice,
+    ),
+    'Cash at another native office must appear even without a Yapesa admission',
+  );
   stage = 'durable native staff creation and revocation';
   const staffJob = {
     request_id: v7(),

@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewCashierDay } from './sacco-cashier-day.js';
 import {
+  allowedCashierDayReport,
+  cashierDayReport,
   cashCustodyReport,
+  readCashierDayRows,
   cashCustodyResult,
   readCashCustody,
   scopedCashCustody,
@@ -140,6 +143,107 @@ test('cashier day review totals original-maker cash and marks incomplete coverag
     ),
     { code: 'INVALID_FINERACT_RESPONSE' },
   );
+});
+test('cross-office cash counts only with original drawer proof and changes the held fingerprint', async () => {
+  const identity = {
+    teller: '10',
+    cashier: '12',
+    staff: '22',
+    currency: 'UGX',
+    day: fixture.day,
+  };
+  const report = (office: string) => ({
+    columnHeaders: [...raw().columnHeaders, { columnName: 'posting_office' }],
+    data: [
+      { row: [...raw({ amount: '7' }).data[0]!.row, office] },
+      {
+        row: [
+          ...raw({ source: 'client', transaction_id: '93' }).data[0]!.row,
+          '77',
+        ],
+      },
+      {
+        row: [
+          ...raw({
+            transaction_id: '94',
+            transferred: 'true',
+            reversed: 'true',
+          }).data[0]!.row,
+          '77',
+        ],
+      },
+    ],
+  });
+  const matched = async () => [{ audit: '88', status: 'matched' }];
+  const review = await reviewCashierDay(identity, report('55'), matched, true);
+  assert.deepEqual(review.movements, [
+    {
+      reference: 'savings:9007199254740993',
+      amount: '7',
+      direction: 'in',
+      posting_office: '55',
+    },
+  ]);
+  assert.deepEqual(review.unresolved, [
+    { reference: 'client:93', reason: 'native_evidence', posting_office: '77' },
+    {
+      reference: 'savings:94',
+      reason: 'native_evidence',
+      posting_office: '77',
+    },
+  ]);
+  assert.notEqual(
+    (await reviewCashierDay(identity, report('56'), matched, true))
+      .evidence_hash,
+    review.evidence_hash,
+  );
+  await assert.rejects(reviewCashierDay(identity, report(''), matched, true), {
+    code: 'INVALID_FINERACT_RESPONSE',
+  });
+  const unknown = await reviewCashierDay(
+    identity,
+    report('55'),
+    async () => [{ audit: '88', status: 'unavailable' }],
+    true,
+  );
+  assert.equal(unknown.confirmed_subtotal, '0');
+  assert.deepEqual(unknown.unresolved.at(-1), {
+    reference: 'savings:9007199254740993',
+    reason: 'original_drawer',
+    posting_office: '55',
+  });
+  assert.equal(unknown.closed, false);
+});
+
+test('cashier evidence checks the installed report version and preserves branch-only installs', async () => {
+  const oldPermissions = ['READ_REPORT', 'READ_Yapesa Cashier Day Evidence v1'];
+  const newPermissions = [...oldPermissions, `READ_${cashierDayReport.name}`];
+  for (const [permissions, expected] of [
+    [oldPermissions, false],
+    [newPermissions, true],
+  ] as const) {
+    const contract = allowedCashierDayReport(permissions)!;
+    const calls: string[] = [];
+    const request = async (_method: string, path: string) => {
+      calls.push(path);
+      if (path.startsWith('reports?'))
+        return [{ id: '7', reportName: contract.name }];
+      if (path === 'reports/7')
+        return {
+          reportName: contract.name,
+          reportSql: contract.sql,
+          reportType: 'Table',
+          useReport: true,
+        };
+      return raw();
+    };
+    const result = await readCashierDayRows(request, permissions, '12', 'UGX');
+    assert.equal(result.hasPostingOffice, expected);
+    assert.equal(
+      calls[2],
+      `runreports/${encodeURIComponent(contract.name)}?R_cashierId=12&R_currencyCode=UGX`,
+    );
+  }
 });
 test('cash custody uses the original maker even when the approver created the native cash transaction', () => {
   const r = cashCustodyResult(raw(), 'savings', fixture.transaction_id, '12');

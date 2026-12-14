@@ -1,7 +1,8 @@
 import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import {
   cashCustodyReport,
-  cashierDayReport,
+  allowedCashierDayReport,
+  cashierDayReports,
   cashPostingQueueReport,
   readCashCustody,
   readCashierDayRows,
@@ -640,7 +641,7 @@ export function registerSacco(
             typeof row['reportName'] === 'string' &&
             row['reportName'] !== cashierCashReport.name &&
             row['reportName'] !== cashCustodyReport.name &&
-            row['reportName'] !== cashierDayReport.name &&
+            !cashierDayReports.some(({ name }) => name === row['reportName']) &&
             row['reportName'] !== cashPostingQueueReport.name &&
             row['reportName'] !== pendingApprovalReport.name &&
             reportRoleAllowed(c.roles, String(row['reportCategory'] ?? '')) &&
@@ -868,10 +869,7 @@ export function registerSacco(
   ) {
     const { c, assignment, read } =
       current ?? (await countContext(user, org, teller, cashier));
-    if (
-      !c.roles.includes('manager') ||
-      !c.permissions.includes(`READ_${cashierDayReport.name}`)
-    )
+    if (!c.roles.includes('manager') || !allowedCashierDayReport(c.permissions))
       throw new ApiError(403, 'PERMISSION_DENIED');
     const { day, staffId } = dailyDrawer(assignment);
     let canControl = false;
@@ -920,7 +918,7 @@ export function registerSacco(
   ) {
     const { c, request: engine, day, staffId, canControl, control } = ctx;
     const before = await control('status');
-    const rows = await readCashierDayRows(
+    const { rows, hasPostingOffice } = await readCashierDayRows(
       engine,
       c.permissions,
       cashier,
@@ -943,6 +941,7 @@ export function registerSacco(
           },
           user,
         ),
+      hasPostingOffice,
     );
     const pending =
       canControl && before['status'] === 'held'
@@ -1421,7 +1420,7 @@ export function registerSacco(
             scope.cashier?.['staffId'] === c.staffId,
           can_review_cash_day:
             c.roles.includes('manager') &&
-            c.permissions.includes(`READ_${cashierDayReport.name}`),
+            Boolean(allowedCashierDayReport(c.permissions)),
         };
       }
       const listed = object(await read(`tellers/${teller}/cashiers`));
@@ -1453,7 +1452,7 @@ export function registerSacco(
       [
         cashierCashReport.name,
         cashCustodyReport.name,
-        cashierDayReport.name,
+        ...cashierDayReports.map(({ name }) => name),
         cashPostingQueueReport.name,
         pendingApprovalReport.name,
       ].some((name) => name === raw['reportName'])

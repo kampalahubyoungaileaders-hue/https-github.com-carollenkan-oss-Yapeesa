@@ -2,9 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ApiError, object } from './backend.js';
 
 /** Pinned command/domain linkage shared by the individual and daily reports. */
-function custodySql(day: boolean) {
+function custodySql(day: boolean, includeOtherOffices = false) {
+  const rootScope = `exists(select 1 from m_office where parent_id is null and hierarchy='\${currentUserHierarchy}')`;
+  const officeScope = (office: string) => {
+    const branch = `${office} = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})`;
+    return includeOtherOffices ? `(${branch} or ${rootScope})` : branch;
+  };
   const dayFilter = `where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
-and x.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and ${officeScope('x.office_id')}
 and a.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)`;
   const dayMovements = `
 union all
@@ -19,14 +24,14 @@ pt.is_cash_payment,false,null
 from m_client_transaction x join m_client c on c.id=x.client_id
 left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
 where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
-and c.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and ${officeScope('c.office_id')}
 and x.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)
 union all
 select 'share',x.id,x.account_id,c.office_id,p.currency_code,x.transaction_date,x.amount,false,null,null,false,null
 from m_share_account_transactions x join m_share_account a on a.id=x.account_id
 join m_share_product p on p.id=a.product_id join m_client c on c.id=a.client_id
 where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
-and c.office_id = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})
+and ${officeScope('c.office_id')}
 and p.currency_code='\${currencyCode}'`;
   return `with movement as (
 select 'savings' source,x.id txn_id,x.savings_account_id account_id,x.office_id,a.currency_code currency,
@@ -64,7 +69,7 @@ c.result::jsonb->>'resourceId' result_resource,c.result::jsonb->>'subResourceId'
 case when m.source='savings' then c.result::jsonb->>'savingsId' else c.result::jsonb->>'loanId' end result_account,
 cast(c.maker_id as varchar) maker_id,cast(u.staff_id as varchar) maker_staff,
 concat_ws(' ',s.firstname,s.lastname) maker_name,cast(c.checker_id as varchar) checker_id,
-concat_ws(' ',cs.firstname,cs.lastname) checker_name,cast(m.created_by as varchar) transaction_creator
+concat_ws(' ',cs.firstname,cs.lastname) checker_name,cast(m.created_by as varchar) transaction_creator${includeOtherOffices ? ',cast(m.office_id as varchar) posting_office' : ''}
 from movement m join m_office o on o.id=m.office_id cross join drawer d
 left join m_portfolio_command_source c on c.action_name=m.action and c.office_id=m.office_id and (
 (m.source='savings' and c.entity_name='SAVINGSACCOUNT' and c.savings_account_id=m.account_id and c.resource_id=m.txn_id)
@@ -74,17 +79,27 @@ or (m.action='REPAYMENT' and c.resource_id=m.txn_id))))
 left join m_appuser u on u.id=c.maker_id left join m_staff s on s.id=u.staff_id
 left join m_appuser cu on cu.id=c.checker_id left join m_staff cs on cs.id=cu.staff_id
 where o.hierarchy like '\${currentUserHierarchy}%'
-${day ? 'and not m.transferred order by m.source,m.txn_id,c.id limit 201' : 'order by c.id limit 2'}`;
+${day ? `and ${includeOtherOffices ? '(not m.transferred or m.is_reversed or m.cash_payment is true)' : 'not m.transferred'} order by m.source,m.txn_id,c.id limit 201` : 'order by c.id limit 2'}`;
 }
 
 export const cashCustodyReport = {
   name: 'Yapesa Cash Custody v1',
   sql: custodySql(false),
 } as const;
-export const cashierDayReport = {
+const branchCashierDayReport = {
   name: 'Yapesa Cashier Day Evidence v1',
   sql: custodySql(true),
 } as const;
+export const cashierDayReport = {
+  name: 'Yapesa Cashier Day Evidence v2',
+  sql: custodySql(true, true),
+} as const;
+export const cashierDayReports = [cashierDayReport, branchCashierDayReport];
+export function allowedCashierDayReport(permissions: string[]) {
+  return cashierDayReports.find(({ name }) =>
+    permissions.includes(`READ_${name}`),
+  );
+}
 export const cashPostingQueueReport = {
   name: 'Yapesa Cash Posting Queue v1',
   sql: `select cast((select count(*) from m_portfolio_command_source where status not in (1,3,5)) as varchar) unsettled
@@ -367,21 +382,20 @@ export async function readCashierDayRows(
 ) {
   if (!reference(cashier) || !/^[A-Z]{3}$/.test(currency))
     throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
-  if (
-    !permissions.includes('READ_REPORT') ||
-    !permissions.includes(`READ_${cashierDayReport.name}`)
-  )
+  const contract = allowedCashierDayReport(permissions);
+  if (!permissions.includes('READ_REPORT') || !contract)
     throw new ApiError(403, 'PERMISSION_DENIED');
-  if (!(await definition(request, cashierDayReport)))
+  if (!(await definition(request, contract)))
     throw new ApiError(503, 'SACCO_CASH_DAY_REPORT_REQUIRED');
   const query = new URLSearchParams({
     R_cashierId: cashier,
     R_currencyCode: currency,
   });
-  return request(
+  const rows = await request(
     'GET',
-    `runreports/${encodeURIComponent(cashierDayReport.name)}?${query}`,
+    `runreports/${encodeURIComponent(contract.name)}?${query}`,
   );
+  return { rows, hasPostingOffice: contract.name === cashierDayReport.name };
 }
 
 export async function readCashCustody(

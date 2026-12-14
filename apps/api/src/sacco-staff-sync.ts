@@ -1,7 +1,7 @@
 import { kycNativePermissions } from './kyc-native.js';
 import {
   cashCustodyReport,
-  cashierDayReport,
+  allowedCashierDayReport,
   cashPostingQueueReport,
 } from './sacco-cash-custody.js';
 import { pendingApprovalPermission } from './sacco-pending-recovery.js';
@@ -90,8 +90,8 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
     codes.add(`READ_${cashCustodyReport.name}`);
   if (role === 'manager' && available.has(pendingApprovalPermission))
     codes.add(pendingApprovalPermission);
-  if (role === 'manager' && available.has(`READ_${cashierDayReport.name}`))
-    codes.add(`READ_${cashierDayReport.name}`);
+  const dayReport = allowedCashierDayReport([...available]);
+  if (role === 'manager' && dayReport) codes.add(`READ_${dayReport.name}`);
   if (
     role === 'manager' &&
     available.has(`READ_${cashPostingQueueReport.name}`)

@@ -37,25 +37,34 @@ export async function reviewCashierDay(
   input: Day,
   raw: unknown,
   matchAdmissions: (items: Match[]) => Promise<unknown>,
+  hasPostingOffice = false,
 ) {
   const report = object(raw);
   const headers = report['columnHeaders'];
   const rows = report['data'];
+  const columns = hasPostingOffice
+    ? [...cashCustodyColumns, 'posting_office']
+    : cashCustodyColumns;
   if (
     !Array.isArray(headers) ||
-    headers.length !== cashCustodyColumns.length ||
-    headers.some((h, i) => object(h)['columnName'] !== cashCustodyColumns[i]) ||
+    headers.length !== columns.length ||
+    headers.some((h, i) => object(h)['columnName'] !== columns[i]) ||
     !Array.isArray(rows)
   )
     throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
   if (rows.length > 200) throw new ApiError(422, 'SACCO_CASH_DAY_LIMIT');
   const indexed = new Map<
     string,
-    { raw: unknown[]; source: string; transaction: string }
+    {
+      raw: unknown[];
+      source: string;
+      transaction: string;
+      office: string | null;
+    }
   >();
   for (const row of rows) {
     const values = object(row)['row'];
-    if (!Array.isArray(values) || values.length !== cashCustodyColumns.length)
+    if (!Array.isArray(values) || values.length !== columns.length)
       throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
     const [
       source,
@@ -73,7 +82,12 @@ export async function reviewCashierDay(
       start,
       end,
     ] = values as unknown[];
+    const office: unknown = hasPostingOffice
+      ? values[cashCustodyColumns.length]
+      : null;
     if (
+      (hasPostingOffice &&
+        (typeof office !== 'string' || !/^[1-9]\d{0,18}$/.test(office))) ||
       typeof source !== 'string' ||
       !['savings', 'loan', 'client', 'share', 'cashier'].includes(source) ||
       typeof transaction !== 'string' ||
@@ -87,14 +101,27 @@ export async function reviewCashierDay(
     )
       throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
     const key = `${source}:${transaction}`;
-    const group = indexed.get(key) ?? { raw: [], source, transaction };
-    group.raw.push(row);
+    const postingOffice = typeof office === 'string' ? office : null;
+    const group = indexed.get(key) ?? {
+      raw: [],
+      source,
+      transaction,
+      office: postingOffice,
+    };
+    if (group.office !== postingOffice)
+      throw new ApiError(409, 'SACCO_CASH_DAY_CONFLICT');
+    group.raw.push(hasPostingOffice ? { row: values.slice(0, -1) } : row);
     indexed.set(key, group);
   }
-  const unresolved: { reference: string; reason: string }[] = [];
+  const unresolved: {
+    reference: string;
+    reason: string;
+    posting_office?: string;
+  }[] = [];
   let allocation = 0n;
   let returned = 0n;
   const candidates = Array.from(indexed).flatMap(([reference, group]) => {
+    const location = group.office ? { posting_office: group.office } : {};
     if (group.source === 'cashier') {
       const [, , owner, , , amount, , , , action] = object(group.raw[0])[
         'row'
@@ -106,7 +133,7 @@ export async function reviewCashierDay(
         !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,6})?$/.test(amount) ||
         (action !== 'ALLOCATION' && action !== 'RETURN')
       ) {
-        unresolved.push({ reference, reason: 'native_evidence' });
+        unresolved.push({ reference, reason: 'native_evidence', ...location });
       } else if (action === 'ALLOCATION') {
         allocation += BigInt(fineractMinor(amount, 6));
       } else {
@@ -115,26 +142,29 @@ export async function reviewCashierDay(
       return [];
     }
     if (group.source === 'client' || group.source === 'share') {
-      unresolved.push({ reference, reason: 'native_evidence' });
+      unresolved.push({ reference, reason: 'native_evidence', ...location });
       return [];
     }
     try {
       const evidence = cashCustodyResult(
-        { columnHeaders: headers, data: group.raw },
+        {
+          columnHeaders: headers.slice(0, cashCustodyColumns.length),
+          data: group.raw,
+        },
         group.source,
         group.transaction,
         input.cashier,
       );
       const { operation, inward } =
         movements[evidence.action as keyof typeof movements];
-      return [{ reference, evidence, operation, inward }];
+      return [{ reference, evidence, operation, inward, location }];
     } catch (error) {
       if (
         !(error instanceof ApiError) ||
         error.code !== 'SACCO_CASH_CUSTODY_UNVERIFIED'
       )
         throw error;
-      unresolved.push({ reference, reason: 'native_evidence' });
+      unresolved.push({ reference, reason: 'native_evidence', ...location });
       return [];
     }
   });
@@ -162,9 +192,10 @@ export async function reviewCashierDay(
     reference: string;
     amount: string;
     direction: 'in' | 'out';
+    posting_office?: string;
   }[] = [];
   for (const [i, candidate] of candidates.entries()) {
-    const { reference, evidence, inward } = candidate;
+    const { reference, evidence, inward, location } = candidate;
     const proof = object(proofs[i]);
     const status = proof['status'];
     if (proof['audit'] !== evidence.audit)
@@ -173,7 +204,7 @@ export async function reviewCashierDay(
     if (status !== 'matched') {
       if (!['ambiguous', 'conflict', 'unavailable'].includes(String(status)))
         throw new ApiError(502, 'INVALID_BACKEND_RESPONSE');
-      unresolved.push({ reference, reason: 'original_drawer' });
+      unresolved.push({ reference, reason: 'original_drawer', ...location });
       continue;
     }
     const amount = BigInt(fineractMinor(evidence.amount, 6));
@@ -183,6 +214,7 @@ export async function reviewCashierDay(
       reference,
       amount: decimal(amount),
       direction: inward ? 'in' : 'out',
+      ...location,
     });
   }
   return {

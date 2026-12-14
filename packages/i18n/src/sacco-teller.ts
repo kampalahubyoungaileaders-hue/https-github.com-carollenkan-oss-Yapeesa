@@ -8,6 +8,7 @@ export const saccoTellerText = {
   daySubtotal: 'Subtotal from verified movements',
   dayConfirmed: 'Verified customer cash movements',
   dayUnresolved: 'Branch movements to investigate',
+  dayPostingOffice: 'Posting branch',
   dayDrawerEvidence: 'Original drawer could not be confirmed',
   dayNativeEvidence: 'Transaction, payment or approval evidence needs review',
   dayLimit:

@@ -224,8 +224,14 @@ export default function CashierDayReview({
               <ul>
                 {confirmed.map((row) => (
                   <li key={text(row['reference'])}>
-                    {text(row['reference'])} ·{' '}
-                    {row['direction'] === 'in' ? '+' : '−'}
+                    {text(row['reference'])}
+                    {row['posting_office'] && (
+                      <>
+                        {' '}
+                        · {s.dayPostingOffice} {text(row['posting_office'])}
+                      </>
+                    )}{' '}
+                    · {row['direction'] === 'in' ? '+' : '−'}
                     {text(row['amount'])}
                   </li>
                 ))}
@@ -240,7 +246,14 @@ export default function CashierDayReview({
               <ul>
                 {unresolved.map((row) => (
                   <li key={text(row['reference'])}>
-                    {text(row['reference'])} ·{' '}
+                    {text(row['reference'])}
+                    {row['posting_office'] && (
+                      <>
+                        {' '}
+                        · {s.dayPostingOffice} {text(row['posting_office'])}
+                      </>
+                    )}{' '}
+                    ·{' '}
                     {row['reason'] === 'original_drawer'
                       ? s.dayDrawerEvidence
                       : s.dayNativeEvidence}

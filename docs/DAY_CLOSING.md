@@ -141,20 +141,24 @@ close attempt and resume the controlled review flow rather than bypass the gate.
 
 Managers can open **Cashier day review** on a full-day cashier assignment. The
 review reads dated allocations and returns for that drawer and investigates
-savings, loan, client and share movements in the drawer's native branch and currency.
-For supported customer cash it requires both the processed Fineract audit and
-the original teller's saved drawer at admission. A cashier's own transfer
-records are counted once, and cash belonging to a verified different drawer is
-excluded. Reversals, missing payment evidence, client cash charges, share movements and
-unmatched admissions appear as movements to investigate. The bounded report
-rejects a truncated review.
+savings, loan, client and share movements in the selected currency. Version 2
+lets head-office managers see postings across the institution and includes each
+posting office in the review. Branch managers remain scoped to the drawer's
+branch. Existing version 1 installations still support branch-only review.
 
-The displayed subtotal only covers verified movements. Shares, cross-branch
-cash and other accounting paths still require a complete coverage check.
-The day remains open. Install the private report using the operator tool's
-`--day-review --apply` mode and refresh eligible managers' permission plans.
-The report uses native hierarchy and drawer scope, and is excluded from the
-general accounting reports.
+Supported customer cash requires both the processed Fineract audit and the
+original teller's saved drawer at admission. A cashier's own transfer records
+are counted once, and cash belonging to a verified different drawer is excluded.
+Reversals, cash-labelled account transfers, missing payment evidence, client cash
+charges, share movements and unmatched admissions are flagged for investigation.
+The bounded report rejects a truncated review.
+
+The subtotal covers verified movements. Shares, fees, reversals and other
+accounting paths still require a complete coverage check. Install version 2
+using the operator tool's `--day-review --apply` mode and refresh eligible
+managers' permission plans. Both versions are excluded from general accounting
+reports. Changing report versions invalidates the fingerprint of an in-progress
+count review, so finish that review or allow the hold to expire before upgrading.
 
 ### Posting hold during review
 
