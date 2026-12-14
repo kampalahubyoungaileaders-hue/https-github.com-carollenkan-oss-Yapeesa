@@ -9,6 +9,10 @@ import {
   lenderProduct,
   lenderTemplate,
 } from '../apps/api/src/lender-template.ts';
+import {
+  planOpeningBalances,
+  verifyOpeningJournal,
+} from '../apps/api/src/opening-balances.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
 // Phase 5 operator spike. Only fresh randomly named tenants in the exact local
@@ -81,9 +85,9 @@ async function connect(config) {
   clients.add(client);
   return client;
 }
-async function native(client, method, path, body) {
+async function native(client, method, path, body, requestId) {
   try {
-    return await client.request(method, path, body);
+    return await client.request(method, path, body, requestId);
   } catch (error) {
     console.error(
       `Native tenant failure at ${stage}: ${error.code ?? 'FAILED'} fields=${error.fields?.join(',') ?? ''}`,
@@ -237,6 +241,75 @@ async function applyTemplate(client) {
   });
   return { accounts, products, roles, makerCheckerId: makerChecker.id };
 }
+
+async function openingJournalRows(client) {
+  return (
+    await client.query(`
+    select id::text, account_id::text account, office_id::text office,
+      currency_code currency, entry_date::text "date", transaction_id "transaction",
+      case type_enum when 2 then 'debit' when 1 then 'credit' end side,
+      amount::text, manual_entry manual, reversed, to_jsonb(j)::text snapshot
+    from acc_gl_journal_entry j order by j.id
+  `)
+  ).rows;
+}
+async function rehearseOpeningBalances(plan) {
+  const { operator, office, accounts } = plan;
+  const contraId = resource(
+    await native(operator, 'POST', 'glaccounts', {
+      name: 'Synthetic Opening Balance Clearing',
+      glCode: 'YP399',
+      type: '3',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
+  await native(operator, 'POST', 'financialactivityaccounts', {
+    financialActivityId: '300',
+    glAccountId: contraId,
+  });
+
+  const opening = planOpeningBalances({
+    officeId: office,
+    contraId,
+    currencyCode: terms.currencyCode,
+    digits: 2,
+    transactionDate: '2026-11-01',
+    controls: { debitMinor: '10000025', creditMinor: '10000025' },
+    balances: [
+      { source: 'CASH', debit: '100000.25', credit: '0' },
+      { source: 'CAPITAL', debit: '0', credit: '100000.25' },
+      { source: 'LOANS', debit: '0', credit: '0' },
+    ],
+    mapping: [
+      { source: 'CASH', glAccountId: accounts.cash, kind: 'ledger' },
+      { source: 'CAPITAL', glAccountId: accounts.capital, kind: 'ledger' },
+      { source: 'LOANS', glAccountId: accounts.portfolio, kind: 'subledger' },
+    ],
+  });
+  const before = await native(
+    operator,
+    'GET',
+    'journalentries?limit=1&offset=0',
+  );
+  assert.equal(before.totalFilteredRecords, '0');
+  assert.deepEqual(await openingJournalRows(plan.client), []);
+
+  // Only one dispatch in the lifetime of this random tenant. Native opening
+  // balance commands can reverse previous journals, so never retry a write.
+  const result = await native(
+    operator,
+    'POST',
+    'journalentries?command=defineOpeningBalance',
+    opening.journal,
+    `opening-${opening.fingerprint}`,
+  );
+  const rows = await openingJournalRows(plan.client);
+  const proof = verifyOpeningJournal(opening, result.transactionId, rows);
+  plan.expectedOpeningJournals = rows.map((row) => row.snapshot);
+  return proof;
+}
+
 try {
   const id = (await command([...compose, 'ps', '-q', 'db'])).toString().trim();
   assert(/^[a-f0-9]{12,64}$/.test(id));
@@ -421,6 +494,8 @@ try {
     );
     for (const code of lenderTemplate.nativeCheckedActions)
       assert.equal(checked.find((p) => p.code === code)?.selected, true);
+    if (index === 0)
+      Object.assign(plan, { operator, office, accounts: applied.accounts });
     plan.credentials = credentials;
     plan.clientId = clientId;
     const own = await native(
@@ -499,9 +574,12 @@ try {
     assert.equal(
       journals,
       '0',
-      'This spike creates configuration, not financial entries',
+      'Each tenant must have an empty ledger before the opening-balance rehearsal',
     );
   }
+  stage = 'reconcile native opening balances in the first disposable tenant';
+  const openingProof = await rehearseOpeningBalances(plans[0]);
+  assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
     JSON.stringify({
       proof: 'local-named-tenants-and-lender-template',
@@ -519,7 +597,8 @@ try {
       templateHash: createHash('sha256')
         .update(JSON.stringify(lenderTemplate))
         .digest('hex'),
-      financialEntriesCreated: 0,
+      syntheticOpeningBalanceReconciled: openingProof,
+      otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,
       limitation:
@@ -559,13 +638,9 @@ try {
               )
             ).rows[0].present;
             if (exists)
-              assert.equal(
-                (
-                  await check.query(
-                    'select count(*)::text count from acc_gl_journal_entry',
-                  )
-                ).rows[0].count,
-                '0',
+              assert.deepEqual(
+                (await openingJournalRows(check)).map((row) => row.snapshot),
+                plan.expectedOpeningJournals ?? [],
                 'Preserve unexpected financial records',
               );
           } finally {

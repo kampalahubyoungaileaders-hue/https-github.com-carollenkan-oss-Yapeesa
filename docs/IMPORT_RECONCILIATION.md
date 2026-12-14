@@ -62,3 +62,53 @@ offsetting historical transactions within an account. These checks and supplied
 SACCO acceptance remain required. Do not double-count subledger-generated journals
 when planning GL opening balances. All real SACCO posting must use native APIs;
 the Groups ledger remains separate.
+
+## General-ledger opening balances
+
+The migration preparation command produces a private plan for one office,
+currency and cutoff:
+
+```sh
+node --import tsx scripts/prepare-opening-balances.mjs /private/input.json /private/opening-plan.json
+```
+
+Build the input from a net trial balance, a reviewed chart-of-accounts mapping
+and control totals from the source report. The output contains the mapped
+amounts, the proposed journal and a SHA-256 fingerprint for sign-off. The
+command requires a new output path and creates the file with owner-only
+permissions on POSIX systems.
+
+```json
+{
+  "officeId": "1",
+  "contraId": "50",
+  "currencyCode": "UGX",
+  "transactionDate": "2026-11-01",
+  "digits": 2,
+  "controls": { "debitMinor": "10000025", "creditMinor": "10000025" },
+  "balances": [
+    { "source": "CASH", "debit": "100000.25", "credit": "0" },
+    { "source": "CAPITAL", "debit": "0", "credit": "100000.25" }
+  ],
+  "mapping": [
+    { "source": "CASH", "glAccountId": "2", "kind": "ledger" },
+    { "source": "CAPITAL", "glAccountId": "3", "kind": "ledger" }
+  ]
+}
+```
+
+Use the actual posting account IDs in the destination chart. Reserve a
+dedicated equity clearing account for Fineract financial activity 300.
+Classify accounts backed by member savings, loans, shares or other subsidiary
+ledgers as `subledger`. The planner blocks nonzero balances on those accounts
+until they can be introduced and reconciled through the underlying accounts.
+The reviewer must compare the classifications against the product accounting
+configuration and verify the source report's completeness and cutoff.
+
+The pinned Fineract acceptance test uses synthetic cash and capital balances in
+a randomly named local tenant. It requires an empty ledger before dispatching
+the opening journal and verifies the exact posted rows, including the offsetting
+debit and credit in the clearing account. It also verifies that the sibling
+tenant ledger stays empty. The preparation command runs without Fineract
+credentials and makes zero journal writes. Live migration still requires
+approved source records, a linked subledger import, and hosted acceptance.
