@@ -36,7 +36,6 @@ test('share opening reconciles both quantities and capital without rounding', ()
   const plan = prepareShareOpening(input);
   const moved = prepareShareOpening({ ...input, cutoff: '2026-12-01' });
   assert.equal(plan.rows[0]?.externalId, moved.rows[0]?.externalId);
-  assert.equal(plan.rows[0]?.accountNo, moved.rows[0]?.accountNo);
   assert.notEqual(plan.fingerprint, moved.fingerprint);
   assert.throws(
     () => prepareShareOpening({ ...input, unitPrice: '1000.06' }),

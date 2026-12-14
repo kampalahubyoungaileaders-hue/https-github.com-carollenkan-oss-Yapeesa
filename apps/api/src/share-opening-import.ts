@@ -100,7 +100,6 @@ export function prepareShareOpening(input: unknown) {
         savingsId,
         shares,
         capitalMinor,
-        accountNo: `YS${hash(identity, 'hex').slice(0, 18)}`,
         externalId: `YPSH-${hash(identity, 'base64url')}`,
       };
     })
@@ -197,7 +196,7 @@ export async function importShareOpening(
         .map(record)
         .some(
           (account) =>
-            account.accountNo === row.accountNo ||
+            account.externalId === row.externalId ||
             account.productId === plan.productId,
         )
     )
@@ -230,7 +229,6 @@ export async function importShareOpening(
       clientId: row.clientId,
       productId: plan.productId,
       savingsAccountId: row.savingsId,
-      accountNo: row.accountNo,
       externalId: row.externalId,
       submittedDate: plan.cutoff,
       applicationDate: plan.cutoff,
@@ -247,7 +245,8 @@ export async function importShareOpening(
     const holding = await get(path);
     if (
       holding.id !== shareId ||
-      holding.accountNo !== row.accountNo ||
+      typeof holding.accountNo !== 'string' ||
+      !holding.accountNo ||
       holding.externalId !== row.externalId ||
       holding.clientId !== row.clientId ||
       holding.productId !== plan.productId ||
@@ -263,6 +262,7 @@ export async function importShareOpening(
     receipts.push({
       sourceRef: row.sourceRef,
       shareId,
+      accountNo: holding.accountNo,
       externalId: row.externalId,
       shares: row.shares,
       capitalMinor: row.capitalMinor,

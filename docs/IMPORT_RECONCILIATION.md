@@ -147,7 +147,7 @@ a single fixed unit price. It reconciles both the number of shares and the
 paid-up capital to separate source totals. Each source holding must link to an
 active member and that member's existing active savings account. The stable
 source reference is retained in the opening receipt and used to derive the
-native account and external references.
+native external reference. Fineract generates the account number.
 
 The disposable test credits the dedicated share migration bridge in the
 general-ledger opening. Fineract then debits the bridge and credits share

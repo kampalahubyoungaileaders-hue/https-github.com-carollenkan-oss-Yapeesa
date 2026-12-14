@@ -1060,9 +1060,10 @@ try {
               )
             ).rows[0].present;
             if (exists)
-              assert.deepEqual(
-                (await openingJournalRows(check)).map((row) => row.snapshot),
-                plan.expectedOpeningJournals ?? [],
+              assert(
+                JSON.stringify(
+                  (await openingJournalRows(check)).map((row) => row.snapshot),
+                ) === JSON.stringify(plan.expectedOpeningJournals ?? []),
                 'Preserve unexpected financial records',
               );
           } finally {
