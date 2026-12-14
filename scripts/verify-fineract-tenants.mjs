@@ -544,6 +544,8 @@ try {
       'fineract') === tenantMaster,
     'Tenant master setting differs from the running local engine',
   );
+  stage = 'wait for the native tenant registry';
+  await ready();
   admin = await connect({ ...sourceConfig, database: 'fineract_tenants' });
   // Suppress statement/parameter logging for this private operator session.
   await admin.query(
