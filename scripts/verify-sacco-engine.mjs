@@ -10,6 +10,7 @@ import {
   boardBalanced,
 } from '../apps/web/src/board-dashboard.ts';
 import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
+import { cashAssignmentDate } from '../apps/api/src/sacco-cash-count.ts';
 import { cashierCashReport } from '../apps/api/src/sacco-cash-report.ts';
 import {
   cashCustodyReport,
@@ -2827,13 +2828,18 @@ try {
   const closingDay = iso(-1);
   // The maker has already returned to the teller-only role. Provision the
   // isolated historical assignment through the fixture's native administrator.
-  await native(root, 'POST', `tellers/${tellerId}/cashiers`, {
-    staffId: maker.staffId,
-    startDate: closingDay,
-    endDate: closingDay,
-    isFullDay: true,
-    ...apiDate,
-  });
+  const nativeAssignment = await native(
+    root,
+    'POST',
+    `tellers/${tellerId}/cashiers`,
+    {
+      staffId: maker.staffId,
+      startDate: closingDay,
+      endDate: closingDay,
+      isFullDay: true,
+      ...apiDate,
+    },
+  );
   const dateKey = closingDay.replaceAll('-', '');
   const closingAssignments = await native(
     maker.client,
@@ -2842,8 +2848,12 @@ try {
   );
   const closingCashier = cashierFor(
     maker.staffId,
-    undefined,
-    closingAssignments.cashiers,
+    nativeAssignment.subResourceId,
+    closingAssignments.cashiers.filter(
+      (assignment) =>
+        cashAssignmentDate(assignment.startDate) === closingDay &&
+        cashAssignmentDate(assignment.endDate) === closingDay,
+    ),
   );
   const closingPath = `/api/saccos/${org}/tellers/${tellerId}/cashiers/${closingCashier}/day-review`;
   const countPath = closingPath.replace(/day-review$/, 'day-count');
