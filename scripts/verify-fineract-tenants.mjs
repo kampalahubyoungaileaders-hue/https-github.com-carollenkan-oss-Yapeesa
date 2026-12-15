@@ -21,6 +21,10 @@ import {
   importShareOpening,
   prepareShareOpening,
 } from '../apps/api/src/share-opening-import.ts';
+import {
+  importLoanOpening,
+  prepareLoanOpening,
+} from '../apps/api/src/loan-opening-import.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
 // Phase 5 operator spike. Only fresh randomly named tenants in the exact local
@@ -258,13 +262,13 @@ async function openingJournalRows(client) {
       currency_code currency, entry_date::text "date", transaction_id "transaction",
       case type_enum when 2 then 'debit' when 1 then 'credit' end side,
       amount::text, manual_entry manual, reversed, savings_transaction_id::text savings,
-      share_transaction_id::text share,
+      share_transaction_id::text share, loan_transaction_id::text loan,
       to_jsonb(j)::text snapshot
     from acc_gl_journal_entry j order by j.id
   `)
   ).rows;
 }
-async function rehearseOpeningBalances(plan, bridge, shareBridge) {
+async function rehearseOpeningBalances(plan, bridge, shareBridge, loanBridge) {
   const { operator, office, accounts } = plan;
   const contraId = resource(
     await native(operator, 'POST', 'glaccounts', {
@@ -286,13 +290,14 @@ async function rehearseOpeningBalances(plan, bridge, shareBridge) {
     currencyCode: terms.currencyCode,
     digits: 2,
     transactionDate: migrationCutoff,
-    controls: { debitMinor: '10000025', creditMinor: '10000025' },
+    controls: { debitMinor: '17500025', creditMinor: '17500025' },
     balances: [
       { source: 'CASH', debit: '100000.25', credit: '0' },
-      { source: 'CAPITAL', debit: '0', credit: '96180.00' },
+      { source: 'CAPITAL', debit: '0', credit: '171180.00' },
       { source: 'SAVINGS-OPENING', debit: '0', credit: '820.25' },
       { source: 'SHARES-OPENING', debit: '0', credit: '3000.00' },
       { source: 'LOANS', debit: '0', credit: '0' },
+      { source: 'LOANS-OPENING', debit: '75000', credit: '0' },
     ],
     mapping: [
       { source: 'CASH', glAccountId: accounts.cash, kind: 'ledger' },
@@ -300,6 +305,7 @@ async function rehearseOpeningBalances(plan, bridge, shareBridge) {
       { source: 'SAVINGS-OPENING', glAccountId: bridge, kind: 'ledger' },
       { source: 'SHARES-OPENING', glAccountId: shareBridge, kind: 'ledger' },
       { source: 'LOANS', glAccountId: accounts.portfolio, kind: 'subledger' },
+      { source: 'LOANS-OPENING', glAccountId: loanBridge, kind: 'ledger' },
     ],
   });
   const before = await native(
@@ -682,6 +688,152 @@ async function rehearseShareOpening(plan, bridgeId) {
   };
 }
 
+async function rehearseLoanOpening(plan, bridgeId) {
+  const { operator, office, accounts, checker } = plan;
+  const before = await openingJournalRows(plan.client);
+  const portfolioId = accounts.portfolio;
+  const productId = resource(
+    await native(operator, 'POST', 'loanproducts', {
+      ...lenderProduct(
+        'flat',
+        {
+          ...terms,
+          digitsAfterDecimal: '2',
+          interestRatePerPeriod: '0',
+          numberOfRepayments: '2',
+          repaymentFrequencyType: '1',
+        },
+        { ...accounts, cash: bridgeId },
+      ),
+      name: 'Synthetic principal-only loan migration',
+      shortName: 'YPLO',
+    }),
+  );
+  const input = {
+    tenant: plan.identifier,
+    namespace: 'synthetic-loan-opening',
+    officeId: office,
+    productId,
+    bridgeId,
+    portfolioId,
+    currency: 'UGX',
+    digits: 2,
+    cutoff: '2026-11-10',
+    expectedOutstandingMinor: '7500000',
+    rows: [
+      {
+        sourceRef: 'loanA',
+        clientId: plan.members[0],
+        disbursedOn: migrationCutoff,
+        principal: '100000',
+        outstanding: '75000',
+        payments: [
+          { date: '2026-11-09', amount: '15000' },
+          { date: '2026-11-10', amount: '10000' },
+        ],
+        schedule: [
+          { dueOn: '2026-11-09', due: '50000', outstanding: '25000' },
+          { dueOn: '2026-11-16', due: '50000', outstanding: '50000' },
+        ],
+      },
+    ],
+  };
+  const prepared = prepareLoanOpening(input);
+  const maker = {
+    tenant: plan.identifier,
+    request: (...args) => native(operator, ...args),
+  };
+  const approver = {
+    tenant: plan.identifier,
+    request: (...args) => native(checker, ...args),
+  };
+  let approvals = 0;
+  const result = await importLoanOpening(
+    maker,
+    {
+      ...approver,
+      request: (...args) => {
+        approvals++;
+        return approver.request(...args);
+      },
+    },
+    input,
+    prepared.fingerprint,
+  );
+  assert.equal(approvals, 5);
+  const [loan] = result.receipts;
+  const after = await openingJournalRows(plan.client);
+  assert.deepEqual(after.slice(0, before.length), before);
+  const posted = after.slice(before.length);
+  assert(
+    posted.every(
+      (row) =>
+        row.office === office &&
+        row.currency === 'UGX' &&
+        row.reversed === false &&
+        row.manual === false,
+    ),
+  );
+  const expected = [
+    [loan.disbursementId, portfolioId, 'debit', '10000000', migrationCutoff],
+    [loan.disbursementId, bridgeId, 'credit', '10000000', migrationCutoff],
+    [loan.repayments[0], bridgeId, 'debit', '1500000', '2026-11-09'],
+    [loan.repayments[0], portfolioId, 'credit', '1500000', '2026-11-09'],
+    [loan.repayments[1], bridgeId, 'debit', '1000000', '2026-11-10'],
+    [loan.repayments[1], portfolioId, 'credit', '1000000', '2026-11-10'],
+  ];
+  const keys = (rows) => rows.map((row) => JSON.stringify(row)).sort();
+  assert.deepEqual(
+    keys(
+      posted.map((row) => [
+        row.loan,
+        row.account,
+        row.side,
+        fineractMinor(row.amount, 2),
+        row.date,
+      ]),
+    ),
+    keys(expected),
+  );
+  const balance = (account) =>
+    after
+      .filter((row) => row.account === account)
+      .reduce(
+        (sum, row) =>
+          sum +
+          BigInt(fineractMinor(row.amount, 2)) *
+            (row.side === 'debit' ? 1n : -1n),
+        0n,
+      );
+  assert.equal(balance(bridgeId), 0n);
+  assert.equal(balance(portfolioId), 7500000n);
+  await assert.rejects(
+    () =>
+      importLoanOpening(
+        {
+          tenant: maker.tenant,
+          request: (method, ...args) => {
+            assert.equal(method, 'GET');
+            return maker.request(method, ...args);
+          },
+        },
+        approver,
+        input,
+        prepared.fingerprint,
+      ),
+    /Existing loan migration reference/,
+  );
+  assert.deepEqual(await openingJournalRows(plan.client), after);
+  plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  return {
+    loans: result.receipts.length,
+    partialRepayments: loan.repayments.length,
+    outstandingMinor: result.totalOutstandingMinor,
+    approvals,
+    journalRows: posted.length,
+  };
+}
+
 try {
   const id = (await command([...compose, 'ps', '-q', 'db'])).toString().trim();
   assert(/^[a-f0-9]{12,64}$/.test(id));
@@ -852,6 +1004,23 @@ try {
       passwordNeverExpires: true,
     });
     if (index === 0) {
+      const review = {
+        username: `probe_check_${suffix}`,
+        password: localStaffPassword(),
+      };
+      await native(operator, 'POST', 'users', {
+        ...review,
+        firstname: 'Synthetic',
+        lastname: 'LoanChecker',
+        email: 'loan-checker@example.invalid',
+        officeId: office,
+        roles: [applied.roles.manager],
+        repeatPassword: review.password,
+        sendPasswordToEmail: false,
+        isSelfServiceUser: false,
+        passwordNeverExpires: true,
+      });
+      plan.checker = new Fineract(endpoint, plan.identifier, review);
       plan.members = [];
       for (const name of ['Alpha', 'Beta']) {
         plan.members.push(
@@ -990,15 +1159,27 @@ try {
       manualEntriesAllowed: true,
     }),
   );
+  const loanBridge = resource(
+    await native(plans[0].operator, 'POST', 'glaccounts', {
+      name: 'Synthetic loan migration bridge',
+      glCode: 'YP120',
+      type: '1',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
   const openingProof = await rehearseOpeningBalances(
     plans[0],
     bridge,
     shareBridge,
+    loanBridge,
   );
   stage = 'reconcile member savings and native opening journals';
   const savingsOpeningProof = await rehearseSavingsOpening(plans[0], bridge);
   stage = 'configure synthetic share migration';
   const shareOpeningProof = await rehearseShareOpening(plans[0], shareBridge);
+  stage = 'replay and reconcile the synthetic loan book';
+  const loanOpeningProof = await rehearseLoanOpening(plans[0], loanBridge);
   assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
     JSON.stringify({
@@ -1020,6 +1201,7 @@ try {
       syntheticOpeningBalanceReconciled: openingProof,
       syntheticSavingsOpeningReconciled: savingsOpeningProof,
       syntheticShareOpeningReconciled: shareOpeningProof,
+      syntheticLoanOpeningReconciled: loanOpeningProof,
       otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,

@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  importLoanOpening,
+  prepareLoanOpening,
+} from './loan-opening-import.js';
+import type { Fineract } from './fineract.js';
+
+const source = () => ({
+  tenant: 'test-sacco',
+  namespace: 'legacy-loans',
+  officeId: '2',
+  productId: '3',
+  bridgeId: '4',
+  portfolioId: '5',
+  currency: 'UGX',
+  digits: 2,
+  cutoff: '2026-11-10',
+  expectedOutstandingMinor: '7500250',
+  rows: [
+    {
+      sourceRef: 'legacy-loan-a',
+      clientId: '7',
+      disbursedOn: '2026-11-02',
+      principal: '100000.50',
+      outstanding: '75002.50',
+      payments: [{ date: '2026-11-09', amount: '24998.00' }],
+      schedule: [
+        { dueOn: '2026-11-09', due: '50000.25', outstanding: '25002.25' },
+        { dueOn: '2026-11-16', due: '50000.25', outstanding: '50000.25' },
+      ],
+    },
+  ],
+});
+
+test('reconciles dated loan payments and each reviewed principal instalment exactly', () => {
+  const input = source();
+  const initial = prepareLoanOpening(input);
+  const later = prepareLoanOpening({ ...input, cutoff: '2026-11-11' });
+  assert.equal(later.rows[0]?.externalId, initial.rows[0]?.externalId);
+  assert.notEqual(later.fingerprint, initial.fingerprint);
+  assert.throws(
+    () => prepareLoanOpening({ ...input, cutoff: '2026-11-08' }),
+    /in source order/,
+  );
+  assert.throws(
+    () => prepareLoanOpening({ ...input, expectedOutstandingMinor: '7500249' }),
+    /reviewed outstanding/,
+  );
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        rows: input.rows.map((row) => ({ ...row, payments: [] })),
+      }),
+    /source schedule do not reconcile/,
+  );
+});
+
+test('blocks an existing source reference before quoting or dispatching the loan', async () => {
+  const input = source();
+  const approved = prepareLoanOpening(input);
+  const maker: Pick<Fineract, 'tenant' | 'request'> = {
+    tenant: approved.tenant,
+    request: async (method, path) => {
+      assert.equal(method, 'GET');
+      if (path === 'loanproducts/3')
+        return {
+          id: '3',
+          currency: { code: 'UGX', decimalPlaces: '2' },
+          accountingRule: { id: '2' },
+          accountingMappings: {
+            fundSourceAccount: { id: '4' },
+            loanPortfolioAccount: { id: '5' },
+          },
+          interestRatePerPeriod: '0',
+          multiDisburseLoan: false,
+          repaymentEvery: '1',
+          repaymentFrequencyType: { id: '1' },
+        };
+      if (path === 'clients/7') return { id: '7', officeId: '2', active: true };
+      assert.match(path, /^loans\?externalId=YPL-/);
+      return { totalFilteredRecords: '1', pageItems: [{ id: '20' }] };
+    },
+  };
+  const checker = {
+    tenant: maker.tenant,
+    request: async () => {
+      assert.fail('No writes expected');
+    },
+  };
+  await assert.rejects(
+    () => importLoanOpening(maker, checker, input, approved.fingerprint),
+    /Existing loan migration reference/,
+  );
+});

@@ -164,3 +164,27 @@ migration rules. The bridge mapping is for the controlled cutover only. Before
 using the product for ordinary purchases, the operator must verify the normal
 fund-source mapping and independently reconcile the opening. A hosted worker
 with durable review and interrupted-batch recovery remains required.
+
+## Principal-only loan-book migration
+
+The loan importer accepts active, individually held loans with one
+disbursement on a reviewed interest-free, fee-free product. For each active
+borrower, supply a stable source loan reference, the original disbursement
+date and amount, dated principal repayments in source order, and the source
+schedule with principal due and outstanding for every instalment. The batch
+must reconcile to an independently reviewed outstanding principal total.
+A regenerated native quote must match the source instalment dates and amounts
+before the importer requests any loan creation.
+
+Separate native staff identities submit and approve each write. The importer
+reads back the native loan, dated transactions, outstanding principal and
+each remaining instalment. An existing external source reference blocks a
+repeat import. The test uses a dedicated fund-source bridge and compares
+the two native journal sides for the disbursement and each partial repayment.
+The bridge is preloaded with the reviewed outstanding principal and must
+clear to zero after the replay. Loan receivables must equal the source total.
+
+Interest-bearing loans, charges, restructuring, write-offs, overpayments
+and multiple disbursements require additional migration rules and evidence.
+Live operation also requires durable approval and recovery state, approved
+institution records and verified normal accounting mappings after cutover.
