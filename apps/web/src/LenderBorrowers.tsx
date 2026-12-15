@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
   pending: 'Awaiting independent review',
   failed: 'Enrollment rejected by the financial system',
   reviewing: 'Awaiting confirmation of review',
-  approved: 'Borrower enrolled',
+  approved: 'Borrower profile created · Pending activation',
   declined: 'Enrollment declined',
   uncertain: 'Outcome needs reconciliation',
 };

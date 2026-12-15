@@ -66,10 +66,9 @@ export function borrowerCommand(input: Enrollment, office: string) {
     firstname: name(input.first_name),
     lastname: name(input.last_name),
     externalId: borrowerReference(input.request_id),
-    active: true,
+    active: false,
     legalFormId: '1',
     submittedOnDate: date,
-    activationDate: date,
     dateFormat: 'yyyy-MM-dd',
     locale: 'en',
   };
@@ -109,13 +108,13 @@ export function borrowerReview(
     fingerprint(body) !== entry['body_hash'] ||
     typeof body['firstname'] !== 'string' ||
     typeof body['lastname'] !== 'string' ||
-    typeof body['activationDate'] !== 'string'
+    typeof body['submittedOnDate'] !== 'string'
   )
     return null;
   return {
     first_name: body['firstname'],
     last_name: body['lastname'],
-    enrollment_date: body['activationDate'],
+    enrollment_date: body['submittedOnDate'],
     review_hash: String(entry['body_hash']),
   };
 }

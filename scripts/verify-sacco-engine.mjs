@@ -99,9 +99,9 @@ const scalarId = (result) => {
   );
   return result.resourceId;
 };
-async function native(actor, method, path, body) {
+async function native(actor, method, path, body, key) {
   try {
-    return await actor.request(method, path, body);
+    return await actor.request(method, path, body, key);
   } catch (error) {
     throw new Error(
       `Native contract failed at ${stage}: ${method} ${path.split('?')[0]} ${error.code ?? 'FAILED'} fields=${error.fields?.join(',') ?? ''}`,
@@ -772,7 +772,9 @@ try {
     ),
   });
   stage = 'native lender borrower enrollment and independent review';
-  await requireBorrowerChecker(maker.client.request.bind(maker.client));
+  await requireBorrowerChecker((method, path, body) =>
+    native(maker.client, method, path, body),
+  );
   for (const decision of ['approve', 'reject']) {
     const request = v7();
     const body = borrowerCommand(
@@ -785,7 +787,8 @@ try {
       },
       office,
     );
-    const submitted = await maker.client.request(
+    const submitted = await native(
+      maker.client,
       'POST',
       'clients',
       body,
@@ -797,7 +800,8 @@ try {
       null,
       'No borrower created before independent approval',
     );
-    const waiting = await checker.client.request(
+    const waiting = await native(
+      checker.client,
       'GET',
       'makercheckers?includeJson=true',
     );
@@ -813,23 +817,26 @@ try {
       review_hash: receipt.body_hash,
     });
     assert.equal(borrowerReview(receipt, audit, '99999'), null);
-    const outcome = await checker.client.request(
+    const outcome = await native(
+      checker.client,
       'POST',
       `makercheckers/${submitted.commandId}?command=${decision}`,
       {},
       v7(),
     );
     if (decision === 'approve') {
-      const borrower = await checker.client.request(
+      const borrower = await native(
+        checker.client,
         'GET',
         `clients/${outcome.resourceId}`,
       );
       assert.equal(borrower.externalId, body.externalId);
       assert.equal(borrower.officeId, office);
-      assert.equal(borrower.active, true);
+      assert.equal(borrower.active, false);
     } else {
       assert.equal(outcome.commandId, submitted.commandId);
-      const rejected = await checker.client.request(
+      const rejected = await native(
+        checker.client,
         'GET',
         `clients?externalId=${body.externalId}&limit=1`,
       );

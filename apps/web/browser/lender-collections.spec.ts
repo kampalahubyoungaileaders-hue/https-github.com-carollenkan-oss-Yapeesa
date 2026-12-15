@@ -124,7 +124,9 @@ test('lender opens the office collections worklist and sees exact components', a
   await expect(
     page
       .getByRole('status')
-      .filter({ hasText: 'Borrower enrolled · Borrower 29' }),
+      .filter({
+        hasText: 'Borrower profile created · Pending activation · Borrower 29',
+      }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Approve enrollment' }),
