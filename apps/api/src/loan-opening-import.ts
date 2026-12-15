@@ -208,6 +208,44 @@ function verifySchedule(
     );
 }
 
+function verifyTransactions(
+  plan: Plan,
+  row: Plan['rows'][number],
+  raw: unknown,
+  acknowledgedRepayments: number,
+) {
+  const [disbursement, ...repayments] = entries(
+    raw,
+    1,
+    121,
+    'native transaction',
+  ).sort((a, b) => (BigInt(id(a.id)) < BigInt(id(b.id)) ? -1 : 1));
+  if (
+    !disbursement ||
+    record(disbursement.type).disbursement !== true ||
+    nativeDay(disbursement.date) !== row.disbursedOn ||
+    minor(disbursement.amount, plan.digits) !== row.principal ||
+    disbursement.manuallyReversed !== false ||
+    repayments.length !== acknowledgedRepayments ||
+    repayments.some((payment, index) => {
+      const expected = row.payments[index];
+      return (
+        !expected ||
+        record(payment.type).repayment !== true ||
+        payment.manuallyReversed !== false ||
+        nativeDay(payment.date) !== expected.date ||
+        minor(payment.amount, plan.digits) !== expected.paid ||
+        minor(payment.principalPortion, plan.digits) !== expected.paid
+      );
+    })
+  )
+    throw new Error('Native loan transactions differ from the reviewed source');
+  return {
+    disbursementId: id(disbursement.id),
+    repayments: repayments.map((payment) => id(payment.id)),
+  };
+}
+
 /** Runs against a reviewed, cash-based bridge product. All writes require an independent approver. */
 export async function importLoanOpening(
   maker: Engine,
@@ -287,6 +325,28 @@ export async function importLoanOpening(
       `makercheckers/${command}?command=approve`,
       {},
     );
+  function acknowledged(
+    externalId: string,
+    step: string,
+    path: string,
+    body: unknown,
+  ) {
+    const submitted = journal.get(
+      checkpoint(externalId, step, 'submit', path, body),
+    );
+    return (
+      submitted && journal.get(approval(externalId, step, submitted.commandId))
+    );
+  }
+  const disburse = (row: Plan['rows'][number]) => ({
+    ...dateFields,
+    actualDisbursementDate: row.disbursedOn,
+  });
+  const repay = (payment: Plan['rows'][number]['payments'][number]) => ({
+    ...dateFields,
+    transactionDate: payment.date,
+    transactionAmount: decimal(payment.paid),
+  });
 
   for (const row of plan.rows) {
     const member = await read(`clients/${row.clientId}`);
@@ -345,14 +405,55 @@ export async function importLoanOpening(
       throw new Error(
         'Existing loan migration reference requires reconciliation',
       );
-    const quote = record(
-      await maker.request(
-        'POST',
-        'loans?command=calculateLoanSchedule',
-        application,
-      ),
-    );
-    verifySchedule(plan, row, quote, false);
+    if (knownLoan) {
+      const path = `loans/${knownLoan}`;
+      const observed = await read(`${path}?associations=all`);
+      if (
+        observed.id !== knownLoan ||
+        observed.externalId !== row.externalId ||
+        observed.clientId !== row.clientId ||
+        observed.loanProductId !== plan.productId
+      )
+        throw new Error(
+          'Existing loan identity differs from the recorded opening',
+        );
+      verifySchedule(plan, row, record(observed.repaymentSchedule), false);
+      const disbursed = acknowledged(
+        row.externalId,
+        'disbursement',
+        `${path}?command=disburse`,
+        disburse(row),
+      );
+      const paid = row.payments.filter((payment, index) =>
+        acknowledged(
+          row.externalId,
+          `repayment-${index + 1}`,
+          `${path}/transactions?command=repayment`,
+          repay(payment),
+        ),
+      ).length;
+      if (disbursed) {
+        verifyTransactions(plan, row, observed.transactions, paid);
+      } else if (
+        paid ||
+        (observed.transactions != null &&
+          (!Array.isArray(observed.transactions) ||
+            observed.transactions.length))
+      ) {
+        throw new Error(
+          'Unverified native loan transactions prevent migration restart',
+        );
+      }
+    } else if (!submitted) {
+      const quote = record(
+        await maker.request(
+          'POST',
+          'loans?command=calculateLoanSchedule',
+          application,
+        ),
+      );
+      verifySchedule(plan, row, quote, false);
+    }
     applications.set(row.sourceRef, application);
   }
 
@@ -419,19 +520,12 @@ export async function importLoanOpening(
       ...dateFields,
       approvedOnDate: row.disbursedOn,
     });
-    await dispatch('disbursement', `${path}?command=disburse`, {
-      ...dateFields,
-      actualDisbursementDate: row.disbursedOn,
-    });
+    await dispatch('disbursement', `${path}?command=disburse`, disburse(row));
     for (const [index, payment] of row.payments.entries()) {
       await dispatch(
         `repayment-${index + 1}`,
         `${path}/transactions?command=repayment`,
-        {
-          ...dateFields,
-          transactionDate: payment.date,
-          transactionAmount: decimal(payment.paid),
-        },
+        repay(payment),
       );
     }
     const saved = await read(`${path}?associations=all`);
@@ -449,41 +543,18 @@ export async function importLoanOpening(
         'Native active loan balance differs from the reviewed source',
       );
     verifySchedule(plan, row, record(saved.repaymentSchedule), true);
-    const [disbursement, ...repayments] = entries(
+    const transactions = verifyTransactions(
+      plan,
+      row,
       saved.transactions,
-      1,
-      121,
-      'native transaction',
-    ).sort((a, b) => (BigInt(id(a.id)) < BigInt(id(b.id)) ? -1 : 1));
-    if (
-      !disbursement ||
-      record(disbursement.type).disbursement !== true ||
-      nativeDay(disbursement.date) !== row.disbursedOn ||
-      minor(disbursement.amount, plan.digits) !== row.principal ||
-      disbursement.manuallyReversed !== false ||
-      repayments.length !== row.payments.length ||
-      repayments.some((payment, index) => {
-        const expected = row.payments[index];
-        return (
-          !expected ||
-          record(payment.type).repayment !== true ||
-          payment.manuallyReversed !== false ||
-          nativeDay(payment.date) !== expected.date ||
-          minor(payment.amount, plan.digits) !== expected.paid ||
-          minor(payment.principalPortion, plan.digits) !== expected.paid
-        );
-      })
-    )
-      throw new Error(
-        'Native loan transactions differ from the reviewed source',
-      );
+      row.payments.length,
+    );
     receipts.push({
       sourceRef: row.sourceRef,
       loanId,
       externalId: row.externalId,
       outstandingMinor: row.outstanding,
-      disbursementId: id(disbursement.id),
-      repayments: repayments.map((payment) => id(payment.id)),
+      ...transactions,
     });
   }
   return {
