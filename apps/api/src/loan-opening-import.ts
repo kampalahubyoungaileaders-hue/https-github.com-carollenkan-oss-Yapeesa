@@ -317,6 +317,35 @@ export async function importLoanOpening(
     applications.set(row.sourceRef, application);
   }
 
+  const configuration = await read('configurations');
+  const settings = entries(
+    configuration.globalConfiguration,
+    1,
+    1000,
+    'native setting',
+  );
+  const commandPermissions = entries(
+    await maker.request('GET', 'permissions?makerCheckerable=true'),
+    1,
+    1000,
+    'native permission',
+  );
+  if (
+    !settings.some(
+      (setting) => setting.name === 'maker-checker' && setting.enabled === true,
+    ) ||
+    !['CREATE_LOAN', 'APPROVE_LOAN', 'DISBURSE_LOAN', 'REPAYMENT_LOAN'].every(
+      (code) =>
+        commandPermissions.some(
+          (permission) =>
+            permission.code === code && permission.selected === true,
+        ),
+    )
+  )
+    throw new Error(
+      'Native independent approval is required for every loan migration command',
+    );
+
   const receipts = [];
   for (const row of plan.rows) {
     const dispatch = async (step: string, path: string, body: unknown) => {
@@ -325,11 +354,17 @@ export async function importLoanOpening(
       const pending = record(
         await maker.request('POST', path, body, key('submit')),
       );
-      if (pending.resourceId != null)
-        throw new Error(
-          'Loan migration command executed before independent approval',
-        );
       const command = id(pending.commandId);
+      const awaiting = entries(
+        await checker.request('GET', 'makercheckers?entityName=LOAN'),
+        0,
+        1000,
+        'pending approval',
+      );
+      if (!awaiting.some((item) => item.id === command))
+        throw new Error(
+          'Loan migration command is missing from the independent approval queue',
+        );
       return record(
         await checker.request(
           'POST',

@@ -689,7 +689,7 @@ async function rehearseShareOpening(plan, bridgeId) {
 }
 
 async function rehearseLoanOpening(plan, bridgeId) {
-  const { operator, office, accounts, checker } = plan;
+  const { operator, office, accounts, checker, loanMaker } = plan;
   const before = await openingJournalRows(plan.client);
   const portfolioId = accounts.portfolio;
   const productId = resource(
@@ -741,7 +741,7 @@ async function rehearseLoanOpening(plan, bridgeId) {
   const prepared = prepareLoanOpening(input);
   const maker = {
     tenant: plan.identifier,
-    request: (...args) => native(operator, ...args),
+    request: (...args) => native(loanMaker, ...args),
   };
   const approver = {
     tenant: plan.identifier,
@@ -753,7 +753,7 @@ async function rehearseLoanOpening(plan, bridgeId) {
     {
       ...approver,
       request: (...args) => {
-        approvals++;
+        if (args[0] === 'POST') approvals++;
         return approver.request(...args);
       },
     },
@@ -990,13 +990,27 @@ try {
       username: `probe_staff_${suffix}`,
       password: localStaffPassword(),
     };
+    const makerRoles = [applied.roles.loan_officer];
+    if (index === 0) {
+      const roleId = resource(
+        await native(operator, 'POST', 'roles', {
+          name: 'Synthetic loan migration maker',
+          description: 'Fixture approval and disbursement submission',
+        }),
+      );
+      await native(operator, 'PUT', `roles/${roleId}/permissions`, {
+        permissions: { APPROVE_LOAN: true, DISBURSE_LOAN: true },
+      });
+      makerRoles.push(roleId);
+      plan.loanMaker = new Fineract(endpoint, plan.identifier, credentials);
+    }
     await native(operator, 'POST', 'users', {
       username: credentials.username,
       firstname: 'Local',
       lastname: 'TenantStaff',
       email: `probe${index}@example.invalid`,
       officeId: office,
-      roles: [applied.roles.loan_officer],
+      roles: makerRoles,
       password: credentials.password,
       repeatPassword: credentials.password,
       sendPasswordToEmail: false,
