@@ -485,7 +485,7 @@ function verifyCharge(
     charge.penalty !== false ||
     record(charge.chargeTimeType).id !== '2' ||
     record(charge.chargeCalculationType).id !== '1' ||
-    nativeDay(charge.dueAsOfDate) !== row.feeDueOn ||
+    nativeDay(charge.dueDate) !== row.feeDueOn ||
     minor(charge.amount, plan.digits) !== plan.fee.amount ||
     BigInt(minor(charge.amountPaid ?? '0', plan.digits)) !== feePaid ||
     BigInt(minor(charge.amountOutstanding ?? '0', plan.digits)) !==
