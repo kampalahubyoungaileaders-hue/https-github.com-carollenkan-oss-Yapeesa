@@ -3091,12 +3091,14 @@ test('lender collections require managed lender membership and cannot use SACCO 
 
   const person = (await call(manager, 'GET', '/api/session')).json().user
     .person_id;
-  const job = command({
+  const job = {
+    request_id: v7(),
+    reason: 'Verify lender collections access',
     person,
     office: '11',
     staff: '21',
     roles: ['loan_officer'],
-  });
+  };
   await ok(admin, `/api/admin/saccos/${org}/staff-sync`, job);
   const lease = v7();
   const claim = await rpc(
@@ -3160,11 +3162,12 @@ test('lender collections require managed lender membership and cannot use SACCO 
     (await rpc('lender_context', { p_org: org }, foreign)).status,
     403,
   );
-  await ok(
-    admin,
-    `/api/admin/saccos/${org}/staff-sync`,
-    command({ person, office: '11', staff: '21', roles: [] }),
-  );
+  await ok(admin, `/api/admin/saccos/${org}/staff-sync`, {
+    ...job,
+    request_id: v7(),
+    reason: 'Revoke lender collections access',
+    roles: [],
+  });
   assert.deepEqual((await call(manager, 'GET', '/api/lenders')).json(), []);
   assert.equal(
     (await call(manager, 'GET', `/api/lenders/${org}/collections`)).statusCode,
