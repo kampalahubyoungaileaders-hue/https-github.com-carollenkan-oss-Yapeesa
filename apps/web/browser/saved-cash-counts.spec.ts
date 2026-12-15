@@ -91,7 +91,7 @@ async function fixture(page: Page, manager = false) {
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

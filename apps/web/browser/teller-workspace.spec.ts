@@ -97,7 +97,7 @@ test('cashier view preserves assignment dates, exact amounts and transaction pag
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

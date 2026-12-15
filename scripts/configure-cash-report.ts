@@ -1,3 +1,8 @@
+import {
+  inspectLenderCollectionsReport,
+  installLenderCollectionsReport,
+  lenderCollectionsReport,
+} from '../apps/api/src/lender-collections.js';
 import { cashJournalReport } from '../apps/api/src/sacco-cash-journal.js';
 import { Fineract } from '../apps/api/src/fineract.js';
 import {
@@ -28,7 +33,7 @@ import {
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--help') {
   console.log(
-    'Configure private native cashier reports. Use --custody for original-maker evidence, --day-review for cash movement evidence, --cash-journal for native ledger comparison, --cash-close for final close evidence, --posting-queue for posting hold preflight or --pending-recovery for interrupted approvals. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
+    'Configure private native cashier reports. Use --custody for original-maker evidence, --day-review for cash movement evidence, --cash-journal for native ledger comparison, --cash-close for final close evidence, --posting-queue for posting hold preflight, --pending-recovery for interrupted approvals or --lender-collections for the lender worklist. Without --apply, only inspect. Set CASH_REPORT_ENDPOINT, CASH_REPORT_TENANT, CASH_REPORT_USERNAME, CASH_REPORT_PASSWORD in a private environment. Local loopback requires CASH_REPORT_LOCAL_TEST=1. No financial records are posted.',
   );
 } else {
   try {
@@ -39,6 +44,7 @@ if (args.length === 1 && args[0] === '--help') {
             '--apply',
             '--custody',
             '--pending-recovery',
+            '--lender-collections',
             '--day-review',
             '--cash-journal',
             '--cash-close',
@@ -61,47 +67,53 @@ if (args.length === 1 && args[0] === '--help') {
       { username, password },
     );
     const request = native.request.bind(native);
-    const report = args.includes('--cash-close')
+    const report = args.includes('--lender-collections')
       ? {
-          name: cashCloseReport.name,
-          inspect: inspectCashCloseReport,
-          install: installCashCloseReport,
+          name: lenderCollectionsReport.name,
+          inspect: inspectLenderCollectionsReport,
+          install: installLenderCollectionsReport,
         }
-      : args.includes('--cash-journal')
+      : args.includes('--cash-close')
         ? {
-            name: cashJournalReport.name,
-            inspect: inspectCashJournalReport,
-            install: installCashJournalReport,
+            name: cashCloseReport.name,
+            inspect: inspectCashCloseReport,
+            install: installCashCloseReport,
           }
-        : args.includes('--posting-queue')
+        : args.includes('--cash-journal')
           ? {
-              name: cashPostingQueueReport.name,
-              inspect: inspectCashPostingQueueReport,
-              install: installCashPostingQueueReport,
+              name: cashJournalReport.name,
+              inspect: inspectCashJournalReport,
+              install: installCashJournalReport,
             }
-          : args.includes('--day-review')
+          : args.includes('--posting-queue')
             ? {
-                name: cashierDayReport.name,
-                inspect: inspectCashierDayReport,
-                install: installCashierDayReport,
+                name: cashPostingQueueReport.name,
+                inspect: inspectCashPostingQueueReport,
+                install: installCashPostingQueueReport,
               }
-            : args.includes('--pending-recovery')
+            : args.includes('--day-review')
               ? {
-                  name: pendingApprovalReport.name,
-                  inspect: inspectPendingApprovalReport,
-                  install: installPendingApprovalReport,
+                  name: cashierDayReport.name,
+                  inspect: inspectCashierDayReport,
+                  install: installCashierDayReport,
                 }
-              : args.includes('--custody')
+              : args.includes('--pending-recovery')
                 ? {
-                    name: cashCustodyReport.name,
-                    inspect: inspectCashCustodyReport,
-                    install: installCashCustodyReport,
+                    name: pendingApprovalReport.name,
+                    inspect: inspectPendingApprovalReport,
+                    install: installPendingApprovalReport,
                   }
-                : {
-                    name: 'Yapesa Cashier Cash v1',
-                    inspect: inspectCashReport,
-                    install: installCashReport,
-                  };
+                : args.includes('--custody')
+                  ? {
+                      name: cashCustodyReport.name,
+                      inspect: inspectCashCustodyReport,
+                      install: installCashCustodyReport,
+                    }
+                  : {
+                      name: 'Yapesa Cashier Cash v1',
+                      inspect: inspectCashReport,
+                      install: installCashReport,
+                    };
     const result = await (
       args.includes('--apply') ? report.install : report.inspect
     )(request);

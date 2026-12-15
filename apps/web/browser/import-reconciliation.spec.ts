@@ -28,7 +28,7 @@ test('private account reconciliation flags errors and clears results across orga
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

@@ -22,7 +22,14 @@ test('a phone/PIN member reads exact own records and clears them when another sc
           },
         },
       });
-    if (['/api/groups', '/api/programmes', '/api/saccos'].includes(path))
+    if (
+      [
+        '/api/groups',
+        '/api/programmes',
+        '/api/lenders',
+        '/api/saccos',
+      ].includes(path)
+    )
       return route.fulfill({ json: [] });
     if (path === '/api/member/institutions')
       return route.fulfill({

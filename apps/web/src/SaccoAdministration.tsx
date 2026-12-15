@@ -21,6 +21,7 @@ export default function SaccoAdministration({
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState<SaccoSetup | null>(null),
+    [kind, setKind] = useState<'sacco' | 'lender'>('sacco'),
     [name, setName] = useState(''),
     [country, setCountry] = useState(''),
     [currency, setCurrency] = useState(''),
@@ -71,14 +72,17 @@ export default function SaccoAdministration({
       setBusy(false);
     }
   }
-  async function submit(e: FormEvent, action: 'create' | 'role') {
+  async function submit(
+    e: FormEvent,
+    action: 'create' | 'create_lender' | 'role',
+  ) {
     e.preventDefault();
     const command: SaccoSetup = {
       request_id: newTransactionId(),
       device_id: newTransactionId(),
       action,
       reason,
-      ...(action === 'create'
+      ...(action !== 'role'
         ? { name, country, currency, zone, instance, tenant }
         : { org, person, role, enabled }),
     };
@@ -86,11 +90,12 @@ export default function SaccoAdministration({
     setNotice('');
     await send(command);
   }
+  const saccos = data?.saccos.filter((row) => row.kind !== 'lender') ?? [];
   return (
     <section className="admin-card sacco-admin" aria-label={s.setup}>
       <h2>{s.setup}</h2>
       <p>{s.controlHelp}</p>
-      {data && <KycRetentionPolicy organisations={data.saccos} />}
+      {data && <KycRetentionPolicy organisations={saccos} />}
       {data && (
         <SaccoStaffAccess
           people={workspace.people}
@@ -110,12 +115,27 @@ export default function SaccoAdministration({
       {data && !data.instances.length && <p>{s.noConnection}</p>}
       <div className="sacco-field-grid">
         <form
-          aria-label={s.newSacco}
-          onSubmit={(e) => void submit(e, 'create')}
+          aria-label="Register institution"
+          onSubmit={(e) =>
+            void submit(e, kind === 'lender' ? 'create_lender' : 'create')
+          }
         >
-          <h3>{s.newSacco}</h3>
+          <h3>Register institution</h3>
           <label>
-            SACCO {s.name}
+            Institution type
+            <select
+              value={kind}
+              disabled={frozen}
+              onChange={(event) =>
+                setKind(event.target.value === 'lender' ? 'lender' : 'sacco')
+              }
+            >
+              <option value="sacco">SACCO</option>
+              <option value="lender">Lender</option>
+            </select>
+          </label>
+          <label>
+            {kind === 'lender' ? 'Lender' : 'SACCO'} {s.name}
             <input
               required
               value={name}
@@ -125,7 +145,7 @@ export default function SaccoAdministration({
             />
           </label>
           <label>
-            SACCO {s.country}
+            {kind === 'lender' ? 'Lender' : 'SACCO'} {s.country}
             <input
               required
               value={country}
@@ -136,7 +156,7 @@ export default function SaccoAdministration({
             />
           </label>
           <label>
-            SACCO {s.currency}
+            {kind === 'lender' ? 'Lender' : 'SACCO'} {s.currency}
             <select
               required
               value={currency}
@@ -152,7 +172,7 @@ export default function SaccoAdministration({
             </select>
           </label>
           <label>
-            SACCO {s.zone}
+            {kind === 'lender' ? 'Lender' : 'SACCO'} {s.zone}
             <input
               required
               value={zone}
@@ -187,7 +207,7 @@ export default function SaccoAdministration({
             />
           </label>
           <label>
-            SACCO {s.reason}
+            {kind === 'lender' ? 'Lender' : 'SACCO'} {s.reason}
             <input
               required
               value={reason}
@@ -200,7 +220,7 @@ export default function SaccoAdministration({
             className="button primary"
             disabled={frozen || !data?.instances.length}
           >
-            {s.newSacco}
+            {kind === 'lender' ? 'Register lender' : s.newSacco}
           </button>
         </form>
         <form aria-label={s.setRole} onSubmit={(e) => void submit(e, 'role')}>
@@ -214,7 +234,7 @@ export default function SaccoAdministration({
               onChange={(e) => setOrg(e.target.value)}
             >
               <option value="">{s.select}</option>
-              {data?.saccos.map((c) => (
+              {saccos.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -320,7 +340,7 @@ export default function SaccoAdministration({
               onChange={(e) => setOrg(e.target.value)}
             >
               <option value="">{s.select}</option>
-              {data?.saccos.map((c) => (
+              {saccos.map((c) => (
                 <option value={c.id} key={c.id}>
                   {c.name}
                 </option>

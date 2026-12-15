@@ -9,6 +9,7 @@ import {
   type GroupList,
   type ProgrammeList,
   type SaccoList,
+  type LenderList,
   type SavedWorkspace,
   type Factor,
   type Receipt,
@@ -21,6 +22,7 @@ import { exportRows } from './workspace';
 import InvitationForm from './InvitationForm';
 import ProgrammeReports from './ProgrammeReports';
 import SaccoWorkspace from './SaccoWorkspace';
+import LenderWorkspace from './LenderWorkspace';
 import Administration from './Administration';
 import RecoveryForm from './RecoveryForm';
 import ShareCorrection from './ShareCorrection';
@@ -94,6 +96,8 @@ export default function SecureApp() {
   const [programmeOpen, setProgrammeOpen] = useState(false);
   const [saccos, setSaccos] = useState<SaccoList>([]);
   const [saccoOpen, setSaccoOpen] = useState(false);
+  const [lenders, setLenders] = useState<LenderList>([]);
+  const [lenderOpen, setLenderOpen] = useState(false);
   const [memberOpen, setMemberOpen] = useState(false);
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
   const [selected, setSelected] = useState('');
@@ -135,11 +139,25 @@ export default function SecureApp() {
       return;
     let cancelled = false;
     setLoading(true);
-    Promise.all([api.groups(), api.programmes(), api.saccos()])
-      .then(async ([values, programmeValues, saccoValues]) => {
+    Promise.all([
+      api.groups(),
+      api.programmes(),
+      api.saccos(),
+      api.lenders().catch(() => []),
+    ])
+      .then(async ([values, programmeValues, saccoValues, lenderValues]) => {
         if (!cancelled) {
           setProgrammes(programmeValues);
-          setSaccos(saccoValues.filter((v) => v.can_work));
+          const staffSaccos = saccoValues.filter((v) => v.can_work);
+          setSaccos(staffSaccos);
+          setLenders(lenderValues);
+          if (
+            !values.length &&
+            !staffSaccos.length &&
+            !programmeValues.length &&
+            lenderValues.length
+          )
+            setLenderOpen(true);
           if (!values.length && saccoValues.some((v) => v.can_work))
             setSaccoOpen(true);
           if (!values.length && programmeValues.length) setProgrammeOpen(true);
@@ -329,6 +347,8 @@ export default function SecureApp() {
       setProgrammes([]);
       setSaccos([]);
       setSaccoOpen(false);
+      setLenders([]);
+      setLenderOpen(false);
       setProgrammeOpen(false);
       setFactor(null);
       setReceipt(null);
@@ -610,6 +630,14 @@ export default function SecureApp() {
         onSignOut={() => void signOut()}
       />
     );
+  if (lenderOpen && lenders.length)
+    return (
+      <LenderWorkspace
+        choices={lenders}
+        onBack={() => setLenderOpen(false)}
+        onSignOut={() => void signOut()}
+      />
+    );
   if (saccoOpen && saccos.length)
     return (
       <SaccoWorkspace
@@ -726,6 +754,18 @@ export default function SecureApp() {
                 {t(titleKeys[key])}
               </button>
             ))}
+          {lenders.length > 0 && (
+            <button
+              className="live-nav"
+              onClick={() => {
+                setMenu(false);
+                setLenderOpen(true);
+              }}
+            >
+              <Icon name="ledger" />
+              Lender collections
+            </button>
+          )}
           {saccos.length > 0 && (
             <button
               className="live-nav"

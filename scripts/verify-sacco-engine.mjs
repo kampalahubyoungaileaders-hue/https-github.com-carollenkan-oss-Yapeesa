@@ -35,6 +35,7 @@ import { randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import { ApiError } from '../apps/api/src/backend.ts';
+import { readLenderCollections } from '../apps/api/src/lender-collections.ts';
 import { accountingReportTemplates } from '../apps/api/src/sacco-report-templates.ts';
 import { buildApp } from '../apps/api/src/app.ts';
 import { readConfig } from '../apps/api/src/config.ts';
@@ -282,7 +283,10 @@ try {
   const reportTemplate = await native(root, 'GET', 'reports/template');
   const reportDefinitions = [];
   for (const template of accountingReportTemplates) {
-    const name = `${prefix} ${template.name}`;
+    const name =
+      template.key === 'collections-due'
+        ? template.name
+        : `${prefix} ${template.name}`;
     const reportParameters = template.parameters.map((key) => {
       const candidates = reportTemplate.allowedParameters;
       const match = candidates.find((p) =>
@@ -1362,6 +1366,19 @@ try {
   const overdueRow = due.rows.find((row) => row[dueLoan] === overdueLoan);
   assert(overdueRow);
   assert.equal(fineractMinor(overdueRow[duePrincipal], 0), '100000');
+  const collections = await readLenderCollections(
+    checker.client,
+    office,
+    'UGX',
+    ['READ_Yapesa Collections Due'],
+  );
+  const collection = collections.rows.find((row) => row.loan === overdueLoan);
+  assert(collection);
+  assert.equal(collection.principal, '100000');
+  assert.equal(collection.interest, '1000');
+  assert.equal(collection.total, '101000');
+  assert.equal(collection.overdue, true);
+
   const debitIndex = trial.columns.indexOf('debit_balance'),
     creditIndex = trial.columns.indexOf('credit_balance');
   assert(debitIndex >= 0 && creditIndex >= 0);

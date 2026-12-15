@@ -3065,6 +3065,113 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     'An unverified reversal date must remain blocked',
   );
 });
+test('lender collections require managed lender membership and cannot use SACCO operations', async () => {
+  if (!cookies.has(admin)) await login(admin);
+  if (!cookies.has(manager)) await login(manager);
+  if (!cookies.has(foreign)) await login(foreign);
+  const body = command({
+    action: 'create_lender',
+    name: 'Disposable lender collections',
+    country: 'UG',
+    currency: 'UGX',
+    zone: 'Africa/Kampala',
+    instance: 'local_sacco',
+    tenant: 'collections_lender_probe',
+  });
+  const { id: org } = await ok(admin, '/api/admin/saccos', body);
+  assert.equal((await ok(admin, '/api/admin/saccos', body)).id, org);
+  assert.equal(
+    (await call(foreign, 'GET', `/api/lenders/${org}/collections`)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call(admin, 'GET', `/api/lenders/${org}/collections`)).statusCode,
+    403,
+  );
+
+  const person = (await call(manager, 'GET', '/api/session')).json().user
+    .person_id;
+  const job = command({
+    person,
+    office: '11',
+    staff: '21',
+    roles: ['loan_officer'],
+  });
+  await ok(admin, `/api/admin/saccos/${org}/staff-sync`, job);
+  const lease = v7();
+  const claim = await rpc(
+    'sacco_staff_sync',
+    {
+      p_action: 'claim',
+      p_id: job.request_id,
+      p_lease: lease,
+      p_credential: 'X'.repeat(64),
+    },
+    admin,
+  );
+  assert.equal(claim.status, 200);
+  const metadata = claim.body as { version: string };
+  const credentials = {
+    username: `yp_${job.request_id.replaceAll('-', '')}`,
+    password: 'synthetic-native-lender-only',
+  };
+  assert.equal(
+    (
+      await rpc(
+        'sacco_staff_sync',
+        {
+          p_action: 'finish',
+          p_id: job.request_id,
+          p_lease: lease,
+          p_user: '71',
+          p_username: credentials.username,
+          p_link: sealFineract(
+            credentials,
+            config.cookieKey,
+            person,
+            org,
+            metadata.version,
+            '71',
+          ),
+        },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const lending = await call(manager, 'GET', '/api/lenders');
+  assert.deepEqual(lending.json(), [
+    { id: org, name: body.name, currency: 'UGX' },
+  ]);
+  assert.equal(lending.headers['cache-control'], 'no-store');
+  assert.deepEqual((await call(foreign, 'GET', '/api/lenders')).json(), []);
+  assert.equal(
+    (await call(manager, 'GET', `/api/saccos/${org}/catalog`)).statusCode,
+    403,
+  );
+  const context = await rpc('lender_context', { p_org: org }, manager);
+  assert.equal(context.status, 200);
+  assert.equal((context.body as { tenant_id: string }).tenant_id, body.tenant);
+  assert.equal(
+    (await rpc('lender_context', { p_org: org }, manager, false)).status,
+    403,
+  );
+  assert.equal(
+    (await rpc('lender_context', { p_org: org }, foreign)).status,
+    403,
+  );
+  await ok(
+    admin,
+    `/api/admin/saccos/${org}/staff-sync`,
+    command({ person, office: '11', staff: '21', roles: [] }),
+  );
+  assert.deepEqual((await call(manager, 'GET', '/api/lenders')).json(), []);
+  assert.equal(
+    (await call(manager, 'GET', `/api/lenders/${org}/collections`)).statusCode,
+    403,
+  );
+});
+
 test.after(async () => {
   await app.close();
   await db.end();

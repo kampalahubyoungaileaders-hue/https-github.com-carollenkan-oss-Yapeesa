@@ -105,3 +105,29 @@ copying the new example value. That requires a separately verified offline
 rotation of encrypted connection records and native master-password hashes.
 No existing volume is deleted or automatically re-encrypted here. Example keys
 remain development-only; hosted operation needs separately protected secrets.
+
+## Lender collections workspace
+
+A platform administrator can register an existing named lender tenant under
+**Register institution**. Select **Lender**, then enter the configured
+Fineract instance and tenant identifier. The managed staff sync assigns
+each manager, accountant, or loan officer an individual native identity.
+
+Install the exact `Yapesa Collections Due` report before provisioning staff:
+
+```sh
+node --import tsx scripts/configure-cash-report.ts --lender-collections --apply
+```
+
+Use the private `CASH_REPORT_ENDPOINT`, `CASH_REPORT_TENANT`,
+`CASH_REPORT_USERNAME`, and `CASH_REPORT_PASSWORD` variables for the report
+operator. Omit `--apply` to inspect. An existing report with conflicting SQL
+or parameters blocks installation and execution. The managed staff sync
+grants the report's read permission when present.
+
+Staff open **Lender collections** to see unpaid instalments as of the native
+business date for their assigned office and the institution currency. The
+worklist displays principal, interest, fees and penalties separately. This
+workspace reads the current book. Borrower registration, repayment posting
+from the lender workspace, field receipts, and automatic provisioning remain
+separate milestones.

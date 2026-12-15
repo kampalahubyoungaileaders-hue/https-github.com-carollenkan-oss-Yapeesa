@@ -34,7 +34,14 @@ test('administrator explicitly configures a policy and retries its immutable ref
           },
         },
       });
-    if (['/api/groups', '/api/programmes', '/api/saccos'].includes(path))
+    if (
+      [
+        '/api/groups',
+        '/api/programmes',
+        '/api/lenders',
+        '/api/saccos',
+      ].includes(path)
+    )
       return route.fulfill({ json: [] });
     if (path === '/api/admin/workspace')
       return route.fulfill({
@@ -150,7 +157,7 @@ test('holds, a different reviewer and fresh confirmation protect stored identity
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

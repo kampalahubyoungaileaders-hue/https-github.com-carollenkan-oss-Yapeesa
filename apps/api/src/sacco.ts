@@ -2499,7 +2499,7 @@ export function registerSacco(
     Body: {
       request_id: string;
       device_id: string;
-      action: 'create' | 'role';
+      action: 'create' | 'create_lender' | 'role';
       org?: string;
       name?: string;
       country?: string;
@@ -2520,7 +2520,10 @@ export function registerSacco(
           {
             request_id: uuid,
             device_id: uuid,
-            action: { type: 'string', enum: ['create', 'role'] },
+            action: {
+              type: 'string',
+              enum: ['create', 'create_lender', 'role'],
+            },
             org: uuid,
             name: string,
             country: string,
@@ -2552,7 +2555,7 @@ export function registerSacco(
       if (!user.context.can_administer)
         throw new ApiError(403, 'PERMISSION_DENIED');
       const b = request.body;
-      if (b.action === 'create') {
+      if (b.action !== 'role') {
         const endpoint = config?.fineractInstances?.[b.instance ?? ''];
         if (!endpoint) throw new ApiError(503, 'FINERACT_NOT_CONFIGURED');
         new Fineract(endpoint, b.tenant ?? '', {
@@ -2578,7 +2581,7 @@ export function registerSacco(
           p_enabled: b.enabled ?? null,
           p_reason: b.reason,
           p_endpoint_hash:
-            b.action === 'create'
+            b.action !== 'role'
               ? createHash('sha256')
                   .update(
                     new URL(config!.fineractInstances![b.instance!]!.url).href,

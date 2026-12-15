@@ -51,7 +51,7 @@ test('board summary keeps exact scoped sources, warns on imbalance and clears st
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

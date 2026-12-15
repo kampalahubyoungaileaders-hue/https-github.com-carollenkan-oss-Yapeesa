@@ -25,7 +25,9 @@ test('dividend view separates approval from posted member credits and keeps prod
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(url.pathname))
+    if (
+      ['/api/groups', '/api/programmes', '/api/lenders'].includes(url.pathname)
+    )
       return route.fulfill({ json: [] });
     if (url.pathname === '/api/saccos')
       return route.fulfill({

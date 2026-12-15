@@ -29,7 +29,14 @@ test('private identity capture retries the same upload, preserves ID text and cl
           },
         },
       });
-    if (['/api/groups', '/api/programmes', '/api/saccos'].includes(path))
+    if (
+      [
+        '/api/groups',
+        '/api/programmes',
+        '/api/lenders',
+        '/api/saccos',
+      ].includes(path)
+    )
       return route.fulfill({ json: [] });
     if (path === '/api/member/institutions')
       return route.fulfill({
@@ -233,7 +240,7 @@ test('staff review needs a fresh explicit comparison and native sync reconciles 
           },
         },
       });
-    if (['/api/groups', '/api/programmes'].includes(path))
+    if (['/api/groups', '/api/programmes', '/api/lenders'].includes(path))
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

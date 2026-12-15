@@ -35,7 +35,11 @@ test('uncertain cash requests keep the same reference and checker decisions clea
           },
         },
       });
-    if (path === '/api/groups' || path === '/api/programmes')
+    if (
+      path === '/api/groups' ||
+      path === '/api/programmes' ||
+      path === '/api/lenders'
+    )
       return route.fulfill({ json: [] });
     if (path === '/api/saccos')
       return route.fulfill({

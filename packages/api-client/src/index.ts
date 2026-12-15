@@ -246,6 +246,10 @@ async function downloadPdf(path: string, body?: unknown): Promise<Blob> {
     throw new ClientError(503, 'BACKEND_UNAVAILABLE');
   return response.blob();
 }
+export type LenderList =
+  paths['/api/lenders']['get']['responses'][200]['content']['application/json'];
+export type LenderCollections =
+  paths['/api/lenders/{id}/collections']['get']['responses'][200]['content']['application/json'];
 export type SaccoList =
   paths['/api/saccos']['get']['responses'][200]['content']['application/json'];
 export type SaccoSummary =
@@ -255,6 +259,11 @@ export type SaccoCommand =
 export type SaccoSetup =
   paths['/api/admin/saccos']['post']['requestBody']['content']['application/json'];
 export const api = {
+  lenders: () => request<LenderList>('/api/lenders'),
+  lenderCollections: (org: string) =>
+    request<LenderCollections>(
+      `/api/lenders/${encodeURIComponent(org)}/collections`,
+    ),
   kycRetentionPolicy: (org: string) =>
     request<KycRetentionPolicy | null>(
       `/api/admin/saccos/${encodeURIComponent(org)}/kyc-retention-policy`,
@@ -510,7 +519,7 @@ export const api = {
     }>(`/api/saccos/${id}/commands`, body),
   saccoAdministration: () =>
     request<{
-      saccos: SaccoList;
+      saccos: (SaccoList[number] & { kind?: 'lender' | 'sacco' })[];
       instances: string[];
       staff: {
         organisation_id: string;

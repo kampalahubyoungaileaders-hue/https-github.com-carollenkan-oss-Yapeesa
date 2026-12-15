@@ -24,7 +24,14 @@ test('administrator preserves an interrupted staff plan and reconciles the saved
           },
         },
       });
-    if (['/api/groups', '/api/programmes', '/api/saccos'].includes(path))
+    if (
+      [
+        '/api/groups',
+        '/api/programmes',
+        '/api/lenders',
+        '/api/saccos',
+      ].includes(path)
+    )
       return route.fulfill({ json: [] });
     if (path === '/api/admin/workspace')
       return route.fulfill({
