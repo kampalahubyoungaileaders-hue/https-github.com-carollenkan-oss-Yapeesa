@@ -73,6 +73,39 @@ export function prepareLoanOpening(input: unknown) {
       field(value, /^(?:0|[1-9]\d{0,12})(?:\.\d{1,6})?$/, 'amount'),
       digits,
     );
+  const config = data.interest == null ? null : record(data.interest);
+  const interest = config
+    ? {
+        rate: fineractMinor(
+          field(
+            config.rate,
+            /^(?:0|[1-9]\d{0,4})(?:\.\d{1,6})?$/,
+            'interest rate',
+          ),
+          6,
+        ),
+        incomeAccountId: id(config.incomeAccountId),
+        expectedOutstandingMinor: field(
+          config.expectedOutstandingMinor,
+          /^(?:0|[1-9]\d{0,21})$/,
+          'outstanding interest control',
+        ),
+      }
+    : undefined;
+  if (
+    interest &&
+    (interest.rate === '0' ||
+      [bridgeId, portfolioId].includes(interest.incomeAccountId))
+  )
+    throw new Error(
+      'Interest-bearing loan migration requires a positive flat rate and distinct income account',
+    );
+  function interestAmount(value: unknown) {
+    if (interest) return amount(value);
+    if (value !== undefined)
+      throw new Error('Loan interest fields require reviewed interest terms');
+    return '0';
+  }
   const seen = new Set<string>();
   const rows = entries(data.rows, 1, 100, 'account')
     .map((row) => {
@@ -86,17 +119,24 @@ export function prepareLoanOpening(input: unknown) {
         throw new Error('Loan originated after the reviewed cutoff');
       const principal = amount(row.principal);
       const outstanding = amount(row.outstanding);
+      const interestOutstanding = interestAmount(row.interestOutstanding);
       let lastDate = disbursedOn;
       const payments = entries(row.payments, 0, 120, 'repayment').map(
         (item) => {
           const date = day(item.date);
           const paid = amount(item.amount);
-          if (date < lastDate || date > cutoff || paid === '0')
+          const interestPaid = interestAmount(item.interestPaid);
+          if (
+            date < lastDate ||
+            date > cutoff ||
+            paid === '0' ||
+            BigInt(interestPaid) > BigInt(paid)
+          )
             throw new Error(
               'Loan repayments must be positive, dated and in source order',
             );
           lastDate = date;
-          return { date, paid };
+          return { date, paid, ...(interest ? { interestPaid } : {}) };
         },
       );
       lastDate = disbursedOn;
@@ -105,16 +145,26 @@ export function prepareLoanOpening(input: unknown) {
           const dueOn = day(item.dueOn);
           const due = amount(item.due);
           const remaining = amount(item.outstanding);
+          const interestDue = interestAmount(item.interestDue);
+          const interestRemaining = interestAmount(item.interestOutstanding);
           if (
             dueOn <= lastDate ||
             due === '0' ||
-            BigInt(remaining) > BigInt(due)
+            BigInt(remaining) > BigInt(due) ||
+            BigInt(interestRemaining) > BigInt(interestDue)
           )
             throw new Error(
               'Loan instalment dates or balances are inconsistent',
             );
           lastDate = dueOn;
-          return { dueOn, due, outstanding: remaining };
+          return {
+            dueOn,
+            due,
+            outstanding: remaining,
+            ...(interest
+              ? { interestDue, interestOutstanding: interestRemaining }
+              : {}),
+          };
         },
       );
       const dueTotal = schedule.reduce(
@@ -126,7 +176,8 @@ export function prepareLoanOpening(input: unknown) {
         0n,
       );
       const paidTotal = payments.reduce(
-        (sum, item) => sum + BigInt(item.paid),
+        (sum, item) =>
+          sum + BigInt(item.paid) - BigInt(item.interestPaid ?? '0'),
         0n,
       );
       if (
@@ -138,12 +189,32 @@ export function prepareLoanOpening(input: unknown) {
         throw new Error(
           'Loan principal, repayments and source schedule do not reconcile',
         );
+      const interestDueTotal = schedule.reduce(
+        (sum, item) => sum + BigInt(item.interestDue ?? '0'),
+        0n,
+      );
+      const interestRemainingTotal = schedule.reduce(
+        (sum, item) => sum + BigInt(item.interestOutstanding ?? '0'),
+        0n,
+      );
+      const interestPaidTotal = payments.reduce(
+        (sum, item) => sum + BigInt(item.interestPaid ?? '0'),
+        0n,
+      );
+      if (
+        interestDueTotal - interestPaidTotal !== interestRemainingTotal ||
+        interestRemainingTotal !== BigInt(interestOutstanding)
+      )
+        throw new Error(
+          'Source loan interest due, payments and outstanding do not reconcile',
+        );
       return {
         sourceRef,
         clientId,
         disbursedOn,
         principal,
         outstanding,
+        ...(interest ? { interestOutstanding } : {}),
         payments,
         schedule,
         externalId: `YPL-${digest([namespace, sourceRef], 'base64url')}`,
@@ -157,6 +228,13 @@ export function prepareLoanOpening(input: unknown) {
     throw new Error(
       'Loan book differs from the reviewed outstanding principal total',
     );
+  const totalInterest = rows
+    .reduce((sum, row) => sum + BigInt(row.interestOutstanding ?? '0'), 0n)
+    .toString();
+  if (interest && interest.expectedOutstandingMinor !== totalInterest)
+    throw new Error(
+      'Loan book differs from the reviewed outstanding interest total',
+    );
   const reviewed = {
     tenant,
     namespace,
@@ -169,9 +247,20 @@ export function prepareLoanOpening(input: unknown) {
     digits,
     total,
     rows,
+    ...(interest ? { interest } : {}),
   };
+  const bridgeMinor = rows
+    .reduce(
+      (sum, row) =>
+        sum +
+        BigInt(row.principal) -
+        row.payments.reduce((paid, item) => paid + BigInt(item.paid), 0n),
+      0n,
+    )
+    .toString();
   return {
     ...reviewed,
+    bridgeMinor,
     fingerprint: digest(['yapesa-loan-opening-v1', reviewed], 'hex'),
   };
 }
@@ -197,9 +286,15 @@ function verifySchedule(
         period.period !== String(index + 1) ||
         nativeDay(period.dueDate) !== expected.dueOn ||
         minor(period.principalDue, plan.digits) !== expected.due ||
+        (plan.interest &&
+          minor(period.interestDue, plan.digits) !== expected.interestDue) ||
         (final &&
           minor(period.principalOutstanding, plan.digits) !==
-            expected.outstanding)
+            expected.outstanding) ||
+        (final &&
+          plan.interest &&
+          minor(period.interestOutstanding, plan.digits) !==
+            expected.interestOutstanding)
       );
     })
   )
@@ -235,7 +330,10 @@ function verifyTransactions(
         payment.manuallyReversed !== false ||
         nativeDay(payment.date) !== expected.date ||
         minor(payment.amount, plan.digits) !== expected.paid ||
-        minor(payment.principalPortion, plan.digits) !== expected.paid
+        BigInt(minor(payment.principalPortion ?? '0', plan.digits)) !==
+          BigInt(expected.paid) - BigInt(expected.interestPaid ?? '0') ||
+        minor(payment.interestPortion ?? '0', plan.digits) !==
+          (expected.interestPaid ?? '0')
       );
     })
   )
@@ -276,13 +374,18 @@ export async function importLoanOpening(
     record(product.accountingRule).id !== '2' ||
     record(mappings.fundSourceAccount).id !== plan.bridgeId ||
     record(mappings.loanPortfolioAccount).id !== plan.portfolioId ||
-    minor(product.interestRatePerPeriod, 6) !== '0' ||
+    minor(product.interestRatePerPeriod, 6) !== (plan.interest?.rate ?? '0') ||
+    (plan.interest &&
+      (record(product.interestType).id !== '1' ||
+        record(mappings.interestOnLoanAccount).id !==
+          plan.interest.incomeAccountId)) ||
+    product.isInterestRecalculationEnabled === true ||
     product.multiDisburseLoan !== false ||
     (product.charges != null &&
       (!Array.isArray(product.charges) || product.charges.length))
   )
     throw new Error(
-      'Loan migration requires the reviewed zero-interest cash product',
+      'Loan migration requires the reviewed cash product and interest configuration',
     );
   const frequency = (value: unknown) =>
     field(value, /^[1-9]\d{0,3}$/, 'repayment frequency');
@@ -293,10 +396,10 @@ export async function importLoanOpening(
     'period type',
   );
   const dateFields = { locale: 'en', dateFormat: 'yyyy-MM-dd' };
-  const decimal = (value: string) => {
-    const amount = value.padStart(plan.digits + 1, '0');
-    return plan.digits
-      ? `${amount.slice(0, -plan.digits)}.${amount.slice(-plan.digits)}`
+  const decimal = (value: string, digits = plan.digits) => {
+    const amount = value.padStart(digits + 1, '0');
+    return digits
+      ? `${amount.slice(0, -digits)}.${amount.slice(-digits)}`
       : amount;
   };
   const applications = new Map<string, Row>();
@@ -372,7 +475,9 @@ export async function importLoanOpening(
       numberOfRepayments: String(row.schedule.length),
       repaymentEvery: every,
       repaymentFrequencyType: period,
-      interestRatePerPeriod: '0',
+      interestRatePerPeriod: plan.interest
+        ? decimal(plan.interest.rate, 6)
+        : '0',
       amortizationType: record(product.amortizationType).id,
       interestType: record(product.interestType).id,
       interestCalculationPeriodType: record(
@@ -537,7 +642,11 @@ export async function importLoanOpening(
       saved.loanProductId !== plan.productId ||
       record(saved.status).active !== true ||
       minor(summary.principalOutstanding, plan.digits) !== row.outstanding ||
-      minor(summary.totalOutstanding, plan.digits) !== row.outstanding
+      (plan.interest &&
+        minor(summary.interestOutstanding, plan.digits) !==
+          row.interestOutstanding) ||
+      BigInt(minor(summary.totalOutstanding, plan.digits)) !==
+        BigInt(row.outstanding) + BigInt(row.interestOutstanding ?? '0')
     )
       throw new Error(
         'Native active loan balance differs from the reviewed source',
@@ -554,12 +663,20 @@ export async function importLoanOpening(
       loanId,
       externalId: row.externalId,
       outstandingMinor: row.outstanding,
+      ...(plan.interest
+        ? { interestOutstandingMinor: row.interestOutstanding }
+        : {}),
       ...transactions,
     });
   }
   return {
     fingerprint: plan.fingerprint,
     totalOutstandingMinor: plan.total,
+    ...(plan.interest
+      ? {
+          totalInterestOutstandingMinor: plan.interest.expectedOutstandingMinor,
+        }
+      : {}),
     receipts,
   };
 }

@@ -165,28 +165,39 @@ using the product for ordinary purchases, the operator must verify the normal
 fund-source mapping and independently reconcile the opening. A hosted worker
 with durable review and interrupted-batch recovery remains required.
 
-## Principal-only loan-book migration
+## Loan-book migration
 
 The loan importer accepts active, individually held loans with one
-disbursement on a reviewed interest-free, fee-free product. For each active
-borrower, supply a stable source loan reference, the original disbursement
-date and amount, dated principal repayments in source order, and the source
-schedule with principal due and outstanding for every instalment. The batch
-must reconcile to an independently reviewed outstanding principal total.
-A regenerated native quote must match the source instalment dates and amounts
-before the importer requests any loan creation.
+disbursement on a reviewed fee-free cash product. Supported products are
+principal-only and fixed flat-interest loans without interest recalculation.
+For each active borrower, supply a stable source loan reference, the original
+disbursement date and amount, dated repayments in source order and the source
+schedule with amounts due and outstanding for every instalment. For flat
+interest, supply the approved rate and income account, as well as each
+repayment's interest portion and each instalment's due and outstanding
+interest. The batch must match separately reviewed principal and interest
+controls. A regenerated native quote must match the source instalment dates
+and amounts before the importer requests any loan creation.
 
 Separate native staff identities submit and approve each write. The importer
 reads back the native loan, dated transactions, outstanding principal and
 each remaining instalment. An existing external source reference without a
 matching durable creation receipt blocks the run. The test uses a dedicated
 fund-source bridge and compares
-the two native journal sides for the disbursement and each partial repayment.
-The bridge is preloaded with the reviewed outstanding principal and must
-clear to zero after the replay. Loan receivables must equal the source total.
+the native disbursement and repayment journal entries. The reviewed bridge
+amount is original principal less all replayed cash repayments. It must clear
+to zero after the replay. Loan receivables must equal outstanding principal.
+Interest actually collected credits the separately reviewed income account.
+For cash accounting, unpaid scheduled interest remains on the loan schedule.
 
-Interest-bearing loans, charges, restructuring, write-offs, overpayments
-and multiple disbursements require additional migration rules and evidence.
+For an interest-bearing batch, avoid counting already-collected interest
+twice in the opening ledger. The replay credits that income, so remove the
+corresponding income credit from the initial ledger allocation when it
+represents the same receipts. Reconcile that allocation against the reviewed
+source trial balance before cutover.
+
+Declining-balance and recalculating loans, charges, restructuring, write-offs,
+overpayments and multiple disbursements require additional migration evidence.
 Live operation requires approved institution records, verified normal accounting
 mappings after cutover and a hosted worker with exclusive cutover controls.
 

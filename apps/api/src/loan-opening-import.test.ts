@@ -106,3 +106,73 @@ test('blocks an existing source reference before quoting or dispatching the loan
     /Existing loan migration reference/,
   );
 });
+
+test('reconciles principal and interest separately and derives an exact bridge total', () => {
+  const base = source();
+  const interest = {
+    rate: '1',
+    incomeAccountId: '6',
+    expectedOutstandingMinor: '100025',
+  };
+  const input = {
+    ...base,
+    interest,
+    rows: base.rows.map((row) => ({
+      ...row,
+      outstanding: '76002.75',
+      interestOutstanding: '1000.25',
+      payments: [
+        { date: '2026-11-09', amount: '24998.00', interestPaid: '1000.25' },
+      ],
+      schedule: [
+        {
+          dueOn: '2026-11-09',
+          due: '50000.25',
+          outstanding: '26002.50',
+          interestDue: '1000.25',
+          interestOutstanding: '0',
+        },
+        {
+          dueOn: '2026-11-16',
+          due: '50000.25',
+          outstanding: '50000.25',
+          interestDue: '1000.25',
+          interestOutstanding: '1000.25',
+        },
+      ],
+    })),
+    expectedOutstandingMinor: '7600275',
+  };
+  const checked = prepareLoanOpening(input);
+  assert.equal(checked.bridgeMinor, '7500250');
+  assert.equal(checked.total, '7600275');
+  assert.equal(checked.interest?.expectedOutstandingMinor, '100025');
+  assert.equal(
+    checked.rows[0]?.externalId,
+    prepareLoanOpening(base).rows[0]?.externalId,
+  );
+  assert.notEqual(checked.fingerprint, prepareLoanOpening(base).fingerprint);
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        interest: { ...interest, expectedOutstandingMinor: '100024' },
+      }),
+    /reviewed outstanding interest total/,
+  );
+  assert.throws(
+    () => prepareLoanOpening({ ...input, interest: undefined }),
+    /reviewed interest terms/,
+  );
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        rows: input.rows.map((row) => ({
+          ...row,
+          interestOutstanding: '1001.25',
+        })),
+      }),
+    /Source loan interest due/,
+  );
+});
