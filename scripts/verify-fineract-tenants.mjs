@@ -3,6 +3,10 @@ import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import pg from 'pg';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LoanMigrationJournal } from '../apps/api/src/loan-migration-journal.ts';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import { encryptTenantPassword } from '../apps/api/src/fineract-tenant-format.ts';
 import {
@@ -747,19 +751,77 @@ async function rehearseLoanOpening(plan, bridgeId) {
     tenant: plan.identifier,
     request: (...args) => native(checker, ...args),
   };
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'yapesa-loan-cursor-'));
+  const stateFile = join(stateDirectory, 'migration.sqlite');
+  const scope = {
+    instance: 'local-proof',
+    tenant: plan.identifier,
+    maker: plan.loanMakerId,
+    checker: plan.loanCheckerId,
+  };
   let approvals = 0;
-  const result = await importLoanOpening(
-    maker,
-    {
-      ...approver,
-      request: (...args) => {
-        if (args[0] === 'POST') approvals++;
-        return approver.request(...args);
-      },
+  const countedApprover = {
+    ...approver,
+    request: (...args) => {
+      if (args[0] === 'POST') approvals++;
+      return approver.request(...args);
     },
-    input,
-    prepared.fingerprint,
-  );
+  };
+  const interrupted = new LoanMigrationJournal(stateFile, scope);
+  let result;
+  try {
+    await assert.rejects(
+      () =>
+        importLoanOpening(maker, countedApprover, input, prepared.fingerprint, {
+          tenant: scope.tenant,
+          bind: interrupted.bind.bind(interrupted),
+          get: interrupted.get.bind(interrupted),
+          dispatch: async (step, send) => {
+            const acknowledgement = await interrupted.dispatch(step, send);
+            if (step.action === 'disbursement:check')
+              throw new Error(
+                'Synthetic interruption after saved disbursement',
+              );
+            return acknowledgement;
+          },
+        }),
+      /Synthetic interruption after saved disbursement/,
+    );
+    assert.equal(approvals, 3);
+  } finally {
+    interrupted.close();
+  }
+  const recovered = new LoanMigrationJournal(stateFile, scope);
+  try {
+    result = await importLoanOpening(
+      maker,
+      countedApprover,
+      input,
+      prepared.fingerprint,
+      recovered,
+    );
+    const previous = approvals;
+    const again = await importLoanOpening(
+      {
+        ...maker,
+        request: (method, path, ...args) => {
+          assert(
+            method === 'GET' || path === 'loans?command=calculateLoanSchedule',
+          );
+          return maker.request(method, path, ...args);
+        },
+      },
+      countedApprover,
+      input,
+      prepared.fingerprint,
+      recovered,
+    );
+    assert.deepEqual(again, result);
+    assert.equal(approvals, previous);
+  } finally {
+    recovered.close();
+    await rm(stateDirectory, { recursive: true, force: true });
+  }
   assert.equal(approvals, 5);
   const [loan] = result.receipts;
   const after = await openingJournalRows(plan.client);
@@ -807,27 +869,12 @@ async function rehearseLoanOpening(plan, bridgeId) {
       );
   assert.equal(balance(bridgeId), 0n);
   assert.equal(balance(portfolioId), 7500000n);
-  await assert.rejects(
-    () =>
-      importLoanOpening(
-        {
-          tenant: maker.tenant,
-          request: (method, ...args) => {
-            assert.equal(method, 'GET');
-            return maker.request(method, ...args);
-          },
-        },
-        approver,
-        input,
-        prepared.fingerprint,
-      ),
-    /Existing loan migration reference/,
-  );
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
   return {
     loans: result.receipts.length,
     partialRepayments: loan.repayments.length,
+    resumedAfterAcknowledgedDisbursement: true,
     outstandingMinor: result.totalOutstandingMinor,
     approvals,
     journalRows: posted.length,
@@ -1004,7 +1051,7 @@ try {
       makerRoles.push(roleId);
       plan.loanMaker = new Fineract(endpoint, plan.identifier, credentials);
     }
-    await native(operator, 'POST', 'users', {
+    const makerUser = await native(operator, 'POST', 'users', {
       username: credentials.username,
       firstname: 'Local',
       lastname: 'TenantStaff',
@@ -1022,7 +1069,7 @@ try {
         username: `probe_check_${suffix}`,
         password: localStaffPassword(),
       };
-      await native(operator, 'POST', 'users', {
+      const checkerUser = await native(operator, 'POST', 'users', {
         ...review,
         firstname: 'Synthetic',
         lastname: 'LoanChecker',
@@ -1034,6 +1081,8 @@ try {
         isSelfServiceUser: false,
         passwordNeverExpires: true,
       });
+      plan.loanMakerId = resource(makerUser);
+      plan.loanCheckerId = resource(checkerUser);
       plan.checker = new Fineract(endpoint, plan.identifier, review);
       plan.members = [];
       for (const name of ['Alpha', 'Beta']) {

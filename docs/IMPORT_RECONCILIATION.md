@@ -178,13 +178,33 @@ before the importer requests any loan creation.
 
 Separate native staff identities submit and approve each write. The importer
 reads back the native loan, dated transactions, outstanding principal and
-each remaining instalment. An existing external source reference blocks a
-repeat import. The test uses a dedicated fund-source bridge and compares
+each remaining instalment. An existing external source reference without a
+matching durable creation receipt blocks the run. The test uses a dedicated
+fund-source bridge and compares
 the two native journal sides for the disbursement and each partial repayment.
 The bridge is preloaded with the reviewed outstanding principal and must
 clear to zero after the replay. Loan receivables must equal the source total.
 
 Interest-bearing loans, charges, restructuring, write-offs, overpayments
 and multiple disbursements require additional migration rules and evidence.
-Live operation also requires durable approval and recovery state, approved
-institution records and verified normal accounting mappings after cutover.
+Live operation requires approved institution records, verified normal accounting
+mappings after cutover and a hosted worker with exclusive cutover controls.
+
+### Restarting the loan importer
+
+Use one persistent checkpoint database per native institution, bound to the
+approved maker and checker. Keep it on a local filesystem with durable writes, inside an owner-only
+directory. The file binds the reviewed batch, the native tenant and both user
+IDs. It retains request fingerprints and native command IDs rather than
+borrower data, request bodies or credentials.
+
+The worker records each write reservation before dispatch and saves verified
+native acknowledgements afterward. Restart with the same reviewed input, native
+identities and checkpoint database. Confirmed writes are reused, then the loan
+is read and reconciled again. An unacknowledged reservation blocks the worker
+even after a restart. Use the pending entry's request key to investigate it in
+the native audit trail. Keep that reservation and the institution's records
+intact. Resolving an ambiguous write still needs an independently reviewed
+native outcome. The disposable test closes and reopens the checkpoint database
+after an acknowledged disbursement, then verifies that repayment resumes and
+previous postings do not repeat.

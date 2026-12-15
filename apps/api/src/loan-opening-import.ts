@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { fineractMinor } from './fineract.js';
 import type { Fineract } from './fineract.js';
+import type { LoanMigrationJournal } from './loan-migration-journal.js';
 
 type Row = Record<string, unknown>;
 type Engine = Pick<Fineract, 'tenant' | 'request'>;
@@ -213,12 +214,14 @@ export async function importLoanOpening(
   checker: Engine,
   input: unknown,
   approvedFingerprint: string,
+  journal: Pick<LoanMigrationJournal, 'bind' | 'get' | 'dispatch' | 'tenant'>,
 ) {
   const plan = prepareLoanOpening(input);
   if (
     maker === checker ||
     maker.tenant !== plan.tenant ||
     checker.tenant !== plan.tenant ||
+    journal.tenant !== plan.tenant ||
     approvedFingerprint !== plan.fingerprint
   )
     throw new Error(
@@ -260,6 +263,31 @@ export async function importLoanOpening(
   };
   const applications = new Map<string, Row>();
 
+  function checkpoint(
+    externalId: string,
+    step: string,
+    action: 'submit' | 'check',
+    path: string,
+    body: unknown,
+  ) {
+    return {
+      externalId,
+      fingerprint: plan.fingerprint,
+      action: `${step}:${action}`,
+      path,
+      body,
+      key: digest([plan.fingerprint, externalId, step, action], 'base64url'),
+    };
+  }
+  const approval = (externalId: string, step: string, command: string) =>
+    checkpoint(
+      externalId,
+      step,
+      'check',
+      `makercheckers/${command}?command=approve`,
+      {},
+    );
+
   for (const row of plan.rows) {
     const member = await read(`clients/${row.clientId}`);
     if (
@@ -269,17 +297,6 @@ export async function importLoanOpening(
     )
       throw new Error(
         'Loan migration borrower is unavailable in the reviewed office',
-      );
-    const list = await read(
-      `loans?externalId=${row.externalId}&limit=1&offset=0`,
-    );
-    if (
-      list.totalFilteredRecords !== '0' ||
-      !Array.isArray(list.pageItems) ||
-      list.pageItems.length
-    )
-      throw new Error(
-        'Existing loan migration reference requires reconciliation',
       );
     const application = {
       ...dateFields,
@@ -306,6 +323,28 @@ export async function importLoanOpening(
       submittedOnDate: row.disbursedOn,
       expectedDisbursementDate: row.disbursedOn,
     };
+    const list = await read(
+      `loans?externalId=${row.externalId}&limit=1&offset=0`,
+    );
+    const submitted = journal.get(
+      checkpoint(row.externalId, 'application', 'submit', 'loans', application),
+    );
+    const knownLoan = submitted
+      ? journal.get(
+          approval(row.externalId, 'application', submitted.commandId),
+        )?.resourceId
+      : undefined;
+    if (
+      !Array.isArray(list.pageItems) ||
+      (knownLoan
+        ? list.totalFilteredRecords !== '1' ||
+          list.pageItems.length !== 1 ||
+          record(list.pageItems[0]).id !== knownLoan
+        : list.totalFilteredRecords !== '0' || list.pageItems.length)
+    )
+      throw new Error(
+        'Existing loan migration reference requires reconciliation',
+      );
     const quote = record(
       await maker.request(
         'POST',
@@ -346,32 +385,29 @@ export async function importLoanOpening(
       'Native independent approval is required for every loan migration command',
     );
 
+  journal.bind(plan);
   const receipts = [];
   for (const row of plan.rows) {
     const dispatch = async (step: string, path: string, body: unknown) => {
-      const key = (action: string) =>
-        digest([plan.fingerprint, row.externalId, step, action], 'base64url');
-      const pending = record(
-        await maker.request('POST', path, body, key('submit')),
+      const submit = checkpoint(row.externalId, step, 'submit', path, body);
+      const pending = await journal.dispatch(submit, () =>
+        maker.request('POST', path, body, submit.key),
       );
-      const command = id(pending.commandId);
+      const check = approval(row.externalId, step, pending.commandId);
+      const previous = journal.get(check);
+      if (previous) return previous;
       const awaiting = entries(
         await checker.request('GET', 'makercheckers?entityName=LOAN'),
         0,
         1000,
         'pending approval',
       );
-      if (!awaiting.some((item) => item.id === command))
+      if (!awaiting.some((item) => item.id === pending.commandId))
         throw new Error(
           'Loan migration command is missing from the independent approval queue',
         );
-      return record(
-        await checker.request(
-          'POST',
-          `makercheckers/${command}?command=approve`,
-          {},
-          key('check'),
-        ),
+      return journal.dispatch(check, () =>
+        checker.request('POST', check.path, check.body, check.key),
       );
     };
     const loanId = id(

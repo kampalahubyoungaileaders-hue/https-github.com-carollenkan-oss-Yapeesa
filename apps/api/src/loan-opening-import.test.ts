@@ -77,6 +77,10 @@ test('blocks an existing source reference before quoting or dispatching the loan
           multiDisburseLoan: false,
           repaymentEvery: '1',
           repaymentFrequencyType: { id: '1' },
+          amortizationType: { id: '1' },
+          interestType: { id: '1' },
+          interestCalculationPeriodType: { id: '1' },
+          transactionProcessingStrategyCode: 'mifos-standard-strategy',
         };
       if (path === 'clients/7') return { id: '7', officeId: '2', active: true };
       assert.match(path, /^loans\?externalId=YPL-/);
@@ -90,7 +94,15 @@ test('blocks an existing source reference before quoting or dispatching the loan
     },
   };
   await assert.rejects(
-    () => importLoanOpening(maker, checker, input, approved.fingerprint),
+    () =>
+      importLoanOpening(maker, checker, input, approved.fingerprint, {
+        tenant: maker.tenant,
+        get: () => undefined,
+        bind: () =>
+          assert.fail('An unowned native loan must not reserve a batch'),
+        dispatch: async () =>
+          assert.fail('An unowned native loan must not be written'),
+      }),
     /Existing loan migration reference/,
   );
 });
