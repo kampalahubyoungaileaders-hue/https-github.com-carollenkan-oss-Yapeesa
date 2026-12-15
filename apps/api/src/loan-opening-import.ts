@@ -303,18 +303,54 @@ function verifySchedule(
     );
 }
 
-function verifyTransactions(
+async function verifyTransactions(
   plan: Plan,
   row: Plan['rows'][number],
   raw: unknown,
   acknowledgedRepayments: number,
+  read: (path: string) => Promise<Row>,
 ) {
-  const [disbursement, ...repayments] = entries(
-    raw,
-    1,
-    121,
-    'native transaction',
-  ).sort((a, b) => (BigInt(id(a.id)) < BigInt(id(b.id)) ? -1 : 1));
+  const transactions = entries(raw, 1, 122, 'native transaction').sort(
+    (a, b) => (BigInt(id(a.id)) < BigInt(id(b.id)) ? -1 : 1),
+  );
+  // The pinned native service can create a bookkeeping-only accrual record
+  // at disbursement for a cash loan (FINERACT-2305). It is never a repayment.
+  const accruals = transactions.filter(
+    (transaction) => record(transaction.type).accrual === true,
+  );
+  const accrual = accruals[0];
+  if (accrual) {
+    const interestDue = row.schedule
+      .reduce((sum, period) => sum + BigInt(period.interestDue ?? '0'), 0n)
+      .toString();
+    if (
+      !plan.interest ||
+      accruals.length !== 1 ||
+      interestDue === '0' ||
+      nativeDay(accrual.date) !== row.disbursedOn ||
+      accrual.manuallyReversed !== false ||
+      minor(accrual.amount, plan.digits) !== interestDue ||
+      minor(accrual.interestPortion ?? '0', plan.digits) !== interestDue ||
+      [
+        accrual.principalPortion,
+        accrual.feeChargesPortion,
+        accrual.penaltyChargesPortion,
+      ].some((value) => minor(value ?? '0', plan.digits) !== '0')
+    )
+      throw new Error('Unexpected native cash-loan accrual record');
+    const journal = await read(
+      `journalentries?transactionId=L${id(accrual.id)}&limit=1&offset=0`,
+    );
+    if (
+      journal.totalFilteredRecords !== '0' ||
+      !Array.isArray(journal.pageItems) ||
+      journal.pageItems.length
+    )
+      throw new Error('Unexpected ledger entries for native cash-loan accrual');
+  }
+  const [disbursement, ...repayments] = transactions.filter(
+    (transaction) => transaction !== accrual,
+  );
   if (
     !disbursement ||
     record(disbursement.type).disbursement !== true ||
@@ -538,7 +574,7 @@ export async function importLoanOpening(
         ),
       ).length;
       if (disbursed) {
-        verifyTransactions(plan, row, observed.transactions, paid);
+        await verifyTransactions(plan, row, observed.transactions, paid, read);
       } else if (
         paid ||
         (observed.transactions != null &&
@@ -652,11 +688,12 @@ export async function importLoanOpening(
         'Native active loan balance differs from the reviewed source',
       );
     verifySchedule(plan, row, record(saved.repaymentSchedule), true);
-    const transactions = verifyTransactions(
+    const transactions = await verifyTransactions(
       plan,
       row,
       saved.transactions,
       row.payments.length,
+      read,
     );
     receipts.push({
       sourceRef: row.sourceRef,

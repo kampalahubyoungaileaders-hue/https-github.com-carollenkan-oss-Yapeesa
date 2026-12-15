@@ -799,7 +799,17 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
   assert.equal(prepared.bridgeMinor, '7500000');
   const maker = {
     tenant: plan.identifier,
-    request: (...args) => native(loanMaker, ...args),
+    request: async (...args) => {
+      const response = await native(loanMaker, ...args);
+      if (
+        interest &&
+        args[0] === 'GET' &&
+        /^loans\/\d+\?associations=all$/.test(args[1])
+      ) {
+        stage = `verify synthetic interest loan (${response.transactions?.map((row) => row.type.id).join(',') ?? 'no transactions'})`;
+      }
+      return response;
+    },
   };
   const approver = {
     tenant: plan.identifier,
@@ -1130,7 +1140,11 @@ try {
         }),
       );
       await native(operator, 'PUT', `roles/${roleId}/permissions`, {
-        permissions: { APPROVE_LOAN: true, DISBURSE_LOAN: true },
+        permissions: {
+          APPROVE_LOAN: true,
+          DISBURSE_LOAN: true,
+          READ_JOURNALENTRY: true,
+        },
       });
       makerRoles.push(roleId);
       plan.loanMaker = new Fineract(endpoint, plan.identifier, credentials);

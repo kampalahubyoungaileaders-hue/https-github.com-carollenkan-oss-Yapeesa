@@ -189,6 +189,10 @@ amount is original principal less all replayed cash repayments. It must clear
 to zero after the replay. Loan receivables must equal outstanding principal.
 Interest actually collected credits the separately reviewed income account.
 For cash accounting, unpaid scheduled interest remains on the loan schedule.
+The pinned engine can also create an accrual record at disbursement. The
+importer accepts this record only when it matches the full scheduled interest
+and has no native general-ledger entries. This check requires the native
+migration maker to have journal read permission.
 
 For an interest-bearing batch, avoid counting already-collected interest
 twice in the opening ledger. The replay credits that income, so remove the
