@@ -325,7 +325,24 @@ test('two officers approve a final allocation and separate cash receipts close t
       .getByRole('button', { name: 'Create next cycle', exact: true })
       .click();
     await expect(cycle).toHaveCount(0);
-    await post(sc, `${root}/meetings`, meeting('open', { date: start }));
+    const nextMeeting = meeting('open', { date: start });
+    const openNextMeeting = () =>
+      sc.request.post(`${root}/meetings`, {
+        data: nextMeeting,
+        headers: { origin: 'http://127.0.0.1:5173' },
+      });
+    let opened = await openNextMeeting();
+    if (opened.status() === 429) {
+      // All three fixture browsers share the local gateway rate limit.
+      const retryAfter = Number(opened.headers()['retry-after']);
+      expect(retryAfter).toBeGreaterThan(0);
+      expect(retryAfter).toBeLessThanOrEqual(60);
+      await new Promise((resolve) =>
+        setTimeout(resolve, retryAfter * 1000 + 500),
+      );
+      opened = await openNextMeeting();
+    }
+    expect(opened.status(), await opened.text()).toBe(200);
     const carry = await sc.request.get(`${root}/meetings`);
     expect(carry.status()).toBe(200);
     expect(

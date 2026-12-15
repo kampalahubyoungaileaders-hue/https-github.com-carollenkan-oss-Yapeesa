@@ -233,6 +233,7 @@ export default function Administration({ onBack }: { onBack: () => void }) {
     operation: string,
     input: object,
     execute: (meta: Command) => Promise<{ id: string }>,
+    onSaved?: () => void,
   ) {
     const key = JSON.stringify({ operation, input });
     if (command.current && command.current.key !== key) {
@@ -252,6 +253,7 @@ export default function Administration({ onBack }: { onBack: () => void }) {
       command.current = null;
       setPending(null);
       setNotice(t('adminSaved'));
+      onSaved?.();
       try {
         await load();
       } catch {
@@ -422,11 +424,31 @@ export default function Administration({ onBack }: { onBack: () => void }) {
                     group={group}
                     busy={busy}
                     pending={pending}
-                    submit={async (input) =>
-                      (await mutate('cycle', input, (meta) =>
-                        api.adminStartCycle(group.id, { ...input, ...meta }),
-                      )) !== null
-                    }
+                    submit={async (input) => {
+                      const result = await mutate(
+                        'cycle',
+                        input,
+                        (meta) =>
+                          api.adminStartCycle(group.id, { ...input, ...meta }),
+                        () =>
+                          setData(
+                            (current) =>
+                              current && {
+                                ...current,
+                                groups: current.groups.map((item) =>
+                                  item.id === group.id
+                                    ? {
+                                        ...item,
+                                        cycle: input,
+                                        next_cycle: null,
+                                      }
+                                    : item,
+                                ),
+                              },
+                          ),
+                      );
+                      return result !== null;
+                    }}
                   />
                   <h3>{t('adminSettings')}</h3>
                   <ConfigurationForm
