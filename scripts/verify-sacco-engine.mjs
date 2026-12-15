@@ -37,9 +37,12 @@ import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import { ApiError } from '../apps/api/src/backend.ts';
 import { canonical } from '../apps/api/src/sacco-admission.ts';
 import {
+  activationCommand,
+  activationReview,
   borrowerCommand,
   borrowerReview,
   requireBorrowerChecker,
+  verifyActivationBorrower,
 } from '../apps/api/src/lender-borrowers.ts';
 import { readLenderCollections } from '../apps/api/src/lender-collections.ts';
 import { accountingReportTemplates } from '../apps/api/src/sacco-report-templates.ts';
@@ -833,6 +836,65 @@ try {
       assert.equal(borrower.externalId, body.externalId);
       assert.equal(borrower.officeId, office);
       assert.equal(borrower.active, false);
+      stage = 'native lender borrower activation and independent review';
+      const activationRequest = v7();
+      const command = activationCommand(start);
+      const borrowerId = borrower.id;
+      const readBorrower = (method, path) =>
+        native(checker.client, method, path);
+      const activationReceipt = {
+        activation_of: request,
+        borrower_id: borrowerId,
+        body_hash: createHash('sha256')
+          .update(canonical(command))
+          .digest('hex'),
+      };
+      await requireBorrowerChecker(
+        (method, path) => native(maker.client, method, path),
+        'ACTIVATE_CLIENT',
+      );
+      const pending = await native(
+        maker.client,
+        'POST',
+        `clients/${borrowerId}?command=activate`,
+        command,
+        activationRequest,
+      );
+      await verifyActivationBorrower(
+        readBorrower,
+        request,
+        borrowerId,
+        office,
+        false,
+      );
+      const inbox = await native(
+        checker.client,
+        'GET',
+        'makercheckers?includeJson=true',
+      );
+      const entry = inbox.find((row) => row.id === pending.commandId);
+      assert.deepEqual(activationReview(activationReceipt, entry), {
+        activation_date: start,
+        review_hash: activationReceipt.body_hash,
+      });
+      assert.equal(
+        activationReview({ ...activationReceipt, borrower_id: '99999' }, entry),
+        null,
+      );
+      await native(
+        checker.client,
+        'POST',
+        `makercheckers/${pending.commandId}?command=approve`,
+        {},
+        v7(),
+      );
+      await verifyActivationBorrower(
+        readBorrower,
+        request,
+        borrowerId,
+        office,
+        true,
+      );
     } else {
       assert.equal(outcome.commandId, submitted.commandId);
       const rejected = await native(

@@ -254,6 +254,8 @@ export type LenderBorrowers =
   paths['/api/lenders/{id}/borrowers']['get']['responses'][200]['content']['application/json'];
 export type LenderEnrollment =
   paths['/api/lenders/{id}/borrowers']['post']['requestBody']['content']['application/json'];
+type LenderActivation =
+  paths['/api/lenders/{id}/borrowers/{enrollment}/activate']['post']['requestBody']['content']['application/json'];
 type LenderEnrollmentReceipt =
   paths['/api/lenders/{id}/borrowers']['post']['responses'][200]['content']['application/json'];
 type LenderBorrowerDecision =
@@ -279,6 +281,15 @@ export const api = {
   lenderEnroll: (org: string, body: LenderEnrollment) =>
     request<LenderEnrollmentReceipt>(
       `/api/lenders/${encodeURIComponent(org)}/borrowers`,
+      body,
+    ),
+  lenderActivateBorrower: (
+    org: string,
+    enrollment: string,
+    body: LenderActivation,
+  ) =>
+    request<LenderEnrollmentReceipt>(
+      `/api/lenders/${encodeURIComponent(org)}/borrowers/${encodeURIComponent(enrollment)}/activate`,
       body,
     ),
   lenderReviewBorrower: (

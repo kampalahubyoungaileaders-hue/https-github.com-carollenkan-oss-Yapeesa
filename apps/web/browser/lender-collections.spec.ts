@@ -5,6 +5,8 @@ test('lender opens the office collections worklist and sees exact components', a
 }) => {
   const id = '00000000-0000-4000-8000-000000000021';
   const enrollment = '00000000-0000-7000-8000-000000000024';
+  const activation = '00000000-0000-7000-8000-000000000025';
+  let activationStatus: 'pending' | 'approved' | null = null;
   const reviewHash = 'a'.repeat(64);
   let status = 'pending';
   let submitted = false;
@@ -52,6 +54,9 @@ test('lender opens the office collections worklist and sees exact components', a
               id: enrollment,
               status,
               borrower_id: status === 'approved' ? '29' : null,
+              activation_of: null,
+              activation_status: activationStatus,
+              can_activate: status === 'approved' && !activationStatus,
               recorded_at: '2026-11-03T08:00:00Z',
               review:
                 status === 'pending'
@@ -63,8 +68,48 @@ test('lender opens the office collections worklist and sees exact components', a
                     }
                   : null,
             },
+            ...(activationStatus
+              ? [
+                  {
+                    id: activation,
+                    status: activationStatus,
+                    borrower_id: '29',
+                    activation_of: enrollment,
+                    activation_status: null,
+                    can_activate: false,
+                    recorded_at: '2026-11-03T09:00:00Z',
+                    review:
+                      activationStatus === 'pending'
+                        ? {
+                            activation_date: '2026-11-04',
+                            review_hash: reviewHash,
+                          }
+                        : null,
+                  },
+                ]
+              : []),
           ],
         },
+      });
+    }
+    if (path === `/api/lenders/${id}/borrowers/${enrollment}/activate`) {
+      expect(route.request().postDataJSON()).toEqual({
+        request_id: expect.any(String),
+        activation_date: '2026-11-04',
+      });
+      activationStatus = 'pending';
+      return route.fulfill({
+        json: { id: activation, status: activationStatus, borrower_id: '29' },
+      });
+    }
+    if (path === `/api/lenders/${id}/borrowers/${activation}/review`) {
+      expect(route.request().postDataJSON()).toEqual({
+        action: 'approve',
+        review_hash: reviewHash,
+      });
+      activationStatus = 'approved';
+      return route.fulfill({
+        json: { id: activation, status: activationStatus, borrower_id: '29' },
       });
     }
     if (path === `/api/lenders/${id}/borrowers/${enrollment}/review`) {
@@ -128,5 +173,21 @@ test('lender opens the office collections worklist and sees exact components', a
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Approve enrollment' }),
+  ).toHaveCount(0);
+  await page.getByLabel('Activation date', { exact: true }).fill('2026-11-04');
+  await page
+    .getByRole('button', { name: 'Request activation', exact: true })
+    .click();
+  await expect(
+    page.getByText('Activation date 2026-11-04', { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Approve activation', exact: true })
+    .click();
+  await expect(
+    page.getByRole('status').filter({ hasText: /Borrower is active/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Approve activation', exact: true }),
   ).toHaveCount(0);
 });

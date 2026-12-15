@@ -3256,6 +3256,87 @@ test('lender collections and borrower admission require managed lender membershi
     status: 'approved',
     borrower_id: '418',
   });
+  const activation = v7();
+  const activate = (
+    action: string,
+    actor: string,
+    id = activation,
+    native: string | null = null,
+  ) =>
+    rpc(
+      'lender_borrower_workflow',
+      {
+        p_org: org,
+        p_action: action,
+        p_request: id,
+        p_hash: hash,
+        p_native: native,
+      },
+      actor,
+    );
+  assert.equal(
+    (await activate('activation_target', manager, enrollment)).status,
+    403,
+  );
+  assert.deepEqual(
+    (await activate('activation_target', teller, enrollment)).body,
+    { borrower_id: '418' },
+  );
+  assert.deepEqual(
+    (await activate('submit_activation', teller, activation, enrollment)).body,
+    { status: 'claimed' },
+  );
+  assert.equal(
+    (await activate('submit_activation', teller, v7(), enrollment)).status,
+    409,
+  );
+  const observed = await activate('submitted', teller, activation, '419');
+  assert.deepEqual(observed.body, {
+    id: activation,
+    status: 'pending',
+    borrower_id: '418',
+  });
+  assert.deepEqual(
+    (await activate('activation_existing', teller, activation, enrollment))
+      .body,
+    observed.body,
+  );
+  assert.equal((await activate('approve', teller)).status, 403);
+  assert.equal((await activate('approve', foreign)).status, 403);
+  const otherReviewer = (await call(foreign, 'GET', '/api/session')).json().user
+    .person_id;
+  await link(
+    {
+      ...job,
+      request_id: v7(),
+      person: otherReviewer,
+      staff: '23',
+      roles: ['manager'],
+    },
+    '73',
+  );
+  assert.deepEqual((await activate('approve', foreign)).body, {
+    status: 'claimed',
+  });
+  assert.equal(
+    (await activate('approved', foreign, activation, '999')).status,
+    403,
+  );
+  const activated = await activate('approved', foreign, activation, '418');
+  assert.deepEqual(activated.body, {
+    id: activation,
+    status: 'approved',
+    borrower_id: '418',
+  });
+  assert.deepEqual(
+    (await activate('activation_existing', teller, activation, enrollment))
+      .body,
+    activated.body,
+  );
+  assert.equal(
+    (await activate('submit_activation', teller, v7(), enrollment)).status,
+    409,
+  );
   await ok(admin, `/api/admin/saccos/${org}/staff-sync`, {
     ...job,
     request_id: v7(),

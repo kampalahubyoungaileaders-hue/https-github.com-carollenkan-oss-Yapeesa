@@ -7,6 +7,15 @@ import {
   type LenderEnrollment,
 } from '@yapesa/api-client';
 
+const activationLabels: Record<string, string> = {
+  submitting: 'Awaiting activation confirmation',
+  pending: 'Activation awaiting independent review',
+  failed: 'Activation rejected by the financial system',
+  reviewing: 'Awaiting confirmation of activation review',
+  approved: 'Borrower is active',
+  declined: 'Activation declined',
+  uncertain: 'Activation needs reconciliation',
+};
 const labels: Record<string, string> = {
   submitting: 'Awaiting confirmation',
   pending: 'Awaiting independent review',
@@ -19,7 +28,11 @@ const labels: Record<string, string> = {
 function message(error: unknown) {
   if (error instanceof ClientError) {
     if (error.code === 'FINERACT_APPROVAL_CONTROLS_REQUIRED')
-      return 'The financial system must require independent approval for borrower enrollment.';
+      return 'The financial system must require independent approval for this borrower action.';
+    if (error.code === 'LENDER_BORROWER_STATE_CHANGED')
+      return 'The borrower status has changed. Refresh the list before continuing.';
+    if (error.code === 'DUPLICATE_REFERENCE')
+      return 'An activation request already exists or the original request changed. Refresh the list.';
     if (error.code === 'LENDER_BORROWER_REVIEW_CHANGED')
       return 'This enrollment changed. Refresh the list before reviewing it.';
     if (error.code === 'RATE_LIMITED' || error.status === 429)
@@ -36,6 +49,9 @@ export default function LenderBorrowers({ org }: { org: string }) {
   const [revision, refresh] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const uncertain = useRef<LenderEnrollment | null>(null);
+  const activationRequests = useRef(
+    new Map<string, { request_id: string; activation_date: string }>(),
+  );
   useEffect(() => {
     let current = true;
     void api
@@ -87,10 +103,44 @@ export default function LenderBorrowers({ org }: { org: string }) {
     }
   }
 
+  async function activate(
+    event: FormEvent<HTMLFormElement>,
+    enrollment: string,
+  ) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const input = activationRequests.current.get(enrollment) ?? {
+      request_id: newTransactionId(),
+      activation_date: String(fields.get('activation_date') ?? ''),
+    };
+    activationRequests.current.set(enrollment, input);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.lenderActivateBorrower(org, enrollment, input);
+      activationRequests.current.delete(enrollment);
+      setNotice(
+        `${activationLabels[result.status] ?? 'Activation request recorded'}.`,
+      );
+    } catch (cause) {
+      if (
+        cause instanceof ClientError &&
+        [400, 403, 409, 422].includes(cause.status)
+      )
+        activationRequests.current.delete(enrollment);
+      setError(message(cause));
+    } finally {
+      refresh((value) => value + 1);
+      setBusy(false);
+    }
+  }
+
   async function review(
     id: string,
     action: 'approve' | 'reject',
     hash: string,
+    activation: boolean,
   ) {
     setBusy(true);
     setError('');
@@ -101,7 +151,7 @@ export default function LenderBorrowers({ org }: { org: string }) {
         review_hash: hash,
       });
       setNotice(
-        `${labels[result.status] ?? 'Review recorded'}${result.borrower_id ? ` · Borrower ${result.borrower_id}` : ''}.`,
+        `${(activation ? activationLabels : labels)[result.status] ?? 'Review recorded'}${result.borrower_id ? ` · Borrower ${result.borrower_id}` : ''}.`,
       );
     } catch (cause) {
       setError(message(cause));
@@ -151,47 +201,88 @@ export default function LenderBorrowers({ org }: { org: string }) {
         </form>
       )}
       {data?.enrollments.length === 0 && <p>No recent enrollments.</p>}
-      {data?.enrollments.map((row) => (
-        <article key={row.id} className="admin-card">
-          <p>
-            <strong>{labels[row.status] ?? row.status}</strong>
-            {row.borrower_id && ` · Borrower ${row.borrower_id}`}
-          </p>
-          <p>Request {row.id}</p>
-          {row.review &&
-            (() => {
-              const details = row.review;
-              return (
-                <>
-                  <p>
-                    {details.first_name} {details.last_name} ·{' '}
-                    {details.enrollment_date}
-                  </p>
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void review(row.id, 'approve', details.review_hash)
-                    }
-                  >
-                    Approve enrollment
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void review(row.id, 'reject', details.review_hash)
-                    }
-                  >
-                    Decline enrollment
-                  </button>
-                </>
-              );
-            })()}
-        </article>
-      ))}
+      {data?.enrollments.map((row) => {
+        const details = row.review;
+        const isActivation = row.activation_of != null;
+        const activationStatus = row.activation_status;
+        const activationInput = activationRequests.current.get(row.id);
+        const status = isActivation
+          ? activationLabels[row.status]
+          : activationStatus
+            ? activationLabels[activationStatus]
+            : labels[row.status];
+        return (
+          <article key={row.id} className="admin-card">
+            <p>
+              <strong>{status ?? row.status}</strong>
+              {row.borrower_id && ` · Borrower ${row.borrower_id}`}
+            </p>
+            <p>Request {row.id}</p>
+            {row.can_activate && (
+              <form onSubmit={(event) => void activate(event, row.id)}>
+                <label>
+                  Activation date
+                  <input
+                    type="date"
+                    name="activation_date"
+                    required
+                    disabled={busy || !!activationInput}
+                    defaultValue={activationInput?.activation_date}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="button primary"
+                  disabled={busy}
+                >
+                  {activationInput
+                    ? 'Check this activation request'
+                    : 'Request activation'}
+                </button>
+              </form>
+            )}
+            {details && (
+              <>
+                <p>
+                  {'activation_date' in details
+                    ? `Activation date ${details.activation_date}`
+                    : `${details.first_name} ${details.last_name} · ${details.enrollment_date}`}
+                </p>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void review(
+                      row.id,
+                      'approve',
+                      details.review_hash,
+                      isActivation,
+                    )
+                  }
+                >
+                  {isActivation ? 'Approve activation' : 'Approve enrollment'}
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void review(
+                      row.id,
+                      'reject',
+                      details.review_hash,
+                      isActivation,
+                    )
+                  }
+                >
+                  {isActivation ? 'Decline activation' : 'Decline enrollment'}
+                </button>
+              </>
+            )}
+          </article>
+        );
+      })}
     </section>
   );
 }
