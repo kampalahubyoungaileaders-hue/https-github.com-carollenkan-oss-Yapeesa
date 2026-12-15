@@ -168,10 +168,10 @@ with durable review and interrupted-batch recovery remains required.
 ## Loan-book migration
 
 The loan importer accepts active, individually held loans with one
-disbursement on a reviewed fee-free cash product. Supported products are
-principal-only, flat interest, and declining balance with equal principal
-instalments. Both interest methods require fixed schedules without interest
-recalculation.
+disbursement on a reviewed cash product. Supported products are principal-only
+with or without one fixed scheduled fee, fee-free flat interest, and fee-free
+declining balance with equal principal instalments. Both interest methods
+require fixed schedules without interest recalculation.
 For each active borrower, supply a stable source loan reference, the original
 disbursement date and amount, dated repayments in source order and the source
 schedule with amounts due and outstanding for every instalment. For an
@@ -198,15 +198,23 @@ importer accepts this record only when it matches the full scheduled interest
 and has no native general-ledger entries. This check requires the native
 migration maker to have journal read permission.
 
-For an interest-bearing batch, avoid counting already-collected interest
-twice in the opening ledger. The replay credits that income, so remove the
-corresponding income credit from the initial ledger allocation when it
-represents the same receipts. Reconcile that allocation against the reviewed
-source trial balance before cutover.
+For principal-only loans with a scheduled charge, supply the reviewed native
+charge ID, fixed charge amount, fee income account, and batch outstanding fee
+total. The charge must use the regular loan repayment method and a due date
+matching one instalment. Supply each loan's fee due date and outstanding fee,
+each repayment's fee portion, and each instalment's fee due and outstanding.
+The importer checks the native charge record, the quote and active schedule,
+and the fee allocation on each repayment. Collected fees post to the reviewed
+fee income account.
+
+Avoid counting interest or fees already collected twice in the opening ledger.
+Replay credits the corresponding income. Remove that credit from the initial
+ledger allocation when it represents the same receipts, and reconcile the
+allocation against the reviewed source trial balance before cutover.
 
 Declining-balance loans with equal total payments, interest recalculation,
-charges, restructuring, write-offs, overpayments and multiple disbursements
-require additional migration evidence.
+combined interest and fees, penalties, other charge types, restructuring,
+write-offs, overpayments and multiple disbursements require additional evidence.
 Live operation requires approved institution records, verified normal accounting
 mappings after cutover and a hosted worker with exclusive cutover controls.
 

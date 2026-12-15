@@ -195,3 +195,64 @@ test('reconciles principal and interest separately and derives an exact bridge t
     /Source loan interest due/,
   );
 });
+
+test('keeps the reviewed scheduled charge out of principal and reconciles partial fee payment', () => {
+  const base = source();
+  const input = {
+    ...base,
+    fee: {
+      chargeId: '23',
+      incomeAccountId: '24',
+      amount: '500',
+      expectedOutstandingMinor: '10000',
+    },
+    expectedOutstandingMinor: '7540250',
+    rows: base.rows.map((row) => ({
+      ...row,
+      outstanding: '75402.50',
+      feeDueOn: '2026-11-09',
+      feeOutstanding: '100',
+      payments: [{ date: '2026-11-09', amount: '24998.00', feePaid: '400' }],
+      schedule: [
+        {
+          dueOn: '2026-11-09',
+          due: '50000.25',
+          outstanding: '25402.25',
+          feeDue: '500',
+          feeOutstanding: '100',
+        },
+        {
+          dueOn: '2026-11-16',
+          due: '50000.25',
+          outstanding: '50000.25',
+          feeDue: '0',
+          feeOutstanding: '0',
+        },
+      ],
+    })),
+  };
+  const plan = prepareLoanOpening(input);
+  assert.equal(plan.bridgeMinor, '7500250');
+  assert.equal(plan.total, '7540250');
+  assert.equal(plan.fee?.expectedOutstandingMinor, '10000');
+  assert.equal(
+    plan.rows[0]?.externalId,
+    prepareLoanOpening(base).rows[0]?.externalId,
+  );
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        fee: { ...input.fee, expectedOutstandingMinor: '0' },
+      }),
+    /reviewed outstanding fee total/,
+  );
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        rows: input.rows.map((row) => ({ ...row, feeDueOn: '2026-11-08' })),
+      }),
+    /scheduled fee, payments and outstanding/,
+  );
+});
