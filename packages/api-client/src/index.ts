@@ -250,6 +250,14 @@ export type LenderList =
   paths['/api/lenders']['get']['responses'][200]['content']['application/json'];
 export type LenderCollections =
   paths['/api/lenders/{id}/collections']['get']['responses'][200]['content']['application/json'];
+export type LenderBorrowers =
+  paths['/api/lenders/{id}/borrowers']['get']['responses'][200]['content']['application/json'];
+export type LenderEnrollment =
+  paths['/api/lenders/{id}/borrowers']['post']['requestBody']['content']['application/json'];
+type LenderEnrollmentReceipt =
+  paths['/api/lenders/{id}/borrowers']['post']['responses'][200]['content']['application/json'];
+type LenderBorrowerDecision =
+  paths['/api/lenders/{id}/borrowers/{enrollment}/review']['post']['requestBody']['content']['application/json'];
 export type SaccoList =
   paths['/api/saccos']['get']['responses'][200]['content']['application/json'];
 export type SaccoSummary =
@@ -263,6 +271,24 @@ export const api = {
   lenderCollections: (org: string) =>
     request<LenderCollections>(
       `/api/lenders/${encodeURIComponent(org)}/collections`,
+    ),
+  lenderBorrowers: (org: string) =>
+    request<LenderBorrowers>(
+      `/api/lenders/${encodeURIComponent(org)}/borrowers`,
+    ),
+  lenderEnroll: (org: string, body: LenderEnrollment) =>
+    request<LenderEnrollmentReceipt>(
+      `/api/lenders/${encodeURIComponent(org)}/borrowers`,
+      body,
+    ),
+  lenderReviewBorrower: (
+    org: string,
+    id: string,
+    body: LenderBorrowerDecision,
+  ) =>
+    request<LenderEnrollmentReceipt>(
+      `/api/lenders/${encodeURIComponent(org)}/borrowers/${encodeURIComponent(id)}/review`,
+      body,
     ),
   kycRetentionPolicy: (org: string) =>
     request<KycRetentionPolicy | null>(

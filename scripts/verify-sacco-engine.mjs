@@ -31,10 +31,16 @@ import {
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import { ApiError } from '../apps/api/src/backend.ts';
+import { canonical } from '../apps/api/src/sacco-admission.ts';
+import {
+  borrowerCommand,
+  borrowerReview,
+  requireBorrowerChecker,
+} from '../apps/api/src/lender-borrowers.ts';
 import { readLenderCollections } from '../apps/api/src/lender-collections.ts';
 import { accountingReportTemplates } from '../apps/api/src/sacco-report-templates.ts';
 import { buildApp } from '../apps/api/src/app.ts';
@@ -765,6 +771,71 @@ try {
       actions.map((code) => [code, !independent.has(code)]),
     ),
   });
+  stage = 'native lender borrower enrollment and independent review';
+  await requireBorrowerChecker(maker.client.request.bind(maker.client));
+  for (const decision of ['approve', 'reject']) {
+    const request = v7();
+    const body = borrowerCommand(
+      {
+        request_id: request,
+        first_name: 'Disposable',
+        last_name:
+          decision === 'approve' ? 'LenderBorrower' : 'DeclinedBorrower',
+        enrollment_date: start,
+      },
+      office,
+    );
+    const submitted = await maker.client.request(
+      'POST',
+      'clients',
+      body,
+      request,
+    );
+    assert(submitted.commandId);
+    assert.equal(
+      submitted.resourceId ?? null,
+      null,
+      'No borrower created before independent approval',
+    );
+    const waiting = await checker.client.request(
+      'GET',
+      'makercheckers?includeJson=true',
+    );
+    const audit = waiting.find((entry) => entry.id === submitted.commandId);
+    const receipt = {
+      request_id: request,
+      body_hash: createHash('sha256').update(canonical(body)).digest('hex'),
+    };
+    assert.deepEqual(borrowerReview(receipt, audit, office), {
+      first_name: body.firstname,
+      last_name: body.lastname,
+      enrollment_date: start,
+      review_hash: receipt.body_hash,
+    });
+    assert.equal(borrowerReview(receipt, audit, '99999'), null);
+    const outcome = await checker.client.request(
+      'POST',
+      `makercheckers/${submitted.commandId}?command=${decision}`,
+      {},
+      v7(),
+    );
+    if (decision === 'approve') {
+      const borrower = await checker.client.request(
+        'GET',
+        `clients/${outcome.resourceId}`,
+      );
+      assert.equal(borrower.externalId, body.externalId);
+      assert.equal(borrower.officeId, office);
+      assert.equal(borrower.active, true);
+    } else {
+      assert.equal(outcome.commandId, submitted.commandId);
+      const rejected = await checker.client.request(
+        'GET',
+        `clients?externalId=${body.externalId}&limit=1`,
+      );
+      assert.equal(rejected.pageItems.length, 0);
+    }
+  }
   stage = 'member lifecycle';
   const clientId = await execute('member.create', {
     officeId: office,

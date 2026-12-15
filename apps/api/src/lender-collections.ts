@@ -227,13 +227,87 @@ export async function readLenderCollections(
   return { office, currency, as_of, total: decimal(balance), rows };
 }
 
-type Authorise = (
+export type Authorise = (
   request: FastifyRequest,
   reply: FastifyReply,
 ) => Promise<{
   context: { person_id: string };
   tokens: { access_token: string };
 }>;
+
+export async function lenderStaff(
+  backend: Backend,
+  config: ApiConfig,
+  user: Awaited<ReturnType<Authorise>>,
+  org: string,
+) {
+  const binding = object(
+    await backend.rpc(
+      'lender_context',
+      { p_org: org },
+      user.tokens.access_token,
+      true,
+    ),
+  );
+  const endpoint =
+    config.fineractInstances?.[textField(binding, 'instance_key')];
+  if (!endpoint) throw new ApiError(503, 'FINERACT_NOT_CONFIGURED');
+  if (
+    createHash('sha256').update(new URL(endpoint.url).href).digest('hex') !==
+    binding['endpoint_hash']
+  )
+    throw new ApiError(409, 'FINERACT_CONNECTION_CHANGED');
+  const version = textField(binding, 'version');
+  const userId = nativeId(binding['fineract_user_id']);
+  const assignment = object(binding['assignment']);
+  if (
+    assignment['person_id'] !== user.context.person_id ||
+    assignment['version'] !== version ||
+    assignment['user_id'] !== userId ||
+    assignment['username'] !== binding['username']
+  )
+    throw new ApiError(403, 'SACCO_MANAGED_IDENTITY_CHANGED');
+  const credentials = openFineract(
+    textField(binding, 'credential'),
+    config.cookieKey,
+    user.context.person_id,
+    org,
+    version,
+    userId,
+  );
+  if (credentials.username !== assignment['username'])
+    throw new ApiError(403, 'FINERACT_INDIVIDUAL_STAFF_REQUIRED');
+  const client = new Fineract(
+    endpoint,
+    textField(binding, 'tenant_id'),
+    credentials,
+  );
+  const auth = object(
+    await client.request('POST', 'authentication', credentials),
+  );
+  const verified = verifyManagedReconnect(auth, assignment);
+  const permissions = auth['permissions'];
+  if (
+    verified.user !== userId ||
+    auth['userId'] !== userId ||
+    auth['authenticated'] !== true ||
+    !Array.isArray(permissions) ||
+    !permissions.every((value): value is string => typeof value === 'string') ||
+    permissions.includes('ALL_FUNCTIONS')
+  )
+    throw new ApiError(403, 'FINERACT_INDIVIDUAL_STAFF_REQUIRED');
+  return {
+    client,
+    userId,
+    version,
+    office: nativeId(assignment['office']),
+    username: credentials.username,
+    currency: textField(binding, 'currency'),
+    permissions,
+    roles: assignment['roles'] as string[],
+    localTest: endpoint.localTest,
+  };
+}
 
 export function registerLenderCollections(
   app: FastifyInstance,
@@ -297,71 +371,14 @@ export function registerLenderCollections(
       const user = await authorise(request, reply);
       if (!backend || !config) throw new ApiError(503, 'AUTH_NOT_CONFIGURED');
       const org = request.params.id;
-      const binding = object(
-        await backend.rpc(
-          'lender_context',
-          { p_org: org },
-          user.tokens.access_token,
-          true,
-        ),
-      );
-      const endpoint =
-        config.fineractInstances?.[textField(binding, 'instance_key')];
-      if (!endpoint) throw new ApiError(503, 'FINERACT_NOT_CONFIGURED');
-      if (
-        createHash('sha256')
-          .update(new URL(endpoint.url).href)
-          .digest('hex') !== binding['endpoint_hash']
-      )
-        throw new ApiError(409, 'FINERACT_CONNECTION_CHANGED');
-      const version = textField(binding, 'version');
-      const userId = nativeId(binding['fineract_user_id']);
-      const assignment = object(binding['assignment']);
-      if (
-        assignment['person_id'] !== user.context.person_id ||
-        assignment['version'] !== version ||
-        assignment['user_id'] !== userId ||
-        assignment['username'] !== binding['username']
-      )
-        throw new ApiError(403, 'SACCO_MANAGED_IDENTITY_CHANGED');
-      const credentials = openFineract(
-        textField(binding, 'credential'),
-        config.cookieKey,
-        user.context.person_id,
+      const { client, office, currency, permissions } = await lenderStaff(
+        backend,
+        config,
+        user,
         org,
-        version,
-        userId,
       );
-      if (credentials.username !== assignment['username'])
-        throw new ApiError(403, 'FINERACT_INDIVIDUAL_STAFF_REQUIRED');
-      const client = new Fineract(
-        endpoint,
-        textField(binding, 'tenant_id'),
-        credentials,
-      );
-      const auth = object(
-        await client.request('POST', 'authentication', credentials),
-      );
-      const verified = verifyManagedReconnect(auth, assignment);
-      const permissions = auth['permissions'];
-      if (
-        verified.user !== userId ||
-        auth['userId'] !== userId ||
-        auth['authenticated'] !== true ||
-        !Array.isArray(permissions) ||
-        !permissions.every(
-          (value): value is string => typeof value === 'string',
-        ) ||
-        permissions.includes('ALL_FUNCTIONS')
-      )
-        throw new ApiError(403, 'FINERACT_INDIVIDUAL_STAFF_REQUIRED');
       reply.header('Cache-Control', 'no-store');
-      return readLenderCollections(
-        client,
-        nativeId(assignment['office']),
-        textField(binding, 'currency'),
-        permissions,
-      );
+      return readLenderCollections(client, office, currency, permissions);
     },
   );
 }

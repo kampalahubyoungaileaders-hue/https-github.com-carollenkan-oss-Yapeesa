@@ -5,6 +5,7 @@ import {
   type LenderCollections,
   type LenderList,
 } from '@yapesa/api-client';
+import LenderBorrowers from './LenderBorrowers';
 import './sacco.css';
 
 function money(value: string) {
@@ -25,9 +26,10 @@ export default function LenderWorkspace({
   const [data, setData] = useState<LenderCollections | null>(null);
   const [error, setError] = useState('');
   const [revision, refresh] = useState(0);
+  const [borrowers, setBorrowers] = useState(false);
   const institution = choices.find((choice) => choice.id === selected);
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || borrowers) return;
     let live = true;
     void api
       .lenderCollections(selected)
@@ -46,7 +48,7 @@ export default function LenderWorkspace({
     return () => {
       live = false;
     };
-  }, [selected, revision]);
+  }, [selected, revision, borrowers]);
 
   return (
     <main className="sacco-workspace">
@@ -76,67 +78,91 @@ export default function LenderWorkspace({
           ))}
         </select>
       </label>
-      <button
-        type="button"
-        className="button secondary"
-        onClick={() => {
-          setData(null);
-          setError('');
-          refresh((value) => value + 1);
-        }}
-      >
-        Refresh collections
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {!error && !data && <p role="status">Loading collections…</p>}
-      {data && (
-        <section aria-label="Unpaid instalments">
-          <h2>Unpaid instalments</h2>
-          <p>
-            {institution?.name} · Office {data.office}
-            {data.as_of ? ` · ${data.as_of}` : ''}
-          </p>
-          <p>
-            <strong>
-              {data.currency} {money(data.total)}
-            </strong>{' '}
-            due across {data.rows.length} instalments
-          </p>
-          {data.rows.length > 0 && (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Loan account</th>
-                    <th scope="col">Member ref.</th>
-                    <th scope="col">Due date</th>
-                    <th scope="col">Principal</th>
-                    <th scope="col">Interest</th>
-                    <th scope="col">Fees</th>
-                    <th scope="col">Penalties</th>
-                    <th scope="col">Total due</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((row, index) => (
-                    <tr key={`${row.loan}/${row.due}/${index}`}>
-                      <th scope="row">{row.account}</th>
-                      <td>{row.member}</td>
-                      <td>
-                        {row.due} {row.overdue && <small>Overdue</small>}
-                      </td>
-                      <td>{money(row.principal)}</td>
-                      <td>{money(row.interest)}</td>
-                      <td>{money(row.fees)}</td>
-                      <td>{money(row.penalties)}</td>
-                      <td>{money(row.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <nav aria-label="Lender workspace">
+        <button
+          type="button"
+          className="button secondary"
+          aria-pressed={!borrowers}
+          onClick={() => setBorrowers(false)}
+        >
+          Collections
+        </button>
+        <button
+          type="button"
+          className="button secondary"
+          aria-pressed={borrowers}
+          onClick={() => setBorrowers(true)}
+        >
+          Borrowers
+        </button>
+      </nav>
+      {borrowers ? (
+        <LenderBorrowers key={selected} org={selected} />
+      ) : (
+        <>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              setData(null);
+              setError('');
+              refresh((value) => value + 1);
+            }}
+          >
+            Refresh collections
+          </button>
+          {error && <p role="alert">{error}</p>}
+          {!error && !data && <p role="status">Loading collections…</p>}
+          {data && (
+            <section aria-label="Unpaid instalments">
+              <h2>Unpaid instalments</h2>
+              <p>
+                {institution?.name} · Office {data.office}
+                {data.as_of ? ` · ${data.as_of}` : ''}
+              </p>
+              <p>
+                <strong>
+                  {data.currency} {money(data.total)}
+                </strong>{' '}
+                due across {data.rows.length} instalments
+              </p>
+              {data.rows.length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Loan account</th>
+                        <th scope="col">Member ref.</th>
+                        <th scope="col">Due date</th>
+                        <th scope="col">Principal</th>
+                        <th scope="col">Interest</th>
+                        <th scope="col">Fees</th>
+                        <th scope="col">Penalties</th>
+                        <th scope="col">Total due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.rows.map((row, index) => (
+                        <tr key={`${row.loan}/${row.due}/${index}`}>
+                          <th scope="row">{row.account}</th>
+                          <td>{row.member}</td>
+                          <td>
+                            {row.due} {row.overdue && <small>Overdue</small>}
+                          </td>
+                          <td>{money(row.principal)}</td>
+                          <td>{money(row.interest)}</td>
+                          <td>{money(row.fees)}</td>
+                          <td>{money(row.penalties)}</td>
+                          <td>{money(row.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           )}
-        </section>
+        </>
       )}
     </main>
   );

@@ -4,6 +4,10 @@ test('lender opens the office collections worklist and sees exact components', a
   page,
 }) => {
   const id = '00000000-0000-4000-8000-000000000021';
+  const enrollment = '00000000-0000-7000-8000-000000000024';
+  const reviewHash = 'a'.repeat(64);
+  let status = 'pending';
+  let submitted = false;
   await page.route('**/api/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/session')
@@ -26,6 +30,53 @@ test('lender opens the office collections worklist and sees exact components', a
       return route.fulfill({
         json: [{ id, name: 'Fixture lender', currency: 'UGX' }],
       });
+    if (path === `/api/lenders/${id}/borrowers`) {
+      if (route.request().method() === 'POST') {
+        const values = route.request().postDataJSON();
+        expect(values).toEqual({
+          request_id: expect.any(String),
+          first_name: 'Jane',
+          last_name: 'Borrower',
+          enrollment_date: '2026-11-03',
+        });
+        submitted = true;
+        return route.fulfill({
+          json: { id: values.request_id, status: 'pending', borrower_id: null },
+        });
+      }
+      return route.fulfill({
+        json: {
+          can_enroll: true,
+          enrollments: [
+            {
+              id: enrollment,
+              status,
+              borrower_id: status === 'approved' ? '29' : null,
+              recorded_at: '2026-11-03T08:00:00Z',
+              review:
+                status === 'pending'
+                  ? {
+                      first_name: 'Earlier',
+                      last_name: 'Applicant',
+                      enrollment_date: '2026-11-03',
+                      review_hash: reviewHash,
+                    }
+                  : null,
+            },
+          ],
+        },
+      });
+    }
+    if (path === `/api/lenders/${id}/borrowers/${enrollment}/review`) {
+      expect(route.request().postDataJSON()).toEqual({
+        action: 'approve',
+        review_hash: reviewHash,
+      });
+      status = 'approved';
+      return route.fulfill({
+        json: { id: enrollment, status, borrower_id: '29' },
+      });
+    }
     expect(path).toBe(`/api/lenders/${id}/collections`);
     expect(route.request().method()).toBe('GET');
     return route.fulfill({
@@ -59,4 +110,23 @@ test('lender opens the office collections worklist and sees exact components', a
   const row = page.getByRole('row').filter({ hasText: 'LN-01' });
   await expect(row.getByText('Overdue')).toBeVisible();
   await expect(row.getByText('5.25', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Borrowers', exact: true }).click();
+  await page.getByLabel('First name').fill('Jane');
+  await page.getByLabel('Last name').fill('Borrower');
+  await page.getByLabel('Enrollment date', { exact: true }).fill('2026-11-03');
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Awaiting independent review' }),
+  ).toBeVisible();
+  expect(submitted).toBe(true);
+  await expect(page.getByText('Earlier Applicant · 2026-11-03')).toBeVisible();
+  await page.getByRole('button', { name: 'Approve enrollment' }).click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'Borrower enrolled · Borrower 29' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Approve enrollment' }),
+  ).toHaveCount(0);
 });

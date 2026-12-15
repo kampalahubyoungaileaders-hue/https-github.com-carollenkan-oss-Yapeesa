@@ -3065,7 +3065,7 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     'An unverified reversal date must remain blocked',
   );
 });
-test('lender collections require managed lender membership and cannot use SACCO operations', async () => {
+test('lender collections and borrower admission require managed lender membership', async () => {
   if (!cookies.has(admin)) await login(admin);
   if (!cookies.has(manager)) await login(manager);
   if (!cookies.has(foreign)) await login(foreign);
@@ -3099,48 +3099,51 @@ test('lender collections require managed lender membership and cannot use SACCO 
     staff: '21',
     roles: ['loan_officer'],
   };
-  await ok(admin, `/api/admin/saccos/${org}/staff-sync`, job);
-  const lease = v7();
-  const claim = await rpc(
-    'sacco_staff_sync',
-    {
-      p_action: 'claim',
-      p_id: job.request_id,
-      p_lease: lease,
-      p_credential: 'X'.repeat(64),
-    },
-    admin,
-  );
-  assert.equal(claim.status, 200);
-  const metadata = claim.body as { version: string };
-  const credentials = {
-    username: `yp_${job.request_id.replaceAll('-', '')}`,
-    password: 'synthetic-native-lender-only',
-  };
-  assert.equal(
-    (
-      await rpc(
-        'sacco_staff_sync',
-        {
-          p_action: 'finish',
-          p_id: job.request_id,
-          p_lease: lease,
-          p_user: '71',
-          p_username: credentials.username,
-          p_link: sealFineract(
-            credentials,
-            config.cookieKey,
-            person,
-            org,
-            metadata.version,
-            '71',
-          ),
-        },
-        admin,
-      )
-    ).status,
-    200,
-  );
+  async function link(assignment: typeof job, nativeUser: string) {
+    await ok(admin, `/api/admin/saccos/${org}/staff-sync`, assignment);
+    const lease = v7();
+    const claim = await rpc(
+      'sacco_staff_sync',
+      {
+        p_action: 'claim',
+        p_id: assignment.request_id,
+        p_lease: lease,
+        p_credential: 'X'.repeat(64),
+      },
+      admin,
+    );
+    assert.equal(claim.status, 200);
+    const metadata = claim.body as { version: string };
+    const credentials = {
+      username: `yp_${assignment.request_id.replaceAll('-', '')}`,
+      password: 'synthetic-native-lender-only',
+    };
+    assert.equal(
+      (
+        await rpc(
+          'sacco_staff_sync',
+          {
+            p_action: 'finish',
+            p_id: assignment.request_id,
+            p_lease: lease,
+            p_user: nativeUser,
+            p_username: credentials.username,
+            p_link: sealFineract(
+              credentials,
+              config.cookieKey,
+              assignment.person,
+              org,
+              metadata.version,
+              nativeUser,
+            ),
+          },
+          admin,
+        )
+      ).status,
+      200,
+    );
+  }
+  await link(job, '71');
   const lending = await call(manager, 'GET', '/api/lenders');
   assert.deepEqual(lending.json(), [
     { id: org, name: body.name, currency: 'UGX' },
@@ -3162,6 +3165,97 @@ test('lender collections require managed lender membership and cannot use SACCO 
     (await rpc('lender_context', { p_org: org }, foreign)).status,
     403,
   );
+  const enrollment = v7();
+  const hash = 'a'.repeat(64);
+  const workflow = (
+    action: string,
+    native: string | null = null,
+    bodyHash = hash,
+    actor = manager,
+    gateway = true,
+  ) =>
+    rpc(
+      'lender_borrower_workflow',
+      {
+        p_org: org,
+        p_action: action,
+        p_request: enrollment,
+        p_hash: bodyHash,
+        p_native: native,
+      },
+      actor,
+      gateway,
+    );
+  assert.equal(
+    (await workflow('submit', null, hash, manager, false)).status,
+    403,
+  );
+  assert.equal((await workflow('submit', null, hash, foreign)).status, 403);
+  const parallel = await Promise.all([workflow('submit'), workflow('submit')]);
+  assert.deepEqual(
+    parallel.map((x) => (x.body as { status: string }).status).sort(),
+    ['claimed', 'submitting'],
+  );
+  assert.equal((await workflow('submit', null, 'b'.repeat(64))).status, 409);
+  const pendingBorrower = await workflow('submitted', '417');
+  assert.equal(pendingBorrower.status, 200);
+  assert.deepEqual(pendingBorrower.body, {
+    id: enrollment,
+    status: 'pending',
+    borrower_id: null,
+  });
+  assert.deepEqual((await workflow('submit')).body, pendingBorrower.body);
+  const visible = await workflow('list');
+  assert.equal(visible.status, 200);
+  assert.equal(
+    (visible.body as { request_id: string; can_review: boolean }[])[0]
+      ?.request_id,
+    enrollment,
+  );
+  assert.equal(
+    (visible.body as { can_review: boolean }[])[0]?.can_review,
+    false,
+  );
+  assert.equal((await workflow('approve')).status, 403);
+  assert.equal(
+    (await call(foreign, 'GET', `/api/lenders/${org}/borrowers`)).statusCode,
+    403,
+  );
+  const reviewer = (await call(teller, 'GET', '/api/session')).json().user
+    .person_id;
+  await link(
+    {
+      ...job,
+      request_id: v7(),
+      person: reviewer,
+      staff: '22',
+      roles: ['manager'],
+    },
+    '72',
+  );
+  const reviewItems = await workflow('list', null, hash, teller);
+  assert.equal(reviewItems.status, 200);
+  assert.equal(
+    (reviewItems.body as { can_review: boolean }[])[0]?.can_review,
+    true,
+  );
+  assert.equal(
+    (await workflow('approve', null, 'b'.repeat(64), teller)).status,
+    409,
+  );
+  assert.deepEqual((await workflow('approve', null, hash, teller)).body, {
+    status: 'claimed',
+  });
+  assert.deepEqual((await workflow('reject', null, hash, teller)).body, {
+    id: enrollment,
+    status: 'reviewing',
+    borrower_id: null,
+  });
+  assert.deepEqual((await workflow('approved', '418', hash, teller)).body, {
+    id: enrollment,
+    status: 'approved',
+    borrower_id: '418',
+  });
   await ok(admin, `/api/admin/saccos/${org}/staff-sync`, {
     ...job,
     request_id: v7(),
