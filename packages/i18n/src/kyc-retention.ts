@@ -1,0 +1,67 @@
+export const kycRetentionText = {
+  title: 'Identity records retention',
+  open: 'Open retention controls',
+  close: 'Close retention controls',
+  refresh: 'Refresh retention evidence',
+  help: 'Retention controls remove stored identity documents and profiles after client closure and the configured retention period. Audit references and decisions remain. This does not erase backup copies or downloaded files.',
+  error:
+    'Unable to complete this retention request. Refresh the evidence and check your access, policy, holds and client closure.',
+  policyTitle: 'Institution identity retention policy',
+  policyOpen: 'Configure identity retention policy',
+  policyClose: 'Close retention policy settings',
+  org: 'Policy institution',
+  load: 'Load retention policy',
+  reference: 'Approved policy reference',
+  days: 'Minimum retention days',
+  policyHelp:
+    'Enter the institution’s approved period. Retention starts at client closure or later identity capture/review, whichever is later. No default period is supplied.',
+  reason: 'Policy or case explanation',
+  reasonHelp:
+    'Use policy and case references. Do not include identity numbers or personal details in these notes.',
+  attest: 'I confirm that this is the institution’s approved retention policy.',
+  savePolicy: 'Save approved retention policy',
+  noPolicy: 'No retention policy is configured. Documents will be retained.',
+  currentPolicy: 'Current approved policy',
+  closed: 'Client closure date',
+  eligible: 'Earliest removal date',
+  activity: 'Latest identity capture or review',
+  documents: 'Stored documents',
+  profiles: 'Stored profiles',
+  activeClient:
+    'The institution must first close this client before requesting removal.',
+  holds: 'Retention holds',
+  held: 'An active hold blocks removal.',
+  unsettled:
+    'An institution record outcome is unresolved. Reconcile it before removal.',
+  hold: 'Place retention hold',
+  release: 'Release hold as a different manager',
+  noHolds: 'No retention holds recorded.',
+  released: 'Released hold',
+  activeHold: 'Active hold',
+  propose: 'Request stored identity removal',
+  proposalConfirm:
+    'I checked the policy and client closure and request removal of the displayed stored identity payloads.',
+  proposals: 'Removal requests',
+  review: 'Review exact removal request',
+  reviewNote: 'Removal review explanation',
+  reviewConfirm:
+    'I independently checked the approved policy, client closure, evidence, holds and backup handling and authorise removal of these stored payloads.',
+  approve: 'Approve stored payload removal',
+  reject: 'Reject removal request',
+  changed:
+    'This request is no longer eligible or its policy, identity, holds or evidence changed. Refresh and prepare a new request.',
+  statuses: {
+    awaiting_review: 'Awaiting independent removal review',
+    approved: 'Stored payload removal approved',
+    rejected: 'Removal request rejected',
+  },
+  saved: 'Retention request recorded.',
+  pending:
+    'The response was not confirmed. Retry the same request before starting another. Refresh the saved history before creating a replacement request.',
+  retry: 'Retry same retention request',
+  clear: 'Clear pending retention request',
+  metadata: 'Original documents, profiles, hashes and policy reference',
+  verified: 'Review hash',
+  removed: 'Stored payloads removed',
+  working: 'Working…',
+} as const;

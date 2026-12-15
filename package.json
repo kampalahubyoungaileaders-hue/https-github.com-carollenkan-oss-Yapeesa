@@ -15,7 +15,7 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "turbo run typecheck && tsc -p supabase/functions/tsconfig.json",
+    "typecheck": "turbo run typecheck && tsc -p supabase/functions/tsconfig.json && node --no-warnings scripts/check-integration-syntax.mjs",
     "test": "node --test tooling/*.test.mjs && pnpm test:sms && turbo run test",
     "test:sms": "node --import tsx --test supabase/functions/tests/*.test.ts",
     "build": "turbo run build",

@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "typecheck": "tsc -p tsconfig.json",
     "build": "vite build",
-    "test": "node --import tsx --test test/workspace.test.ts"
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@yapesa/i18n": "workspace:*",

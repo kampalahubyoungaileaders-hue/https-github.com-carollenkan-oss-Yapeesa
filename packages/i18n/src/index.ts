@@ -27,3 +27,19 @@ export function t(key: MessageKey, locale: Locale = 'en'): string {
   const messages = { en };
   return messages[locale][key];
 }
+export {
+  saccoText,
+  saccoFieldLabels,
+  saccoOperationLabels,
+  saccoResourceLabels,
+} from './sacco';
+export { saccoReconciliationText } from './sacco-reconciliation';
+export { saccoReportText } from './sacco-reports';
+export { saccoTellerText } from './sacco-teller';
+export { saccoBoardText } from './sacco-board';
+export { saccoStaffText } from './sacco-staff';
+export { memberText } from './sacco-member';
+
+export { kycText } from './kyc';
+
+export { kycRetentionText } from './kyc-retention';
