@@ -278,6 +278,7 @@ async function rehearseOpeningBalances(
   shareBridge,
   loanBridge,
   interestLoanBridge,
+  decliningLoanBridge,
 ) {
   const { operator, office, accounts } = plan;
   const contraId = resource(
@@ -300,15 +301,16 @@ async function rehearseOpeningBalances(
     currencyCode: terms.currencyCode,
     digits: 2,
     transactionDate: migrationCutoff,
-    controls: { debitMinor: '25000025', creditMinor: '25000025' },
+    controls: { debitMinor: '32500025', creditMinor: '32500025' },
     balances: [
       { source: 'CASH', debit: '100000.25', credit: '0' },
-      { source: 'CAPITAL', debit: '0', credit: '246180.00' },
+      { source: 'CAPITAL', debit: '0', credit: '321180.00' },
       { source: 'SAVINGS-OPENING', debit: '0', credit: '820.25' },
       { source: 'SHARES-OPENING', debit: '0', credit: '3000.00' },
       { source: 'LOANS', debit: '0', credit: '0' },
       { source: 'LOANS-OPENING', debit: '75000', credit: '0' },
       { source: 'INTEREST-LOANS-OPENING', debit: '75000', credit: '0' },
+      { source: 'DECLINING-LOANS-OPENING', debit: '75000', credit: '0' },
     ],
     mapping: [
       { source: 'CASH', glAccountId: accounts.cash, kind: 'ledger' },
@@ -320,6 +322,11 @@ async function rehearseOpeningBalances(
       {
         source: 'INTEREST-LOANS-OPENING',
         glAccountId: interestLoanBridge,
+        kind: 'ledger',
+      },
+      {
+        source: 'DECLINING-LOANS-OPENING',
+        glAccountId: decliningLoanBridge,
         kind: 'ledger',
       },
     ],
@@ -704,27 +711,28 @@ async function rehearseShareOpening(plan, bridgeId) {
   };
 }
 
-async function rehearseLoanOpening(plan, bridgeId, interest = false) {
+async function rehearseLoanOpening(plan, bridgeId, mode = 'principal') {
+  const interest = mode !== 'principal';
+  const declining = mode === 'declining';
   const { operator, office, accounts, checker, loanMaker } = plan;
   const before = await openingJournalRows(plan.client);
   const portfolioId = accounts.portfolio;
   const productId = resource(
     await native(operator, 'POST', 'loanproducts', {
       ...lenderProduct(
-        'flat',
+        declining ? 'declining' : 'flat',
         {
           ...terms,
           digitsAfterDecimal: '2',
           interestRatePerPeriod: interest ? '1' : '0',
           numberOfRepayments: '2',
           repaymentFrequencyType: interest ? '2' : '1',
+          amortizationType: declining ? '0' : terms.amortizationType,
         },
         { ...accounts, cash: bridgeId },
       ),
-      name: interest
-        ? 'Synthetic flat-interest loan migration'
-        : 'Synthetic principal-only loan migration',
-      shortName: interest ? 'YPLI' : 'YPLO',
+      name: `Synthetic ${mode} loan migration`,
+      shortName: { principal: 'YPLO', flat: 'YPLI', declining: 'YPLD' }[mode],
     }),
   );
   const origination = interest ? '2026-11-04' : migrationCutoff;
@@ -732,11 +740,11 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
     ? ['2026-12-04', '2026-12-07']
     : ['2026-11-09', '2026-11-10'];
   const expectedPrincipal = interest ? '7600000' : '7500000';
+  const secondInterestDue = declining ? '500' : '1000';
+  const expectedInterest = declining ? '50000' : '100000';
   const input = {
     tenant: plan.identifier,
-    namespace: interest
-      ? 'synthetic-interest-loan-opening'
-      : 'synthetic-loan-opening',
+    namespace: `synthetic-${mode}-loan-opening`,
     officeId: office,
     productId,
     bridgeId,
@@ -749,8 +757,9 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
       ? {
           interest: {
             rate: '1',
+            ...(declining ? { method: 'declining' } : {}),
             incomeAccountId: accounts.interest,
-            expectedOutstandingMinor: '100000',
+            expectedOutstandingMinor: expectedInterest,
           },
         }
       : {}),
@@ -761,7 +770,7 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
         disbursedOn: origination,
         principal: '100000',
         outstanding: interest ? '76000' : '75000',
-        ...(interest ? { interestOutstanding: '1000' } : {}),
+        ...(interest ? { interestOutstanding: secondInterestDue } : {}),
         payments: [
           {
             date: firstPayment,
@@ -788,7 +797,10 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
             due: '50000',
             outstanding: '50000',
             ...(interest
-              ? { interestDue: '1000', interestOutstanding: '1000' }
+              ? {
+                  interestDue: secondInterestDue,
+                  interestOutstanding: secondInterestDue,
+                }
               : {}),
           },
         ],
@@ -958,7 +970,7 @@ async function rehearseLoanOpening(plan, bridgeId, interest = false) {
       balance(accounts.interest) - balance(accounts.interest, before),
       -100000n,
     );
-    assert.equal(result.totalInterestOutstandingMinor, '100000');
+    assert.equal(result.totalInterestOutstandingMinor, expectedInterest);
   }
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
@@ -1338,12 +1350,22 @@ try {
       manualEntriesAllowed: true,
     }),
   );
+  const decliningLoanBridge = resource(
+    await native(plans[0].operator, 'POST', 'glaccounts', {
+      name: 'Synthetic declining-balance loan migration bridge',
+      glCode: 'YP122',
+      type: '1',
+      usage: '1',
+      manualEntriesAllowed: true,
+    }),
+  );
   const openingProof = await rehearseOpeningBalances(
     plans[0],
     bridge,
     shareBridge,
     loanBridge,
     interestLoanBridge,
+    decliningLoanBridge,
   );
   stage = 'reconcile member savings and native opening journals';
   const savingsOpeningProof = await rehearseSavingsOpening(plans[0], bridge);
@@ -1355,7 +1377,13 @@ try {
   const interestLoanProof = await rehearseLoanOpening(
     plans[0],
     interestLoanBridge,
-    true,
+    'flat',
+  );
+  stage = 'replay and reconcile the declining-balance loan book';
+  const decliningLoanProof = await rehearseLoanOpening(
+    plans[0],
+    decliningLoanBridge,
+    'declining',
   );
   assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
@@ -1380,6 +1408,7 @@ try {
       syntheticShareOpeningReconciled: shareOpeningProof,
       syntheticLoanOpeningReconciled: loanOpeningProof,
       syntheticInterestLoanOpeningReconciled: interestLoanProof,
+      syntheticDecliningLoanOpeningReconciled: decliningLoanProof,
       otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,

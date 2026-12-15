@@ -74,6 +74,9 @@ export function prepareLoanOpening(input: unknown) {
       digits,
     );
   const config = data.interest == null ? null : record(data.interest);
+  const method = config?.method;
+  if (method !== undefined && method !== 'flat' && method !== 'declining')
+    throw new Error('Invalid loan migration interest method');
   const interest = config
     ? {
         rate: fineractMinor(
@@ -84,6 +87,7 @@ export function prepareLoanOpening(input: unknown) {
           ),
           6,
         ),
+        ...(method === 'declining' ? { method } : {}),
         incomeAccountId: id(config.incomeAccountId),
         expectedOutstandingMinor: field(
           config.expectedOutstandingMinor,
@@ -98,7 +102,7 @@ export function prepareLoanOpening(input: unknown) {
       [bridgeId, portfolioId].includes(interest.incomeAccountId))
   )
     throw new Error(
-      'Interest-bearing loan migration requires a positive flat rate and distinct income account',
+      'Interest-bearing loan migration requires a positive rate and distinct income account',
     );
   function interestAmount(value: unknown) {
     if (interest) return amount(value);
@@ -412,7 +416,10 @@ export async function importLoanOpening(
     record(mappings.loanPortfolioAccount).id !== plan.portfolioId ||
     minor(product.interestRatePerPeriod, 6) !== (plan.interest?.rate ?? '0') ||
     (plan.interest &&
-      (record(product.interestType).id !== '1' ||
+      (record(product.interestType).id !==
+        (plan.interest.method === 'declining' ? '0' : '1') ||
+        (plan.interest.method === 'declining' &&
+          record(product.amortizationType).id !== '0') ||
         record(mappings.interestOnLoanAccount).id !==
           plan.interest.incomeAccountId)) ||
     product.isInterestRecalculationEnabled === true ||

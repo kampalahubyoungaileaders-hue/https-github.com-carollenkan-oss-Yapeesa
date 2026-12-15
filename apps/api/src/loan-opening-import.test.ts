@@ -152,6 +152,25 @@ test('reconciles principal and interest separately and derives an exact bridge t
     prepareLoanOpening(base).rows[0]?.externalId,
   );
   assert.notEqual(checked.fingerprint, prepareLoanOpening(base).fingerprint);
+  const explicitFlat = prepareLoanOpening({
+    ...input,
+    interest: { ...interest, method: 'flat' },
+  });
+  const declining = prepareLoanOpening({
+    ...input,
+    interest: { ...interest, method: 'declining' },
+  });
+  assert.equal(explicitFlat.fingerprint, checked.fingerprint);
+  assert.notEqual(declining.fingerprint, checked.fingerprint);
+  assert.equal(declining.rows[0]?.externalId, checked.rows[0]?.externalId);
+  assert.throws(
+    () =>
+      prepareLoanOpening({
+        ...input,
+        interest: { ...interest, method: 'recalculating' },
+      }),
+    /Invalid loan migration interest method/,
+  );
   assert.throws(
     () =>
       prepareLoanOpening({

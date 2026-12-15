@@ -169,15 +169,19 @@ with durable review and interrupted-batch recovery remains required.
 
 The loan importer accepts active, individually held loans with one
 disbursement on a reviewed fee-free cash product. Supported products are
-principal-only and fixed flat-interest loans without interest recalculation.
+principal-only, flat interest, and declining balance with equal principal
+instalments. Both interest methods require fixed schedules without interest
+recalculation.
 For each active borrower, supply a stable source loan reference, the original
 disbursement date and amount, dated repayments in source order and the source
-schedule with amounts due and outstanding for every instalment. For flat
-interest, supply the approved rate and income account, as well as each
+schedule with amounts due and outstanding for every instalment. For an
+interest-bearing loan, supply the approved rate and income account, as well as each
 repayment's interest portion and each instalment's due and outstanding
 interest. The batch must match separately reviewed principal and interest
-controls. A regenerated native quote must match the source instalment dates
-and amounts before the importer requests any loan creation.
+controls. Set the interest method to `declining` for a declining-balance
+product. The default is `flat`, which preserves fingerprints for existing
+flat-interest batches. A regenerated native quote must match the source
+instalment dates and amounts before the importer requests any loan creation.
 
 Separate native staff identities submit and approve each write. The importer
 reads back the native loan, dated transactions, outstanding principal and
@@ -200,8 +204,9 @@ corresponding income credit from the initial ledger allocation when it
 represents the same receipts. Reconcile that allocation against the reviewed
 source trial balance before cutover.
 
-Declining-balance and recalculating loans, charges, restructuring, write-offs,
-overpayments and multiple disbursements require additional migration evidence.
+Declining-balance loans with equal total payments, interest recalculation,
+charges, restructuring, write-offs, overpayments and multiple disbursements
+require additional migration evidence.
 Live operation requires approved institution records, verified normal accounting
 mappings after cutover and a hosted worker with exclusive cutover controls.
 
