@@ -1,11 +1,6 @@
 import { ApiError, textField } from './backend.js';
 import { fineractMinor, type Fineract } from './fineract.js';
-import {
-  loanActions,
-  loanCurrency,
-  loanHash,
-  nativeLoanId,
-} from './lender-loan-native.js';
+import { loanCurrency, loanHash, nativeLoanId } from './lender-loan-native.js';
 import { saccoOperations } from './sacco-catalog.js';
 import {
   cashCustodyReport,
@@ -20,7 +15,6 @@ import {
 
 type Request = Fineract['request'];
 type RecordData = Record<string, unknown>;
-type CashOperation = 'disburse' | 'repay';
 type CashDrawer = Extract<DrawerObservation, { status: 'observed' }>;
 type Staff = {
   office: string;
@@ -57,42 +51,20 @@ function currentBusinessDay(timeZone: string) {
     .join('-');
 }
 
-export function cashLoanAmount(
-  kind: CashOperation,
-  body: RecordData,
-  loan: RecordData,
-  currency: string,
-) {
-  const digits = loanCurrency(loan, currency);
-  if (kind === 'repay') return textField(body, 'transactionAmount');
-  const amount = textField(loan, 'approvedPrincipal');
-  if (
-    minor(amount, digits) <= 0n ||
-    minor(textField(loan, 'netDisbursalAmount'), digits) !==
-      minor(amount, digits)
-  )
-    throw new ApiError(409, 'LENDER_CASH_DISBURSEMENT_NET_CHANGED');
-  return amount;
-}
-
 export async function prepareLoanCash(
   read: Request,
   staff: Staff,
-  kind: CashOperation,
   body: RecordData,
   loan: RecordData,
   original?: RecordData,
 ) {
   if (!canHandleLenderCash(staff.permissions))
     throw new ApiError(409, 'LENDER_CASH_REPORTS_REQUIRED');
-  const day = textField(
-    body,
-    kind === 'disburse' ? 'actualDisbursementDate' : 'transactionDate',
-  );
+  const day = textField(body, 'transactionDate');
   if (day !== currentBusinessDay(staff.timeZone))
     throw new ApiError(409, 'LENDER_CASH_CURRENT_DAY_REQUIRED');
 
-  const operation = saccoOperations.find((item) => item.id === `loan.${kind}`)!;
+  const operation = saccoOperations.find((item) => item.id === 'loan.repay')!;
   const nativeRead = (path: string) => read('GET', path);
   const drawerFor = (employee: string) =>
     observeDrawer(
@@ -117,12 +89,11 @@ export async function prepareLoanCash(
   )
     throw new ApiError(409, 'LENDER_CASH_DRAWER_CHANGED');
   await requireCashCustodyReport(read, staff.permissions);
-  const amount = cashLoanAmount(kind, body, loan, staff.currency);
+  const amount = textField(body, 'transactionAmount');
   const digits = loanCurrency(loan, staff.currency);
-  // The native engine checks cash at submission and again as the approving
-  // cashier. The original maker remains the physical custody reference.
+  // Verify the same-day balance report and assignment before using a drawer.
   for (const drawer of maker.cashier === own.cashier ? [maker] : [maker, own]) {
-    const report = await readCashierCash(
+    await readCashierCash(
       nativeRead,
       staff.permissions,
       drawer.teller,
@@ -130,11 +101,6 @@ export async function prepareLoanCash(
       staff.currency,
       '0',
     );
-    if (
-      kind === 'disburse' &&
-      minor(report.netCash!, digits) < minor(amount, digits)
-    )
-      throw new ApiError(409, 'LENDER_CASH_INSUFFICIENT');
   }
   return { drawer: maker, amount, digits };
 }
@@ -143,7 +109,6 @@ export async function confirmLoanCash(
   read: Request,
   staff: Staff,
   cash: { drawer: CashDrawer; amount: string; digits: number },
-  kind: CashOperation,
   loan: string,
   command: string,
   maker: string,
@@ -167,7 +132,7 @@ export async function confirmLoanCash(
     evidence.audit !== command ||
     evidence.maker !== maker ||
     evidence.checker !== staff.userId ||
-    evidence.action !== loanActions[kind].audit ||
+    evidence.action !== 'REPAYMENT' ||
     minor(evidence.amount, cash.digits) !== minor(cash.amount, cash.digits)
   )
     throw new ApiError(409, 'LENDER_CASH_CUSTODY_UNVERIFIED');

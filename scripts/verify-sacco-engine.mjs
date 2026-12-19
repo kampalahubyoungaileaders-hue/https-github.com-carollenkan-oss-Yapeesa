@@ -3337,7 +3337,7 @@ try {
     const administrator = (await ok('root', 'GET', '/api/session')).user
       .person_id;
     await lenderDb.query(
-      "insert into public.organisation(id,name,type,country_code,currency,time_zone) values($1,'Disposable lender lending workflow','lender','UG','UGX','Africa/Kampala')",
+      "insert into public.organisation(id,name,type,country_code,currency,time_zone) values($1,'Disposable lender lending workflow','lender','UG','UGX','UTC')",
       [lender],
     );
     const {
@@ -3426,7 +3426,7 @@ try {
         },
       ],
       ['approve', { date: today }],
-      ['disburse', { date: today, payment: paymentMethod }],
+      ['disburse', { date: today, payment: bankPayment }],
       ['repay', { date: today, amount: '101000', payment: paymentMethod }],
     ]) {
       stage = `Yapesa lender ${cash ? 'cash' : 'bank'} loan ${operation}`;
@@ -3437,6 +3437,17 @@ try {
         ...values,
       };
       if (cash && operation === 'disburse') {
+        const unavailable = await call('maker', 'POST', path, {
+          ...body,
+          payment: paymentTypeId,
+        });
+        assert.equal(unavailable.statusCode, 409);
+        assert.equal(
+          unavailable.json().error,
+          'LENDER_CASH_DISBURSEMENT_UNAVAILABLE',
+        );
+      }
+      if (cash && operation === 'repay') {
         const backdated = await call('maker', 'POST', path, {
           ...body,
           date: closingDay,
@@ -3467,7 +3478,7 @@ try {
       const result = await ok('checker', 'POST', reviewPath, decision);
       assert.equal(result.status, 'posted', stage);
       assert(result.resource_id);
-      if (cash && ['repay', 'disburse'].includes(operation)) {
+      if (cash && operation === 'repay') {
         assert.equal(
           result.cashier,
           cashierId,
@@ -3484,22 +3495,6 @@ try {
     assert.equal(lenderLoan.active, false);
   }
   await exerciseLenderLoan(bankPayment, false);
-  stage = 'fund both disposable lender cashier assignments';
-  for (const drawer of [cashierId, otherCashierId]) {
-    await native(
-      root,
-      'POST',
-      `tellers/${tellerId}/cashiers/${drawer}/allocate`,
-      {
-        currencyCode: 'UGX',
-        txnDate: today,
-        txnAmount: '200000',
-        txnNote: 'Disposable lender cash proof',
-        ...apiDate,
-      },
-      v7(),
-    );
-  }
   await exerciseLenderLoan(paymentTypeId, true);
   console.log(
     JSON.stringify({
@@ -3527,7 +3522,7 @@ try {
       repeatedDividendJobDidNotDuplicateCredit: true,
       nativeLoanLifecycleVerified: true,
       lenderLoanApplicationThroughFirstRepaymentVerified: true,
-      lenderCashDisbursementAndRepaymentCustodyVerified: true,
+      lenderCashRepaymentCustodyVerified: true,
       loanInterestAndSettlementMatched: true,
       loanRepaymentReplayPrevented: true,
       nativeJournalsBalanced: true,

@@ -112,7 +112,7 @@ begin
    raise exception 'Active branch borrower required' using errcode='42501';
   end if;
   if p_cash is not null and (
-    p_kind not in ('disburse','repay') or jsonb_typeof(p_cash) is distinct from 'object'
+    p_kind<>'repay' or jsonb_typeof(p_cash) is distinct from 'object'
     or not (p_cash ?& array['status','teller','cashier','office','staff','day','start','end'])
     or p_cash->>'status' is distinct from 'observed'
     or p_cash->>'office' is distinct from office_id

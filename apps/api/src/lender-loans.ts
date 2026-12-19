@@ -316,7 +316,7 @@ export function registerLenderLoans(
         can_disburse:
           manager &&
           staff.permissions.includes('DISBURSE_LOAN') &&
-          !!payments.length,
+          payments.some(({ cash }) => !cash),
         can_repay:
           manager &&
           staff.permissions.includes('REPAYMENT_LOAN') &&
@@ -473,13 +473,15 @@ export function registerLenderLoans(
       if (target) requireLoanStage(kind, target.data);
       if (kind === 'repay' && target)
         checkRepaymentLimit(body, target.data, staff.currency);
+      const cashMethod = input.payment
+        ? await isCashPayment(read, staff.permissions, input.payment)
+        : false;
+      if (cashMethod && kind === 'disburse')
+        throw new ApiError(409, 'LENDER_CASH_DISBURSEMENT_UNAVAILABLE');
       const cash =
-        target &&
-        (kind === 'disburse' || kind === 'repay') &&
-        (await isCashPayment(read, staff.permissions, input.payment))
-          ? await prepareLoanCash(read, staff, kind, body, target.data)
+        cashMethod && target && kind === 'repay'
+          ? await prepareLoanCash(read, staff, body, target.data)
           : null;
-      if (cash && kind === 'disburse') body['transactionAmount'] = cash.amount;
       await requireLoanChecker(read, kind);
       const hash = loanHash(body);
       const claim = object(
@@ -607,22 +609,16 @@ export function registerLenderLoans(
           );
           if (cashMethod !== (entry['drawer'] != null))
             throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
-          if (cashMethod) {
+          if (cashMethod && kind === 'disburse')
+            throw new ApiError(409, 'LENDER_CASH_DISBURSEMENT_UNAVAILABLE');
+          if (cashMethod)
             cash = await prepareLoanCash(
               read,
               staff,
-              kind,
               body,
               target.data,
               object(entry['drawer']),
             );
-            if (
-              kind === 'disburse' &&
-              fineractMinor(cash.amount, cash.digits) !==
-                fineractMinor(textField(body, 'transactionAmount'), cash.digits)
-            )
-              throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
-          }
         }
         if (target) requireLoanStage(kind, target.data);
         if (kind === 'repay' && target)
@@ -678,21 +674,17 @@ export function registerLenderLoans(
               if (object(after['status'])[state] !== true)
                 throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
             }
-            const custody =
-              cash && (kind === 'disburse' || kind === 'repay')
-                ? await confirmLoanCash(
-                    read,
-                    staff,
-                    cash,
-                    kind,
-                    loan,
-                    command,
-                    nativeLoanId(entry['native_maker']),
-                    kind === 'repay'
-                      ? resource
-                      : nativeLoanId(result['subResourceId']),
-                  )
-                : null;
+            const custody = cash
+              ? await confirmLoanCash(
+                  read,
+                  staff,
+                  cash,
+                  loan,
+                  command,
+                  nativeLoanId(entry['native_maker']),
+                  resource,
+                )
+              : null;
             return { resource_id: kind === 'repay' ? resource : loan, custody };
           } catch {
             throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');

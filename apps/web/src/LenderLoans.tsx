@@ -37,21 +37,20 @@ function errorMessage(error: unknown) {
     if (error.code === 'LENDER_PAYMENT_METHOD_REQUIRED')
       return 'Select a configured payment method.';
     if (error.code === 'LENDER_CASH_CURRENT_DAY_REQUIRED')
-      return 'Use today’s branch date for cash disbursements and repayments.';
+      return 'Use today’s branch date for cash repayments.';
     if (error.code === 'LENDER_CASH_DRAWER_REQUIRED')
       return 'Cash requires a full-day drawer assigned to your staff account.';
     if (error.code === 'LENDER_CASH_DRAWER_CHANGED')
       return 'The original drawer has changed, or the reviewer needs a different drawer.';
-    if (error.code === 'LENDER_CASH_INSUFFICIENT')
-      return 'A drawer does not have enough cash for this disbursement.';
+    if (error.code === 'LENDER_CASH_DISBURSEMENT_UNAVAILABLE')
+      return 'Select a non-cash method for disbursement. Cash is available for repayments.';
     if (
       error.code === 'LENDER_CASH_REPORTS_REQUIRED' ||
       error.code.startsWith('SACCO_CASH_CUSTODY_REPORT') ||
       error.code === 'SACCO_TELLER_REPORT_REQUIRED'
     )
       return 'The verified drawer and custody reports must be configured for cash posting.';
-    if (error.code === 'LENDER_CASH_DISBURSEMENT_NET_CHANGED')
-      return 'This cash loan must have a payout equal to its approved principal.';
+
     if (error.code === 'LENDER_REPAYMENT_EXCEEDS_BALANCE')
       return 'The repayment exceeds the current balance.';
     if (
@@ -313,10 +312,14 @@ export default function LenderLoans({ org }: { org: string }) {
               Another action for this loan is awaiting confirmation or review.
             </p>
           )}
-          {stage && view?.payments.length === 0 && (
+          {stage === 'approve' && view?.payments.every((item) => item.cash) && (
             <p>
-              A configured payment method is required to record disbursements
-              and repayments.
+              A configured non-cash method is required to record a disbursement.
+            </p>
+          )}
+          {stage === 'disburse' && view?.payments.length === 0 && (
+            <p>
+              A configured payment method is required to record a repayment.
             </p>
           )}
           {next && (
@@ -343,12 +346,14 @@ export default function LenderLoans({ org }: { org: string }) {
                     Payment method
                     <select name="payment" required defaultValue="">
                       <option value="">Select a payment method</option>
-                      {view?.payments.map((row) => (
-                        <option key={row.id} value={row.id}>
-                          {row.name}
-                          {row.cash ? ' · Cash drawer' : ''}
-                        </option>
-                      ))}
+                      {view?.payments
+                        .filter((row) => next === 'repay' || !row.cash)
+                        .map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.name}
+                            {row.cash ? ' · Cash drawer' : ''}
+                          </option>
+                        ))}
                     </select>
                   </label>
                 )}
