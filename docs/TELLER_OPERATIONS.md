@@ -165,3 +165,17 @@ clearing. The disposable native proof creates individual staff bindings, opens
 two assignments, checks independently approved allocations/returns and replay
 protection, and denies another staff member's drawer. This remains synthetic
 development acceptance, not acceptance of customer cash counts.
+
+## Lender cash disbursement on PostgreSQL
+
+The local Compose stack builds a Fineract 1.12.0 image with a corrected
+cashier time comparison. The base engine and database migrations come from the
+pinned release. The image replaces one class from the branch module and retains
+Fineract's cashier balance validation.
+
+Set `cashDisbursement: true` on the matching server-side `FINERACT_INSTANCES`
+entry once that endpoint runs the verified image. Staff need separate dated
+drawers and the verified drawer and custody reports. Cash disbursement requires
+enough cash in the original and approving drawers. The gateway records a posted
+cash payout only after matching the native transaction to the original maker,
+drawer, approved amount and separate reviewer.

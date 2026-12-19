@@ -308,6 +308,7 @@ export async function lenderStaff(
     permissions,
     roles: assignment['roles'] as string[],
     localTest: endpoint.localTest,
+    cashDisbursement: endpoint.cashDisbursement === true,
   };
 }
 

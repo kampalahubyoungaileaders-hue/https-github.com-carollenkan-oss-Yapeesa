@@ -18,7 +18,7 @@ export async function infrastructure(action) {
   if (action === 'up') {
     await run('docker', [...compose, 'config', '--quiet']);
     await run('pnpm', ['exec', 'supabase', 'start']);
-    await run('docker', [...compose, 'up', '-d']);
+    await run('docker', [...compose, 'up', '-d', '--build']);
   } else if (action === 'down') {
     await run('docker', [...compose, 'down']);
     await run('pnpm', ['exec', 'supabase', 'stop']);

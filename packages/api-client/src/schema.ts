@@ -9450,6 +9450,7 @@ export interface paths {
               can_apply: boolean;
               can_approve: boolean;
               can_disburse: boolean;
+              can_disburse_cash: boolean;
               can_repay: boolean;
               commands: {
                 /** Format: uuid */

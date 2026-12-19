@@ -72,7 +72,10 @@ const bootstrap = {
 };
 const root = new Fineract(endpoint, 'default', bootstrap),
   prefix = `yp_sc_${randomBytes(5).toString('hex')}`;
-config.fineractInstances = { local_sacco: endpoint, local_lender: endpoint };
+config.fineractInstances = {
+  local_sacco: endpoint,
+  local_lender: { ...endpoint, cashDisbursement: true },
+};
 config.fineractProvisioners = {
   local_sacco: { default: bootstrap },
   local_lender: { default: bootstrap },
@@ -3426,7 +3429,7 @@ try {
         },
       ],
       ['approve', { date: today }],
-      ['disburse', { date: today, payment: bankPayment }],
+      ['disburse', { date: today, payment: paymentMethod }],
       ['repay', { date: today, amount: '101000', payment: paymentMethod }],
     ]) {
       stage = `Yapesa lender ${cash ? 'cash' : 'bank'} loan ${operation}`;
@@ -3437,15 +3440,24 @@ try {
         ...values,
       };
       if (cash && operation === 'disburse') {
-        const unavailable = await call('maker', 'POST', path, {
-          ...body,
-          payment: paymentTypeId,
-        });
-        assert.equal(unavailable.statusCode, 409);
-        assert.equal(
-          unavailable.json().error,
-          'LENDER_CASH_DISBURSEMENT_UNAVAILABLE',
-        );
+        const denied = await call('maker', 'POST', path, body);
+        assert.equal(denied.statusCode, 409, denied.body);
+        assert.equal(denied.json().error, 'LENDER_CASH_INSUFFICIENT');
+        for (const drawer of [cashierId, otherCashierId]) {
+          await native(
+            root,
+            'POST',
+            `tellers/${tellerId}/cashiers/${drawer}/allocate`,
+            {
+              currencyCode: 'UGX',
+              txnDate: today,
+              txnAmount: '200000',
+              txnNote: 'Disposable lender payout proof',
+              ...apiDate,
+            },
+            v7(),
+          );
+        }
       }
       if (cash && operation === 'repay') {
         const backdated = await call('maker', 'POST', path, {
@@ -3478,7 +3490,7 @@ try {
       const result = await ok('checker', 'POST', reviewPath, decision);
       assert.equal(result.status, 'posted', stage);
       assert(result.resource_id);
-      if (cash && operation === 'repay') {
+      if (cash && (operation === 'disburse' || operation === 'repay')) {
         assert.equal(
           result.cashier,
           cashierId,
@@ -3523,6 +3535,7 @@ try {
       nativeLoanLifecycleVerified: true,
       lenderLoanApplicationThroughFirstRepaymentVerified: true,
       lenderCashRepaymentCustodyVerified: true,
+      lenderCashDisbursementCustodyVerified: true,
       loanInterestAndSettlementMatched: true,
       loanRepaymentReplayPrevented: true,
       nativeJournalsBalanced: true,

@@ -1,3 +1,9 @@
+export type FineractInstance = {
+  url: string;
+  localTest?: boolean;
+  cashDisbursement?: boolean;
+};
+
 export interface ApiConfig {
   supabaseUrl: string;
   publishableKey: string;
@@ -14,7 +20,7 @@ export interface ApiConfig {
     string,
     Record<string, { username: string; password: string }>
   >;
-  fineractInstances?: Record<string, { url: string; localTest?: boolean }>;
+  fineractInstances?: Record<string, FineractInstance>;
 }
 export function readConfig(): ApiConfig | undefined {
   const env = process.env;
@@ -72,7 +78,7 @@ export function readConfig(): ApiConfig | undefined {
         typeof item.url !== 'string'
       )
         throw new Error('Invalid Fineract instance');
-      const endpoint = item as { url: string; localTest?: boolean };
+      const endpoint = item as FineractInstance;
       if (endpoint.localTest && env['NODE_ENV'] === 'production')
         throw new Error(
           'Local Fineract test bypass is forbidden in production',
@@ -90,6 +96,9 @@ export function readConfig(): ApiConfig | undefined {
       fineractInstances[id] = {
         url: base.href,
         ...(endpoint.localTest === true ? { localTest: true } : {}),
+        ...(endpoint.cashDisbursement === true
+          ? { cashDisbursement: true }
+          : {}),
       };
     }
   }

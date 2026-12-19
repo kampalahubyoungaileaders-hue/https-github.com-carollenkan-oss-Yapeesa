@@ -102,6 +102,7 @@ test('lender applies for a loan and sees the independently reviewed cash repayme
         can_apply: true,
         can_approve: true,
         can_disburse: true,
+        can_disburse_cash: true,
         can_repay: true,
         commands: [
           {

@@ -15800,6 +15800,7 @@
                     "can_apply",
                     "can_approve",
                     "can_disburse",
+                    "can_disburse_cash",
                     "can_repay",
                     "commands"
                   ],
@@ -15869,6 +15870,9 @@
                       "type": "boolean"
                     },
                     "can_disburse": {
+                      "type": "boolean"
+                    },
+                    "can_disburse_cash": {
                       "type": "boolean"
                     },
                     "can_repay": {
