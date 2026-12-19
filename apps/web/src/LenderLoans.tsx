@@ -34,6 +34,8 @@ function errorMessage(error: unknown) {
   if (error instanceof ClientError) {
     if (error.code === 'FINERACT_APPROVAL_CONTROLS_REQUIRED')
       return 'Independent approval must be enabled for this operation in Fineract.';
+    if (error.code === 'LENDER_NON_CASH_PAYMENT_REQUIRED')
+      return 'Select a configured non-cash payment method.';
     if (error.code === 'LENDER_REPAYMENT_EXCEEDS_BALANCE')
       return 'The repayment exceeds the current balance.';
     if (
@@ -293,6 +295,12 @@ export default function LenderLoans({ org }: { org: string }) {
           {account?.blocked && (
             <p>
               Another action for this loan is awaiting confirmation or review.
+            </p>
+          )}
+          {stage && view?.payments.length === 0 && (
+            <p>
+              A configured non-cash payment method is required to record
+              disbursements and repayments.
             </p>
           )}
           {next && (

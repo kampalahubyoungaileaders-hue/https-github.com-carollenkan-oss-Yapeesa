@@ -64,6 +64,24 @@ function options(rows: unknown) {
     name: textField(row, 'name'),
   }));
 }
+async function nonCashPayments(read: Request) {
+  return options(
+    lenderRecords(await read('GET', 'paymenttypes')).filter(
+      (payment) => payment['isCashPayment'] === false,
+    ),
+  );
+}
+async function requireNonCashPayment(
+  read: Request,
+  permissions: string[],
+  payment: unknown,
+) {
+  if (
+    !permissions.includes('READ_PAYMENTTYPE') ||
+    !(await nonCashPayments(read)).some((option) => option.id === payment)
+  )
+    throw new ApiError(409, 'LENDER_NON_CASH_PAYMENT_REQUIRED');
+}
 async function readScopedLoan(
   read: Request,
   application: string,
@@ -249,7 +267,7 @@ export function registerLenderLoans(
       const [products, payments, queue] = await Promise.all([
         canApply ? read('GET', 'loanproducts').then(lenderRecords) : [],
         staff.permissions.includes('READ_PAYMENTTYPE')
-          ? read('GET', 'paymenttypes').then(options)
+          ? nonCashPayments(read)
           : [],
         commands.some(canReview)
           ? read('GET', 'makercheckers?includeJson=true').then(lenderRecords)
@@ -427,15 +445,8 @@ export function registerLenderLoans(
       if (target) requireLoanStage(kind, target.data);
       if (kind === 'repay' && target)
         checkRepaymentLimit(body, target.data, staff.currency);
-      if (input.payment) {
-        if (
-          !staff.permissions.includes('READ_PAYMENTTYPE') ||
-          !options(await read('GET', 'paymenttypes')).some(
-            (item) => item.id === input.payment,
-          )
-        )
-          throw new ApiError(409, 'LENDER_PAYMENT_METHOD_REQUIRED');
-      }
+      if (input.payment)
+        await requireNonCashPayment(read, staff.permissions, input.payment);
       await requireLoanChecker(read, kind);
       const hash = loanHash(body);
       const claim = object(
@@ -553,6 +564,12 @@ export function registerLenderLoans(
       )
         throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
       if (decision === 'approve') {
+        if (kind === 'disburse' || kind === 'repay')
+          await requireNonCashPayment(
+            read,
+            staff.permissions,
+            body['paymentTypeId'],
+          );
         if (target) requireLoanStage(kind, target.data);
         if (kind === 'repay' && target)
           checkRepaymentLimit(body, target.data, staff.currency);

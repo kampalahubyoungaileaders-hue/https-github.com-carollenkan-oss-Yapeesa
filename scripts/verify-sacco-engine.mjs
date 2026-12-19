@@ -3392,11 +3392,20 @@ try {
       {},
     );
   }
+  const bankPayment = scalarId(
+    await native(root, 'POST', 'paymenttypes', {
+      name: `${prefix}_bank`,
+      description: 'Disposable confirmed bank payment',
+      isCashPayment: false,
+      position: '2',
+    }),
+  );
   const path = `/api/lenders/${lender}/loans`;
   const initial = await ok('maker', 'GET', path);
   assert(initial.borrowers.some((value) => value.id === activation));
   assert(initial.products.some((value) => value.id === loanProduct));
-  assert(initial.payments.some((value) => value.id === paymentTypeId));
+  assert(initial.payments.some((value) => value.id === bankPayment));
+  assert(initial.payments.every((value) => value.id !== paymentTypeId));
   const application = v7();
   for (const [operation, values] of [
     [
@@ -3411,11 +3420,19 @@ try {
       },
     ],
     ['approve', { date: today }],
-    ['disburse', { date: today, payment: paymentTypeId }],
-    ['repay', { date: today, amount: '101000', payment: paymentTypeId }],
+    ['disburse', { date: today, payment: bankPayment }],
+    ['repay', { date: today, amount: '101000', payment: bankPayment }],
   ]) {
     stage = `Yapesa lender loan ${operation}`;
     const body = { operation, request_id: v7(), link: application, ...values };
+    if (operation === 'disburse') {
+      const denied = await call('maker', 'POST', path, {
+        ...body,
+        payment: paymentTypeId,
+      });
+      assert.equal(denied.statusCode, 409);
+      assert.equal(denied.json().error, 'LENDER_NON_CASH_PAYMENT_REQUIRED');
+    }
     const submitted = await ok('maker', 'POST', path, body);
     assert.equal(submitted.status, 'pending', stage);
     assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
