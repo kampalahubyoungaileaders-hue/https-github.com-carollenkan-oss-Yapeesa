@@ -56,6 +56,7 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
   for (const code of [
     'READ_LOAN',
     'READ_LOANPRODUCT',
+    'READ_PAYMENTTYPE',
     'READ_SAVINGSACCOUNT',
     'READ_SAVINGSPRODUCT',
     'READ_DIVIDEND_SHAREPRODUCT',

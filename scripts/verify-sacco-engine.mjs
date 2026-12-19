@@ -72,8 +72,11 @@ const bootstrap = {
 };
 const root = new Fineract(endpoint, 'default', bootstrap),
   prefix = `yp_sc_${randomBytes(5).toString('hex')}`;
-config.fineractInstances = { local_sacco: endpoint };
-config.fineractProvisioners = { local_sacco: { default: bootstrap } };
+config.fineractInstances = { local_sacco: endpoint, local_lender: endpoint };
+config.fineractProvisioners = {
+  local_sacco: { default: bootstrap },
+  local_lender: { default: bootstrap },
+};
 const app = buildApp(config),
   cookies = new Map();
 let validationFields = [];
@@ -774,6 +777,7 @@ try {
       actions.map((code) => [code, !independent.has(code)]),
     ),
   });
+  let activeLenderBorrower;
   stage = 'native lender borrower enrollment and independent review';
   await requireBorrowerChecker((method, path, body) =>
     native(maker.client, method, path, body),
@@ -895,6 +899,7 @@ try {
         office,
         true,
       );
+      activeLenderBorrower = { enrollment: request, id: borrowerId };
     } else {
       assert.equal(outcome.commandId, submitted.commandId);
       const rejected = await native(
@@ -3320,6 +3325,121 @@ try {
     ).statusCode,
     403,
   );
+  stage = 'Yapesa borrower loan application through first repayment';
+  assert(activeLenderBorrower);
+  const lenderDb = new pg.Client({ connectionString: process.env.TEST_DB_URL });
+  await lenderDb.connect();
+  const lender = v7();
+  const activation = v7();
+  try {
+    // Seed only the verified, disposable native borrower from the earlier test.
+    // A fixture alias lets the test run against the same disposable engine.
+    const administrator = (await ok('root', 'GET', '/api/session')).user
+      .person_id;
+    await lenderDb.query(
+      "insert into public.organisation(id,name,type,country_code,currency,time_zone) values($1,'Disposable lender lending workflow','lender','UG','UGX','Africa/Kampala')",
+      [lender],
+    );
+    const {
+      rows: [connection],
+    } = await lenderDb.query(
+      "insert into private.sacco_connection(organisation_id,instance_key,tenant_id,created_by,endpoint_hash) values($1,'local_lender','default',$2,$3) returning version",
+      [
+        lender,
+        administrator,
+        createHash('sha256').update(endpoint.url).digest('hex'),
+      ],
+    );
+    for (const [id, parent] of [
+      [activeLenderBorrower.enrollment, null],
+      [activation, activeLenderBorrower.enrollment],
+    ]) {
+      await lenderDb.query(
+        "insert into private.lender_borrower_enrollment(request_id,organisation_id,connection_version,office,maker,native_maker,body_hash,status,borrower_id,activation_of) values($1,$2,$3,$4,$5,$6,$7,'approved',$8,$9)",
+        [
+          id,
+          lender,
+          connection.version,
+          office,
+          administrator,
+          maker.userId,
+          'a'.repeat(64),
+          activeLenderBorrower.id,
+          parent,
+        ],
+      );
+    }
+  } finally {
+    await lenderDb.end();
+  }
+  for (const [label, actor] of [
+    ['maker', maker],
+    ['checker', checker],
+  ]) {
+    const role = {
+      request_id: v7(),
+      person: (await ok(label, 'GET', '/api/session')).user.person_id,
+      office,
+      staff: actor.staffId,
+      roles: ['manager'],
+      reason: 'Disposable lender loan fixture',
+    };
+    await ok('root', 'POST', `/api/admin/saccos/${lender}/staff-sync`, role);
+    await ok(
+      'root',
+      'POST',
+      `/api/admin/sacco-staff-sync/${role.request_id}/run`,
+      {},
+    );
+  }
+  const path = `/api/lenders/${lender}/loans`;
+  const initial = await ok('maker', 'GET', path);
+  assert(initial.borrowers.some((value) => value.id === activation));
+  assert(initial.products.some((value) => value.id === loanProduct));
+  assert(initial.payments.some((value) => value.id === paymentTypeId));
+  const application = v7();
+  for (const [operation, values] of [
+    [
+      'apply',
+      {
+        request_id: application,
+        link: activation,
+        date: start,
+        product: loanProduct,
+        amount: '100000',
+        disbursement_date: start,
+      },
+    ],
+    ['approve', { date: start }],
+    ['disburse', { date: start, payment: paymentTypeId }],
+    ['repay', { date: today, amount: '101000', payment: paymentTypeId }],
+  ]) {
+    stage = `Yapesa lender loan ${operation}`;
+    const body = { operation, request_id: v7(), link: application, ...values };
+    const submitted = await ok('maker', 'POST', path, body);
+    assert.equal(submitted.status, 'pending');
+    assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
+    const view = await ok('checker', 'GET', path);
+    const item = view.commands.find((record) => record.id === body.request_id);
+    assert(
+      item?.review,
+      'Independent manager can review the exact native request',
+    );
+    const reviewPath = `${path}/${body.request_id}/review`;
+    const decision = { decision: 'approve', hash: item.review.hash };
+    assert.equal(
+      (await call('maker', 'POST', reviewPath, decision)).statusCode,
+      403,
+    );
+    const result = await ok('checker', 'POST', reviewPath, decision);
+    assert.equal(result.status, 'posted');
+    assert(result.resource_id);
+    assert.deepEqual(await ok('maker', 'POST', path, body), result);
+  }
+  const lenderLoan = await ok('maker', 'GET', `${path}/${application}`);
+  assert.equal(fineractMinor(lenderLoan.outstanding, 0), '0');
+  assert.equal(fineractMinor(lenderLoan.repaid, 0), '101000');
+  assert.equal(lenderLoan.active, false);
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
@@ -3345,6 +3465,7 @@ try {
       nativeDividendSavingsCreditVerified: true,
       repeatedDividendJobDidNotDuplicateCredit: true,
       nativeLoanLifecycleVerified: true,
+      lenderLoanApplicationThroughFirstRepaymentVerified: true,
       loanInterestAndSettlementMatched: true,
       loanRepaymentReplayPrevented: true,
       nativeJournalsBalanced: true,

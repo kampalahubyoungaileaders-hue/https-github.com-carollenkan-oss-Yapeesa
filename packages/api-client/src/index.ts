@@ -250,6 +250,16 @@ export type LenderList =
   paths['/api/lenders']['get']['responses'][200]['content']['application/json'];
 export type LenderCollections =
   paths['/api/lenders/{id}/collections']['get']['responses'][200]['content']['application/json'];
+export type LenderLoanView =
+  paths['/api/lenders/{id}/loans']['get']['responses'][200]['content']['application/json'];
+export type LenderLoanInput =
+  paths['/api/lenders/{id}/loans']['post']['requestBody']['content']['application/json'];
+type LenderLoanReview =
+  paths['/api/lenders/{id}/loans/{command}/review']['post']['requestBody']['content']['application/json'];
+type LenderLoanReceipt =
+  paths['/api/lenders/{id}/loans']['post']['responses'][200]['content']['application/json'];
+export type LenderLoanBalance =
+  paths['/api/lenders/{id}/loans/{application}']['get']['responses'][200]['content']['application/json'];
 export type LenderBorrowers =
   paths['/api/lenders/{id}/borrowers']['get']['responses'][200]['content']['application/json'];
 export type LenderEnrollment =
@@ -273,6 +283,22 @@ export const api = {
   lenderCollections: (org: string) =>
     request<LenderCollections>(
       `/api/lenders/${encodeURIComponent(org)}/collections`,
+    ),
+  lenderLoans: (org: string) =>
+    request<LenderLoanView>(`/api/lenders/${encodeURIComponent(org)}/loans`),
+  lenderLoanBalance: (org: string, application: string) =>
+    request<LenderLoanBalance>(
+      `/api/lenders/${encodeURIComponent(org)}/loans/${encodeURIComponent(application)}`,
+    ),
+  lenderLoanSubmit: (org: string, input: LenderLoanInput) =>
+    request<LenderLoanReceipt>(
+      `/api/lenders/${encodeURIComponent(org)}/loans`,
+      input,
+    ),
+  lenderLoanReview: (org: string, command: string, input: LenderLoanReview) =>
+    request<LenderLoanReceipt>(
+      `/api/lenders/${encodeURIComponent(org)}/loans/${encodeURIComponent(command)}/review`,
+      input,
     ),
   lenderBorrowers: (org: string) =>
     request<LenderBorrowers>(

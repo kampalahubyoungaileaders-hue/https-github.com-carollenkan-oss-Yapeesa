@@ -1,3 +1,4 @@
+import { registerLenderLoans } from './lender-loans.js';
 import { registerLenderBorrowers } from './lender-borrowers.js';
 import { registerLenderCollections } from './lender-collections.js';
 import { registerSacco } from './sacco.js';
@@ -257,6 +258,7 @@ export function buildApp(config?: ApiConfig, webRoot?: string) {
     registerSacco(app, config, authorised);
     registerLenderCollections(app, config, authorised);
     registerLenderBorrowers(app, config, authorised);
+    registerLenderLoans(app, config, authorised);
     const errors = {
       400: errorSchema,
       401: errorSchema,

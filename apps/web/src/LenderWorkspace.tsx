@@ -6,6 +6,7 @@ import {
   type LenderList,
 } from '@yapesa/api-client';
 import LenderBorrowers from './LenderBorrowers';
+import LenderLoans from './LenderLoans';
 import './sacco.css';
 
 function money(value: string) {
@@ -26,10 +27,12 @@ export default function LenderWorkspace({
   const [data, setData] = useState<LenderCollections | null>(null);
   const [error, setError] = useState('');
   const [revision, refresh] = useState(0);
-  const [borrowers, setBorrowers] = useState(false);
+  const [tab, setTab] = useState<'collections' | 'borrowers' | 'loans'>(
+    'collections',
+  );
   const institution = choices.find((choice) => choice.id === selected);
   useEffect(() => {
-    if (!selected || borrowers) return;
+    if (!selected || tab !== 'collections') return;
     let live = true;
     void api
       .lenderCollections(selected)
@@ -48,7 +51,7 @@ export default function LenderWorkspace({
     return () => {
       live = false;
     };
-  }, [selected, revision, borrowers]);
+  }, [selected, revision, tab]);
 
   return (
     <main className="sacco-workspace">
@@ -82,23 +85,31 @@ export default function LenderWorkspace({
         <button
           type="button"
           className="button secondary"
-          aria-pressed={!borrowers}
-          onClick={() => setBorrowers(false)}
+          aria-pressed={tab === 'collections'}
+          onClick={() => setTab('collections')}
         >
           Collections
         </button>
         <button
           type="button"
           className="button secondary"
-          aria-pressed={borrowers}
-          onClick={() => setBorrowers(true)}
+          aria-pressed={tab === 'borrowers'}
+          onClick={() => setTab('borrowers')}
         >
           Borrowers
         </button>
+        <button
+          type="button"
+          className="button secondary"
+          aria-pressed={tab === 'loans'}
+          onClick={() => setTab('loans')}
+        >
+          Loans
+        </button>
       </nav>
-      {borrowers ? (
-        <LenderBorrowers key={selected} org={selected} />
-      ) : (
+      {tab === 'borrowers' && <LenderBorrowers key={selected} org={selected} />}
+      {tab === 'loans' && <LenderLoans key={selected} org={selected} />}
+      {tab === 'collections' && (
         <>
           <button
             type="button"

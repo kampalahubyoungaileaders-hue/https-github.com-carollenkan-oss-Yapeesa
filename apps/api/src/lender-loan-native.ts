@@ -1,0 +1,208 @@
+import { createHash } from 'node:crypto';
+import { ApiError, object, textField } from './backend.js';
+import { fineractJson, fineractMinor, type Fineract } from './fineract.js';
+import { canonical } from './sacco-admission.js';
+import { saccoOperations, saccoPayload } from './sacco-catalog.js';
+
+export const loanActions = {
+  apply: { permission: 'CREATE_LOAN', audit: 'CREATE' },
+  approve: { permission: 'APPROVE_LOAN', audit: 'APPROVE' },
+  disburse: { permission: 'DISBURSE_LOAN', audit: 'DISBURSE' },
+  repay: { permission: 'REPAYMENT_LOAN', audit: 'REPAYMENT' },
+} as const;
+export type LoanAction = keyof typeof loanActions;
+export type LoanInput = {
+  request_id: string;
+  link: string;
+  operation: LoanAction;
+  date: string;
+  amount?: string;
+  product?: string;
+  payment?: string;
+  disbursement_date?: string;
+};
+type Request = Fineract['request'];
+export function lenderRecords(value: unknown) {
+  if (!Array.isArray(value))
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  return value.map(object);
+}
+export function nativeLoanId(value: unknown) {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,18}$/.test(value))
+    throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+  return value;
+}
+export const loanHash = (value: unknown) =>
+  createHash('sha256').update(canonical(value)).digest('hex');
+
+export function loanExternalId(id: string) {
+  return `YPL-${id.toLowerCase()}`;
+}
+
+export async function requireLoanChecker(
+  request: Request,
+  operation: LoanAction,
+) {
+  const config = object(await request('GET', 'configurations'));
+  if (
+    !lenderRecords(config['globalConfiguration']).some(
+      (entry) => entry['name'] === 'maker-checker' && entry['enabled'] === true,
+    ) ||
+    !lenderRecords(
+      await request('GET', 'permissions?makerCheckerable=true'),
+    ).some(
+      (entry) =>
+        entry['code'] === loanActions[operation].permission &&
+        entry['selected'] === true,
+    )
+  )
+    throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
+}
+
+export function loanCurrency(row: Record<string, unknown>, currency: string) {
+  const native = object(row['currency']);
+  const digits = Number(native['decimalPlaces']);
+  if (
+    native['code'] !== currency ||
+    !/^[0-6]$/.test(String(native['decimalPlaces']))
+  )
+    throw new ApiError(409, 'LENDER_LOAN_CURRENCY_CHANGED');
+  return digits;
+}
+
+function positiveAmount(value: string, digits: number) {
+  if (
+    !/^(?:0|[1-9]\d{0,18})(?:\.\d{1,6})?$/.test(value) ||
+    (value.split('.')[1]?.length ?? 0) > digits ||
+    BigInt(fineractMinor(value, digits)) <= 0n
+  )
+    throw new ApiError(400, 'INVALID_LENDER_LOAN_AMOUNT');
+}
+
+export function lenderLoanPayload(
+  input: LoanInput,
+  client: string,
+  currency: string,
+  product?: Record<string, unknown>,
+  loan?: Record<string, unknown>,
+) {
+  const operation = saccoOperations.find(
+    (item) => item.id === `loan.${input.operation}`,
+  )!;
+  if (input.operation === 'apply' && product) {
+    if (
+      !input.amount ||
+      !input.product ||
+      !input.disbursement_date ||
+      input.payment
+    )
+      throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
+    if (
+      product['id'] !== input.product ||
+      product['multiDisburseLoan'] === true ||
+      product['isMultiDisburseLoan'] === true
+    )
+      throw new ApiError(409, 'LENDER_LOAN_PRODUCT_UNAVAILABLE');
+    positiveAmount(input.amount, loanCurrency(product, currency));
+    const repayments = textField(product, 'numberOfRepayments');
+    const every = textField(product, 'repaymentEvery');
+    if (!/^[1-9]\d{0,3}$/.test(repayments) || !/^[1-9]\d{0,3}$/.test(every))
+      throw new ApiError(409, 'LENDER_LOAN_PRODUCT_UNAVAILABLE');
+    const period = textField(object(product['repaymentFrequencyType']), 'id');
+    return saccoPayload(operation, {
+      clientId: client,
+      productId: input.product,
+      principal: input.amount,
+      loanTermFrequency: String(Number(repayments) * Number(every)),
+      numberOfRepayments: repayments,
+      repaymentEvery: every,
+      loanTermFrequencyType: period,
+      repaymentFrequencyType: period,
+      interestRatePerPeriod: textField(product, 'interestRatePerPeriod'),
+      amortizationType: textField(object(product['amortizationType']), 'id'),
+      interestType: textField(object(product['interestType']), 'id'),
+      interestCalculationPeriodType: textField(
+        object(product['interestCalculationPeriodType']),
+        'id',
+      ),
+      transactionProcessingStrategyCode: textField(
+        product,
+        'transactionProcessingStrategyCode',
+      ),
+      expectedDisbursementDate: input.disbursement_date,
+      submittedOnDate: input.date,
+      externalId: loanExternalId(input.request_id),
+    });
+  }
+  if (
+    !loan ||
+    input.product ||
+    input.disbursement_date ||
+    (input.operation !== 'repay' && input.amount) ||
+    (input.operation === 'approve' && input.payment)
+  )
+    throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
+  if (input.operation === 'approve')
+    return saccoPayload(operation, { approvedOnDate: input.date });
+  if (!input.payment) throw new ApiError(400, 'LENDER_PAYMENT_METHOD_REQUIRED');
+  if (input.operation === 'disburse')
+    return saccoPayload(operation, {
+      actualDisbursementDate: input.date,
+      paymentTypeId: input.payment,
+    });
+  if (!input.amount) throw new ApiError(400, 'INVALID_LENDER_LOAN_AMOUNT');
+  positiveAmount(input.amount, loanCurrency(loan, currency));
+  return saccoPayload(operation, {
+    transactionDate: input.date,
+    transactionAmount: input.amount,
+    paymentTypeId: input.payment,
+  });
+}
+
+export function lenderLoanPath(operation: LoanAction, loan?: string) {
+  if (operation === 'apply') return 'loans';
+  const id = nativeLoanId(loan);
+  return operation === 'repay'
+    ? `loans/${id}/transactions?command=repayment`
+    : `loans/${id}?command=${operation}`;
+}
+
+export function verifyLoanAudit(
+  operation: LoanAction,
+  row: Record<string, unknown> | undefined,
+  digest: string,
+  application: string,
+  loan?: string,
+) {
+  if (
+    !row ||
+    row['entityName'] !== 'LOAN' ||
+    row['actionName'] !== loanActions[operation].audit ||
+    typeof row['commandAsJson'] !== 'string'
+  )
+    return null;
+  const body = object(fineractJson(row['commandAsJson']));
+  if (loanHash(body) !== digest) return null;
+  if (operation === 'apply')
+    return body['externalId'] === loanExternalId(application) ? body : null;
+  const target =
+    row['loanId'] ?? (operation === 'repay' ? null : row['resourceId']);
+  // Fineract versions may omit the loan column in checker summaries. The
+  // receipt binds the command ID and the gateway re-reads the scoped loan.
+  return target == null || target === loan ? body : null;
+}
+
+export function requireLoanStage(
+  operation: LoanAction,
+  loan: Record<string, unknown>,
+) {
+  const status = object(loan['status']);
+  const stage = {
+    apply: 'pendingApproval',
+    approve: 'pendingApproval',
+    disburse: 'waitingForDisbursal',
+    repay: 'active',
+  }[operation];
+  if (status[stage] !== true)
+    throw new ApiError(409, 'LENDER_LOAN_STATE_CHANGED');
+}
