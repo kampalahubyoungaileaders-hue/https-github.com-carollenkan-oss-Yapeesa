@@ -3404,20 +3404,20 @@ try {
       {
         request_id: application,
         link: activation,
-        date: start,
+        date: today,
         product: loanProduct,
         amount: '100000',
-        disbursement_date: start,
+        disbursement_date: today,
       },
     ],
-    ['approve', { date: start }],
-    ['disburse', { date: start, payment: paymentTypeId }],
+    ['approve', { date: today }],
+    ['disburse', { date: today, payment: paymentTypeId }],
     ['repay', { date: today, amount: '101000', payment: paymentTypeId }],
   ]) {
     stage = `Yapesa lender loan ${operation}`;
     const body = { operation, request_id: v7(), link: application, ...values };
     const submitted = await ok('maker', 'POST', path, body);
-    assert.equal(submitted.status, 'pending');
+    assert.equal(submitted.status, 'pending', stage);
     assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
     const view = await ok('checker', 'GET', path);
     const item = view.commands.find((record) => record.id === body.request_id);
@@ -3432,7 +3432,7 @@ try {
       403,
     );
     const result = await ok('checker', 'POST', reviewPath, decision);
-    assert.equal(result.status, 'posted');
+    assert.equal(result.status, 'posted', stage);
     assert(result.resource_id);
     assert.deepEqual(await ok('maker', 'POST', path, body), result);
   }

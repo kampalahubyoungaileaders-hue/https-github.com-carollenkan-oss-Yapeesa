@@ -161,7 +161,7 @@ test('lender applies for a loan and sees the independently reviewed repayment', 
     page.getByRole('status').filter({ hasText: 'Loan application' }),
   ).toBeVisible();
   expect(applied).toBe(true);
-  await page.getByLabel('Loan account').selectOption(loan);
+  await page.getByLabel('Loan account', { exact: true }).selectOption(loan);
   await expect(
     page.getByText('Outstanding UGX 101000 · Repaid UGX 0'),
   ).toBeVisible();

@@ -481,7 +481,7 @@ export function registerLenderLoans(
           return { command_id: nativeLoanId(result['commandId']) };
         },
       );
-      return persistDispatch(outcome, (status, result) =>
+      const saved = await persistDispatch(outcome, (status, result) =>
         workflow(
           status === 'succeeded'
             ? 'submitted'
@@ -495,6 +495,8 @@ export function registerLenderLoans(
           result['command_id'] ?? null,
         ),
       );
+      if (outcome.status === 'rejected') throw outcome.error;
+      return saved;
     },
   );
 
@@ -617,7 +619,7 @@ export function registerLenderLoans(
             : { command_id: nativeLoanId(confirmed['command_id']) };
         },
       );
-      return persistDispatch(outcome, (status, result) =>
+      const saved = await persistDispatch(outcome, (status, result) =>
         workflow(
           status === 'succeeded'
             ? decision === 'approve'
@@ -633,6 +635,8 @@ export function registerLenderLoans(
           result['resource_id'] ?? null,
         ),
       );
+      if (outcome.status === 'rejected') throw outcome.error;
+      return saved;
     },
   );
 }

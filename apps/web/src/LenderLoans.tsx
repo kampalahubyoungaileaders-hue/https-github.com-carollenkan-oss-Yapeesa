@@ -267,24 +267,23 @@ export default function LenderLoans({ org }: { org: string }) {
         </form>
       )}
       {accounts.length > 0 && (
-        <section className="admin-card" aria-label="Loan account">
-          <label>
-            Loan account
-            <select
-              value={application}
-              onChange={(event) => {
-                setBalance(null);
-                setApplication(event.target.value);
-              }}
-            >
-              <option value="">Select a loan</option>
-              {accounts.map((row) => (
-                <option key={row.id} value={row.id}>
-                  Loan {row.resource_id}
-                </option>
-              ))}
-            </select>
-          </label>
+        <section className="admin-card" aria-label="Loan balance and actions">
+          <label htmlFor="lender-loan-account">Loan account</label>
+          <select
+            id="lender-loan-account"
+            value={application}
+            onChange={(event) => {
+              setBalance(null);
+              setApplication(event.target.value);
+            }}
+          >
+            <option value="">Select a loan</option>
+            {accounts.map((row) => (
+              <option key={row.id} value={row.id}>
+                Loan {row.resource_id}
+              </option>
+            ))}
+          </select>
           {balance && (
             <p>
               Outstanding {balance.currency} {balance.outstanding} · Repaid{' '}

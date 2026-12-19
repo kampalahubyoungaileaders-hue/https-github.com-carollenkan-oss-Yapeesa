@@ -3340,7 +3340,7 @@ test('lender collections and borrower admission require managed lender membershi
   const application = v7();
   const loanHash = 'c'.repeat(64);
   const intent = 'd'.repeat(64);
-  const command = (
+  const loanCommand = (
     action: string,
     actor: string,
     id = application,
@@ -3366,7 +3366,7 @@ test('lender collections and borrower admission require managed lender membershi
     );
   assert.equal(
     (
-      await command(
+      await loanCommand(
         'claim',
         manager,
         application,
@@ -3380,13 +3380,21 @@ test('lender collections and borrower admission require managed lender membershi
     403,
   );
   assert.equal(
-    (await command('claim', manager, application, enrollment, 'apply', intent))
-      .status,
+    (
+      await loanCommand(
+        'claim',
+        manager,
+        application,
+        enrollment,
+        'apply',
+        intent,
+      )
+    ).status,
     403,
   );
   const attempts = await Promise.all([
-    command('claim', manager, application, activation, 'apply', intent),
-    command('claim', manager, application, activation, 'apply', intent),
+    loanCommand('claim', manager, application, activation, 'apply', intent),
+    loanCommand('claim', manager, application, activation, 'apply', intent),
   ]);
   assert.deepEqual(
     attempts.map((x) => (x.body as { status: string }).status).sort(),
@@ -3394,7 +3402,7 @@ test('lender collections and borrower admission require managed lender membershi
   );
   assert.equal(
     (
-      await command(
+      await loanCommand(
         'submitted',
         manager,
         application,
@@ -3405,37 +3413,54 @@ test('lender collections and borrower admission require managed lender membershi
     ).status,
     200,
   );
-  assert.equal((await command('approve', manager)).status, 403);
-  assert.deepEqual((await command('approve', teller)).body, {
+  assert.equal((await loanCommand('approve', manager)).status, 403);
+  assert.deepEqual((await loanCommand('approve', teller)).body, {
     status: 'claimed',
   });
   assert.equal(
-    (await command('posted', teller, application, activation, 'apply', '452'))
-      .status,
+    (
+      await loanCommand(
+        'posted',
+        teller,
+        application,
+        activation,
+        'apply',
+        '452',
+      )
+    ).status,
     200,
   );
   assert.equal(
-    (await command('claim', teller, v7(), application, 'repay', intent)).status,
+    (await loanCommand('claim', teller, v7(), application, 'repay', intent))
+      .status,
     409,
   );
   const approval = v7();
   assert.deepEqual(
-    (await command('claim', teller, approval, application, 'approve', intent))
-      .body,
+    (
+      await loanCommand(
+        'claim',
+        teller,
+        approval,
+        application,
+        'approve',
+        intent,
+      )
+    ).body,
     { status: 'claimed' },
   );
   assert.equal(
-    (await command('claim', foreign, v7(), application, 'approve', intent))
+    (await loanCommand('claim', foreign, v7(), application, 'approve', intent))
       .status,
     409,
   );
   assert.equal(
-    (await command('uncertain', teller, approval, application, 'approve'))
+    (await loanCommand('uncertain', teller, approval, application, 'approve'))
       .status,
     200,
   );
   assert.equal(
-    (await command('claim', foreign, v7(), application, 'approve', intent))
+    (await loanCommand('claim', foreign, v7(), application, 'approve', intent))
       .status,
     409,
   );
