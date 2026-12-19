@@ -63,6 +63,36 @@ SACCO acceptance remain required. Do not double-count subledger-generated journa
 when planning GL opening balances. All real SACCO posting must use native APIs;
 the Groups ledger remains separate.
 
+## Existing native loan book
+
+The operator command reconciles a reviewed book against active Fineract loans
+in one tenant, office, product, currency and cutoff. Use the existing loan
+opening JSON contract with a top-level `book` property. For loans already in
+Fineract under different external references, add a top-level `nativeLoanIds`
+object mapping each source reference to its distinct native loan ID as a string.
+Without this map the command looks up the deterministic migration reference.
+
+```sh
+node --import tsx scripts/reconcile-loan-book.mjs inspect reviewed-loans.json
+node --import tsx scripts/reconcile-loan-book.mjs reconcile reviewed-loans.json private/new-report.json
+```
+
+Review the inspection totals against the source and set `LOAN_BOOK_FINGERPRINT`
+to the approved fingerprint. It covers the reviewed book and explicit mapping.
+Set `LOAN_BOOK_ENDPOINT`, `LOAN_BOOK_USERNAME` and `LOAN_BOOK_PASSWORD` in the
+private operator environment. Use credentials scoped to the institution and
+required native reads. For the loopback disposable engine set
+`LOAN_BOOK_LOCAL_TEST=1`. Save the report in a private directory. The command
+creates a new private report and returns status 2 for differences.
+
+The checker reads each reviewed loan and compares borrower, product, status,
+currency, balances, disbursement, repayments and allocation, and the
+instalment schedule. Use a frozen pilot copy at the reviewed cutoff. Activity
+posted after the cutoff will cause differences. The checker covers the same
+active cash product families as the loan opening rehearsal and verifies the
+reviewed loan set. Separately compare institution-wide account counts and
+control totals to detect loans omitted from the supplied set.
+
 ## General-ledger opening balances
 
 The migration preparation command produces a private plan for one office,

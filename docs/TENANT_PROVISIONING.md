@@ -1,18 +1,43 @@
-# Named tenant and lender-template spike
+# Named tenant and lender setup
 
-Phase 5 requires a tenant/template proof before self-serve Lenders onboarding.
-The pinned unmodified Fineract 1.12.0 tree has no tenant-creation REST resource.
-Its native tenant registry and startup migrator are the provisioning boundary.
-The implementation here is a **local privileged operator acceptance test**, not
-an HTTP provisioning service or a hosted onboarding release.
+The pilot operator can set up a cash-accounting lender on the isolated local
+Yapesa and Fineract Compose stack. The command registers an empty tenant database,
+runs native migrations, sets up the lender chart, flat and declining loan
+products, roles and financial reports, enables separate transaction approvals,
+and attaches the tenant to the lender organisation in Yapesa.
+
+Run during an agreed maintenance window. New tenant registration briefly pauses
+the local engine so Fineract can load the new registry on startup. Start with a
+local pilot stack and a Yapesa administrator session that passed MFA. Configure
+the local application's engine instance before running setup. Its ID goes in
+`instance` in the reviewed setup JSON, alongside `tenant` (a fresh `yp_...` ID),
+`name`, `country`, `timezone` and `terms`. Use the `LenderTerms` fields in
+`apps/api/src/lender-template.ts` and explicitly approve every term. A fresh
+tenant starts with `charges: []`.
+
+Set `PILOT_YAPESA_ORIGIN` to the local Yapesa site and
+`PILOT_YAPESA_SESSION` to the session value using private environment settings.
+
+```sh
+mkdir -m 700 pilot-private
+node --env-file=.env --import tsx scripts/provision-lender.mjs reviewed-lender.json pilot-private/reservation.json
+```
+
+Return to the same plan and reservation file after an interruption. The file
+contains the generated native credentials and the binding request ID. Store it
+privately and keep it off GitHub. The command returns the Yapesa organisation ID
+and native chart and product IDs on success. Staff still need their own verified
+accounts before they can transact.
+
+## Disposable acceptance
 
 ```sh
 FINERACT_LOCAL_TENANT_PROOF=1 node --env-file=.env --import tsx scripts/verify-fineract-tenants.mjs
 ```
 
-Run after the pinned local Fineract service is ready. It requires
-the exact `yapesa-fineract` Compose database, generated development credentials and
-loopback engine. There is no hosted URL, customer-file or existing-tenant option.
+Run after the pinned local Fineract service is ready. The test requires the
+exact `yapesa-fineract` Compose database, development credentials and loopback
+engine. It uses two disposable institutions and synthetic financial data.
 
 ## Verified contracts required by the test
 
@@ -75,8 +100,8 @@ a durable request/step ledger, exclusive provisioning leases, interrupted-outcom
 reconciliation, secret retention/rotation, organisation/connection binding, staff
 identity synchronisation, template upgrades and separately approved customer terms.
 Do not give the public API Docker access or registry-administrator credentials.
-No self-serve sign-up path is enabled by this spike. SACCO products, real loan-book
-migration and the supplied financial examples remain separate acceptance.
+Hosted self-service, the SACCO setup template and acceptance against each
+institution’s own books remain pending.
 
 Pinned upstream contracts:
 

@@ -8,7 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LoanMigrationJournal } from '../apps/api/src/loan-migration-journal.ts';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
-import { encryptTenantPassword } from '../apps/api/src/fineract-tenant-format.ts';
+import {
+  installLenderTemplate,
+  registerNativeLender,
+} from './fineract-provisioning.mjs';
 import {
   lenderProduct,
   lenderTemplate,
@@ -28,6 +31,7 @@ import {
 import {
   importLoanOpening,
   prepareLoanOpening,
+  reconcileLoanBook,
 } from '../apps/api/src/loan-opening-import.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
@@ -94,7 +98,6 @@ const ident = (name) => {
   assert(/^yp_probe_[ab]_[a-f0-9]{16}$/.test(name));
   return `"${name}"`;
 };
-const literal = (value) => "'" + value.replaceAll("'", "''") + "'";
 async function connect(config) {
   const client = new pg.Client({ ...config, connectionTimeoutMillis: 5000 });
   await client.connect();
@@ -165,100 +168,6 @@ const terms = {
   isInterestRecalculationEnabled: false,
   charges: [],
 }; // Explicit disposable terms, never customer product defaults.
-async function applyTemplate(client) {
-  const journals = await native(
-    client,
-    'GET',
-    'journalentries?limit=1&offset=0',
-  );
-  assert.equal(journals.totalFilteredRecords, '0');
-  assert.equal((await native(client, 'GET', 'loanproducts')).length, 0);
-  const currencies = await native(client, 'GET', 'currencies');
-  const selected = currencies.selectedCurrencyOptions.map((row) => row.code);
-  if (!selected.includes(terms.currencyCode))
-    await native(client, 'PUT', 'currencies', {
-      currencies: [...selected, terms.currencyCode],
-    });
-  const accounts = {},
-    products = {},
-    roles = {};
-  for (const account of lenderTemplate.accounts)
-    accounts[account.key] = resource(
-      await native(client, 'POST', 'glaccounts', {
-        name: account.name,
-        glCode: account.code,
-        type: account.type,
-        usage: '1',
-        manualEntriesAllowed: true,
-      }),
-    );
-  for (const product of lenderTemplate.products) {
-    const id = resource(
-      await native(
-        client,
-        'POST',
-        'loanproducts',
-        lenderProduct(product.key, terms, accounts),
-      ),
-    );
-    const saved = await native(client, 'GET', `loanproducts/${id}`);
-    assert.equal(saved.interestType.id, product.interestType);
-    assert.equal(saved.currency.code, terms.currencyCode);
-    assert.equal(saved.currency.decimalPlaces, terms.digitsAfterDecimal);
-    assert.equal(
-      fineractMinor(saved.principal, Number(terms.digitsAfterDecimal)),
-      fineractMinor(terms.principal, Number(terms.digitsAfterDecimal)),
-    );
-    assert.equal(saved.numberOfRepayments, terms.numberOfRepayments);
-    assert.equal(saved.repaymentEvery, terms.repaymentEvery);
-    assert.equal(saved.accountingRule.id, terms.accountingRule);
-    assert.equal(
-      saved.transactionProcessingStrategyCode,
-      terms.transactionProcessingStrategyCode,
-    );
-    assert.match(saved.interestRatePerPeriod, /^1(?:\.0+)?$/);
-    products[product.key] = id;
-  }
-  for (const role of lenderTemplate.roles) {
-    const id = resource(
-      await native(client, 'POST', 'roles', {
-        name: `Yapesa ${role.key}`,
-        description: lenderTemplate.version,
-      }),
-    );
-    const catalogue = await native(client, 'GET', `roles/${id}/permissions`);
-    const available = new Set(catalogue.permissionUsageData.map((p) => p.code));
-    for (const code of role.permissions)
-      assert(
-        available.has(code),
-        `Pinned template permission missing: ${code}`,
-      );
-    await native(client, 'PUT', `roles/${id}/permissions`, {
-      permissions: Object.fromEntries(role.permissions.map((p) => [p, true])),
-    });
-    const configured = await native(client, 'GET', `roles/${id}/permissions`);
-    assert.deepEqual(
-      configured.permissionUsageData
-        .filter((p) => p.selected)
-        .map((p) => p.code)
-        .sort(),
-      [...role.permissions].sort(),
-    );
-    roles[role.key] = id;
-  }
-  const config = await native(client, 'GET', 'configurations');
-  const makerChecker = config.globalConfiguration.find(
-    (row) => row.name === 'maker-checker',
-  );
-  assert(makerChecker);
-  await native(client, 'PUT', 'permissions', {
-    permissions: Object.fromEntries(
-      lenderTemplate.nativeCheckedActions.map((p) => [p, true]),
-    ),
-  });
-  return { accounts, products, roles, makerCheckerId: makerChecker.id };
-}
-
 async function openingJournalRows(client) {
   return (
     await client.query(`
@@ -1027,12 +936,47 @@ async function rehearseLoanOpening(plan, bridgeId, mode = 'principal') {
     );
     assert.equal(result.totalFeeOutstandingMinor, '0');
   }
+  stage = 'read-only existing loan-book reconciliation';
+  const reader = {
+    tenant: plan.identifier,
+    request: (method, path) => {
+      assert.equal(method, 'GET');
+      return native(loanMaker, method, path);
+    },
+  };
+  const report = await reconcileLoanBook(reader, input, prepared.fingerprint);
+  assert.equal(report.reconciled, true, JSON.stringify(report.results));
+  const ids = Object.fromEntries(
+    report.results.map((row) => [row.sourceRef, row.loanId]),
+  );
+  const mapped = await reconcileLoanBook(
+    reader,
+    input,
+    prepared.fingerprint,
+    ids,
+  );
+  assert.deepEqual(mapped, report);
+  const stale = Object.fromEntries(
+    prepared.rows.map((row, index) => [
+      row.sourceRef,
+      String(999999990 + index),
+    ]),
+  );
+  const mismatch = await reconcileLoanBook(
+    reader,
+    input,
+    prepared.fingerprint,
+    stale,
+  );
+  assert.equal(mismatch.reconciled, false);
+  assert.equal(mismatch.matched, 0);
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
   return {
     loans: result.receipts.length,
     partialRepayments: loan.repayments.length,
     resumedAfterAcknowledgedDisbursement: true,
+    existingLoanBookReconciled: report.matched,
     outstandingMinor: result.totalOutstandingMinor,
     ...(interest
       ? { interestOutstandingMinor: result.totalInterestOutstandingMinor }
@@ -1100,71 +1044,25 @@ try {
   await admin.query(
     "set log_statement='none'; set log_min_error_statement='panic'; set log_parameter_max_length_on_error=0",
   );
-  const master = (
-    await admin.query(
-      "select c.master_password_hash from tenants t join tenant_server_connections c on c.id=t.oltp_id where t.identifier='default'",
-    )
-  ).rows;
-  assert.equal(master.length, 1);
-  assert(/^\$2[aby]\$/.test(master[0].master_password_hash));
   stage = 'pause engine for tenant registration';
   await stop();
   for (const plan of plans) {
     stage = 'create isolated tenant database';
-    const collision = await admin.query(
-      'select 1 from pg_database where datname=$1 union all select 1 from pg_roles where rolname=$1 union all select 1 from tenants where identifier=$1',
-      [plan.database],
-    );
-    assert.equal(collision.rowCount, 0, 'Refuse existing operator resource');
-    await admin.query(
-      `create role ${ident(plan.role)} login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password ${literal(plan.password)}`,
-    );
-    plan.roleCreated = true;
-    await admin.query(
-      `create database ${ident(plan.database)} owner ${ident(plan.role)} template template0`,
-    );
-    plan.databaseCreated = true;
-    await admin.query(
-      `revoke all on database ${ident(plan.database)} from public`,
-    );
-    const encrypted = encryptTenantPassword(tenantMaster, plan.password);
-    await admin.query('begin');
-    try {
-      await admin.query(
-        "select pg_advisory_xact_lock(hashtextextended('yapesa-local-tenant-provision',0))",
-      );
-      const connection = (
-        await admin.query(
-          'select (coalesce(max(id),0)+1)::text id from tenant_server_connections',
-        )
-      ).rows[0].id;
-      const tenant = (
-        await admin.query(
-          'select (coalesce(max(id),0)+1)::text id from tenants',
-        )
-      ).rows[0].id;
-      await admin.query(
-        `insert into tenant_server_connections(id,schema_server,schema_name,schema_server_port,schema_username,schema_password,master_password_hash,
-        pool_initial_size,pool_max_active,pool_min_idle,pool_max_idle,readonly_schema_server,readonly_schema_name,readonly_schema_server_port,readonly_schema_username,readonly_schema_password)
-        values($1,'db',$2,'5432',$3,$4,$5,1,4,1,2,'db',$2,'5432',$3,$4)`,
-        [
-          connection,
-          plan.database,
-          plan.role,
-          encrypted,
-          master[0].master_password_hash,
-        ],
-      );
-      await admin.query(
-        'insert into tenants(id,identifier,name,timezone_id,oltp_id,report_id) values($1,$2,$3,$4,$5,$5)',
-        [tenant, plan.identifier, plan.name, plan.timezone, connection],
-      );
-      await admin.query('commit');
-      plan.registered = true;
-    } catch {
-      await admin.query('rollback');
-      throw new Error(`Native registry registration failed at ${stage}`);
-    }
+    const institution = {
+      tenant: plan.identifier,
+      name: plan.name,
+      country: 'UG',
+      timezone: plan.timezone,
+      terms,
+    };
+    const secret = {
+      reservation: randomBytes(16).toString('hex'),
+      password: plan.password,
+    };
+    await registerNativeLender(admin, institution, secret, tenantMaster);
+    plan.roleCreated = plan.databaseCreated = plan.registered = true;
+    await registerNativeLender(admin, institution, secret, tenantMaster);
+    plan.institution = institution;
   }
   stage = 'run native tenant migrations';
   await start();
@@ -1199,7 +1097,17 @@ try {
         active: false,
       }),
     );
-    const applied = await applyTemplate(operator);
+    assert.equal(
+      (await native(operator, 'GET', 'journalentries?limit=1&offset=0'))
+        .totalFilteredRecords,
+      '0',
+    );
+    assert.equal((await native(operator, 'GET', 'loanproducts')).length, 0);
+    const applied = await installLenderTemplate(
+      operator,
+      plan.institution,
+      false,
+    );
     const credentials = {
       username: `probe_staff_${suffix}`,
       password: localStaffPassword(),
@@ -1277,6 +1185,10 @@ try {
     await native(operator, 'PUT', `configurations/${applied.makerCheckerId}`, {
       enabled: true,
     });
+    assert.deepEqual(
+      await installLenderTemplate(operator, plan.institution),
+      applied,
+    );
     const enabledConfig = await native(operator, 'GET', 'configurations');
     assert.equal(
       enabledConfig.globalConfiguration.find(

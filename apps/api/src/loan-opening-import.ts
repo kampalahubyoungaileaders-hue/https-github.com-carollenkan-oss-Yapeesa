@@ -500,6 +500,152 @@ function verifyCharge(
 }
 
 /** Runs against a reviewed, cash-based bridge product. All writes require an independent approver. */
+async function verifyPostedLoan(
+  plan: Plan,
+  row: Plan['rows'][number],
+  saved: Row,
+  loanId: string,
+  read: (path: string) => Promise<Row>,
+  requireExternalId: boolean,
+) {
+  const summary = record(saved.summary);
+  if (
+    saved.id !== loanId ||
+    (requireExternalId && saved.externalId !== row.externalId) ||
+    saved.clientId !== row.clientId ||
+    saved.loanProductId !== plan.productId ||
+    record(saved.status).active !== true ||
+    minor(summary.principalOutstanding, plan.digits) !== row.outstanding ||
+    (plan.interest &&
+      minor(summary.interestOutstanding, plan.digits) !==
+        row.interestOutstanding) ||
+    (plan.fee &&
+      minor(summary.feeChargesOutstanding ?? '0', plan.digits) !==
+        row.feeOutstanding) ||
+    BigInt(minor(summary.totalOutstanding, plan.digits)) !==
+      BigInt(row.outstanding) +
+        BigInt(row.interestOutstanding ?? '0') +
+        BigInt(row.feeOutstanding ?? '0')
+  )
+    throw new Error(
+      'Native active loan balance differs from the reviewed source',
+    );
+  verifySchedule(plan, row, record(saved.repaymentSchedule), true);
+  verifyCharge(plan, row, saved, row.payments.length);
+  const transactions = await verifyTransactions(
+    plan,
+    row,
+    saved.transactions,
+    row.payments.length,
+    read,
+  );
+  return transactions;
+}
+
+export async function reconcileLoanBook(
+  reader: Engine,
+  input: unknown,
+  reviewedFingerprint: string,
+  nativeLoanIds?: Record<string, string>,
+) {
+  const plan = prepareLoanOpening(input);
+  if (reader.tenant !== plan.tenant || reviewedFingerprint !== plan.fingerprint)
+    throw new Error(
+      'Loan reconciliation tenant or reviewed fingerprint does not match',
+    );
+  const mapping = nativeLoanIds
+    ? plan.rows.map((row) => nativeLoanIds[row.sourceRef])
+    : null;
+  if (
+    mapping &&
+    (Object.keys(nativeLoanIds!).length !== plan.rows.length ||
+      mapping.some((entry) => typeof entry !== 'string') ||
+      new Set(mapping).size !== mapping.length)
+  )
+    throw new Error(
+      'Use one distinct native loan ID for every reviewed source reference',
+    );
+  if (mapping) mapping.forEach(id);
+  const read = async (path: string) =>
+    record(await reader.request('GET', path));
+  const results = [];
+  const nativeMatched = new Set<string>();
+  for (const [index, row] of plan.rows.entries()) {
+    let loanId = mapping?.[index];
+    try {
+      const borrower = await read(`clients/${row.clientId}`);
+      if (borrower.id !== row.clientId || borrower.officeId !== plan.officeId)
+        throw new Error('Borrower belongs to a different office');
+      if (!loanId) {
+        const list = await read(
+          `loans?externalId=${row.externalId}&limit=2&offset=0`,
+        );
+        const options = entries(list.pageItems, 0, 2, 'matched loans').filter(
+          (candidate) => candidate.externalId === row.externalId,
+        );
+        if (options.length !== 1)
+          throw new Error(
+            options.length
+              ? 'Ambiguous native loan reference'
+              : 'Native loan reference missing',
+          );
+        loanId = id(options[0]!.id);
+      }
+      if (nativeMatched.has(loanId))
+        throw new Error('Native loan matched more than once');
+      nativeMatched.add(loanId);
+      const saved = await read(`loans/${loanId}?associations=all`);
+      const currency = record(saved.currency);
+      if (
+        currency.code !== plan.currency ||
+        currency.decimalPlaces !== String(plan.digits)
+      )
+        throw new Error(
+          'Native loan currency or precision differs from source',
+        );
+      await verifyPostedLoan(plan, row, saved, loanId, read, !mapping);
+      results.push({
+        sourceRef: row.sourceRef,
+        loanId,
+        status: 'matched',
+        principalMinor: row.outstanding,
+        interestMinor: row.interestOutstanding ?? '0',
+        feeMinor: row.feeOutstanding ?? '0',
+      });
+    } catch (error) {
+      const diagnostic = error instanceof Error ? error.message : '';
+      const allowed =
+        /^(?:Borrower belongs|Ambiguous native|Native loan|Native active|Missing native|Unexpected native|Invalid loan migration)/.test(
+          diagnostic,
+        );
+      results.push({
+        sourceRef: row.sourceRef,
+        loanId: loanId ?? null,
+        status: 'mismatch',
+        reason: allowed ? diagnostic : 'Native evidence could not be verified',
+      });
+    }
+  }
+  const matched = results.filter((row) => row.status === 'matched').length;
+  return {
+    tenant: plan.tenant,
+    officeId: plan.officeId,
+    currency: plan.currency,
+    digits: plan.digits,
+    cutoff: plan.cutoff,
+    fingerprint: plan.fingerprint,
+    reviewed: {
+      principalMinor: plan.total,
+      interestMinor: plan.interest?.expectedOutstandingMinor ?? '0',
+      feeMinor: plan.fee?.expectedOutstandingMinor ?? '0',
+    },
+    matched,
+    expected: plan.rows.length,
+    reconciled: matched === plan.rows.length,
+    results,
+  };
+}
+
 export async function importLoanOpening(
   maker: Engine,
   checker: Engine,
@@ -832,36 +978,13 @@ export async function importLoanOpening(
       );
     }
     const saved = await read(`${path}?associations=all`);
-    const summary = record(saved.summary);
-    if (
-      saved.id !== loanId ||
-      saved.externalId !== row.externalId ||
-      saved.clientId !== row.clientId ||
-      saved.loanProductId !== plan.productId ||
-      record(saved.status).active !== true ||
-      minor(summary.principalOutstanding, plan.digits) !== row.outstanding ||
-      (plan.interest &&
-        minor(summary.interestOutstanding, plan.digits) !==
-          row.interestOutstanding) ||
-      (plan.fee &&
-        minor(summary.feeChargesOutstanding ?? '0', plan.digits) !==
-          row.feeOutstanding) ||
-      BigInt(minor(summary.totalOutstanding, plan.digits)) !==
-        BigInt(row.outstanding) +
-          BigInt(row.interestOutstanding ?? '0') +
-          BigInt(row.feeOutstanding ?? '0')
-    )
-      throw new Error(
-        'Native active loan balance differs from the reviewed source',
-      );
-    verifySchedule(plan, row, record(saved.repaymentSchedule), true);
-    verifyCharge(plan, row, saved, row.payments.length);
-    const transactions = await verifyTransactions(
+    const transactions = await verifyPostedLoan(
       plan,
       row,
-      saved.transactions,
-      row.payments.length,
+      saved,
+      loanId,
       read,
+      true,
     );
     receipts.push({
       sourceRef: row.sourceRef,
