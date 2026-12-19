@@ -3409,6 +3409,7 @@ try {
     initial.payments.some(
       (value) => value.id === paymentTypeId && value.cash === true,
     ),
+    'Managed lender managers must see the cash option after the custody and drawer reports are installed',
   );
   async function exerciseLenderLoan(paymentMethod, cash) {
     const application = v7();

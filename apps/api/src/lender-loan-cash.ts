@@ -33,7 +33,8 @@ type Staff = {
 
 export function canHandleLenderCash(permissions: string[]) {
   return [
-    'READ_TELLER',
+    // The pinned native version lacks a distinct READ_TELLER permission.
+    // The gateway scopes the assignment to the linked employee and office.
     'READ_REPORT',
     `READ_${cashierCashReport.name}`,
     `READ_${cashCustodyReport.name}`,
