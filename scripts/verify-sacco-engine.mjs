@@ -3405,58 +3405,101 @@ try {
   assert(initial.borrowers.some((value) => value.id === activation));
   assert(initial.products.some((value) => value.id === loanProduct));
   assert(initial.payments.some((value) => value.id === bankPayment));
-  assert(initial.payments.every((value) => value.id !== paymentTypeId));
-  const application = v7();
-  for (const [operation, values] of [
-    [
-      'apply',
-      {
-        request_id: application,
-        link: activation,
-        date: today,
-        product: loanProduct,
-        amount: '100000',
-        disbursement_date: today,
-      },
-    ],
-    ['approve', { date: today }],
-    ['disburse', { date: today, payment: bankPayment }],
-    ['repay', { date: today, amount: '101000', payment: bankPayment }],
-  ]) {
-    stage = `Yapesa lender loan ${operation}`;
-    const body = { operation, request_id: v7(), link: application, ...values };
-    if (operation === 'disburse') {
-      const denied = await call('maker', 'POST', path, {
-        ...body,
-        payment: paymentTypeId,
-      });
-      assert.equal(denied.statusCode, 409);
-      assert.equal(denied.json().error, 'LENDER_NON_CASH_PAYMENT_REQUIRED');
+  assert(
+    initial.payments.some(
+      (value) => value.id === paymentTypeId && value.cash === true,
+    ),
+  );
+  async function exerciseLenderLoan(paymentMethod, cash) {
+    const application = v7();
+    for (const [operation, values] of [
+      [
+        'apply',
+        {
+          request_id: application,
+          link: activation,
+          date: today,
+          product: loanProduct,
+          amount: '100000',
+          disbursement_date: today,
+        },
+      ],
+      ['approve', { date: today }],
+      ['disburse', { date: today, payment: paymentMethod }],
+      ['repay', { date: today, amount: '101000', payment: paymentMethod }],
+    ]) {
+      stage = `Yapesa lender ${cash ? 'cash' : 'bank'} loan ${operation}`;
+      const body = {
+        operation,
+        request_id: v7(),
+        link: application,
+        ...values,
+      };
+      if (cash && operation === 'disburse') {
+        const backdated = await call('maker', 'POST', path, {
+          ...body,
+          date: closingDay,
+        });
+        assert.equal(backdated.statusCode, 409);
+        assert.equal(
+          backdated.json().error,
+          'LENDER_CASH_CURRENT_DAY_REQUIRED',
+        );
+      }
+      const submitted = await ok('maker', 'POST', path, body);
+      assert.equal(submitted.status, 'pending', stage);
+      assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
+      const view = await ok('checker', 'GET', path);
+      const item = view.commands.find(
+        (record) => record.id === body.request_id,
+      );
+      assert(
+        item?.review,
+        'Independent manager can review the exact native request',
+      );
+      const reviewPath = `${path}/${body.request_id}/review`;
+      const decision = { decision: 'approve', hash: item.review.hash };
+      assert.equal(
+        (await call('maker', 'POST', reviewPath, decision)).statusCode,
+        403,
+      );
+      const result = await ok('checker', 'POST', reviewPath, decision);
+      assert.equal(result.status, 'posted', stage);
+      assert(result.resource_id);
+      if (cash && ['repay', 'disburse'].includes(operation)) {
+        assert.equal(
+          result.cashier,
+          cashierId,
+          'Cash custody retains the original maker drawer',
+        );
+        assert(result.cash_transaction);
+      }
+
+      assert.deepEqual(await ok('maker', 'POST', path, body), result);
     }
-    const submitted = await ok('maker', 'POST', path, body);
-    assert.equal(submitted.status, 'pending', stage);
-    assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
-    const view = await ok('checker', 'GET', path);
-    const item = view.commands.find((record) => record.id === body.request_id);
-    assert(
-      item?.review,
-      'Independent manager can review the exact native request',
-    );
-    const reviewPath = `${path}/${body.request_id}/review`;
-    const decision = { decision: 'approve', hash: item.review.hash };
-    assert.equal(
-      (await call('maker', 'POST', reviewPath, decision)).statusCode,
-      403,
-    );
-    const result = await ok('checker', 'POST', reviewPath, decision);
-    assert.equal(result.status, 'posted', stage);
-    assert(result.resource_id);
-    assert.deepEqual(await ok('maker', 'POST', path, body), result);
+    const lenderLoan = await ok('maker', 'GET', `${path}/${application}`);
+    assert.equal(fineractMinor(lenderLoan.outstanding, 0), '0');
+    assert.equal(fineractMinor(lenderLoan.repaid, 0), '101000');
+    assert.equal(lenderLoan.active, false);
   }
-  const lenderLoan = await ok('maker', 'GET', `${path}/${application}`);
-  assert.equal(fineractMinor(lenderLoan.outstanding, 0), '0');
-  assert.equal(fineractMinor(lenderLoan.repaid, 0), '101000');
-  assert.equal(lenderLoan.active, false);
+  await exerciseLenderLoan(bankPayment, false);
+  stage = 'fund both disposable lender cashier assignments';
+  for (const drawer of [cashierId, otherCashierId]) {
+    await native(
+      root,
+      'POST',
+      `tellers/${tellerId}/cashiers/${drawer}/allocate`,
+      {
+        currencyCode: 'UGX',
+        txnDate: today,
+        txnAmount: '200000',
+        txnNote: 'Disposable lender cash proof',
+        ...apiDate,
+      },
+      v7(),
+    );
+  }
+  await exerciseLenderLoan(paymentTypeId, true);
   console.log(
     JSON.stringify({
       proof: 'local-sacco-savings-through-yapesa',
@@ -3483,6 +3526,7 @@ try {
       repeatedDividendJobDidNotDuplicateCredit: true,
       nativeLoanLifecycleVerified: true,
       lenderLoanApplicationThroughFirstRepaymentVerified: true,
+      lenderCashDisbursementAndRepaymentCustodyVerified: true,
       loanInterestAndSettlementMatched: true,
       loanRepaymentReplayPrevented: true,
       nativeJournalsBalanced: true,

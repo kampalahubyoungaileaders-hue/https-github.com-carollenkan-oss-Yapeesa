@@ -579,6 +579,19 @@ export async function readCashierDayRows(
   return { rows, hasPostingOffice: contract.name === cashierDayReport.name };
 }
 
+export async function requireCashCustodyReport(
+  request: Request,
+  permissions: string[],
+) {
+  if (
+    !permissions.includes('READ_REPORT') ||
+    !permissions.includes(`READ_${cashCustodyReport.name}`)
+  )
+    throw new ApiError(403, 'PERMISSION_DENIED');
+  if (!(await definition(request)))
+    throw new ApiError(503, 'SACCO_CASH_CUSTODY_REPORT_REQUIRED');
+}
+
 export async function readCashCustody(
   request: Request,
   permissions: string[],
@@ -592,13 +605,7 @@ export async function readCashCustody(
     !reference(cashier)
   )
     throw new ApiError(400, 'INVALID_SACCO_REFERENCE');
-  if (
-    !permissions.includes('READ_REPORT') ||
-    !permissions.includes(`READ_${cashCustodyReport.name}`)
-  )
-    throw new ApiError(403, 'PERMISSION_DENIED');
-  if (!(await definition(request)))
-    throw new ApiError(503, 'SACCO_CASH_CUSTODY_REPORT_REQUIRED');
+  await requireCashCustodyReport(request, permissions);
   const q = new URLSearchParams({
     R_source: source,
     R_transactionId: transaction,

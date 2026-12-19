@@ -9445,6 +9445,7 @@ export interface paths {
               payments: {
                 id: string;
                 name: string;
+                cash: boolean;
               }[];
               can_apply: boolean;
               can_approve: boolean;
@@ -9462,6 +9463,8 @@ export interface paths {
                 resource_id: string | null;
                 last_stage: string | null;
                 blocked: boolean;
+                cashier: string | null;
+                cash_transaction: string | null;
                 review: {
                   hash: string;
                   /** Format: date */
@@ -9612,6 +9615,8 @@ export interface paths {
               id: string;
               status: string;
               resource_id: string | null;
+              cashier?: string | null;
+              cash_transaction?: string | null;
             };
           };
         };
@@ -9883,6 +9888,8 @@ export interface paths {
               id: string;
               status: string;
               resource_id: string | null;
+              cashier?: string | null;
+              cash_transaction?: string | null;
             };
           };
         };

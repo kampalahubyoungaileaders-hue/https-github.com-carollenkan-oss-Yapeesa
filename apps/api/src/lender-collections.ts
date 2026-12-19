@@ -301,6 +301,8 @@ export async function lenderStaff(
     userId,
     version,
     office: nativeId(assignment['office']),
+    staffId: nativeId(assignment['staff']),
+    timeZone: textField(binding, 'time_zone'),
     username: credentials.username,
     currency: textField(binding, 'currency'),
     permissions,

@@ -15847,7 +15847,7 @@
                       "items": {
                         "type": "object",
                         "additionalProperties": false,
-                        "required": ["id", "name"],
+                        "required": ["id", "name", "cash"],
                         "properties": {
                           "id": {
                             "type": "string",
@@ -15855,6 +15855,9 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "cash": {
+                            "type": "boolean"
                           }
                         }
                       }
@@ -15885,6 +15888,8 @@
                           "resource_id",
                           "last_stage",
                           "blocked",
+                          "cashier",
+                          "cash_transaction",
                           "review"
                         ],
                         "properties": {
@@ -15917,6 +15922,14 @@
                           },
                           "blocked": {
                             "type": "boolean"
+                          },
+                          "cashier": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "cash_transaction": {
+                            "type": "string",
+                            "nullable": true
                           },
                           "review": {
                             "type": "object",
@@ -16208,6 +16221,14 @@
                       "type": "string"
                     },
                     "resource_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "cashier": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "cash_transaction": {
                       "type": "string",
                       "nullable": true
                     }
@@ -16615,6 +16636,14 @@
                       "type": "string"
                     },
                     "resource_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "cashier": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "cash_transaction": {
                       "type": "string",
                       "nullable": true
                     }

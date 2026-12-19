@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('lender applies for a loan and sees the independently reviewed repayment', async ({
+test('lender applies for a loan and sees the independently reviewed cash repayment', async ({
   page,
 }) => {
   const org = '00000000-0000-4000-8000-000000000071';
@@ -98,7 +98,7 @@ test('lender applies for a loan and sees the independently reviewed repayment', 
         currency: 'UGX',
         borrowers: [{ id: borrower, borrower_id: '71' }],
         products: [{ id: '5', name: 'Working capital' }],
-        payments: [{ id: '3', name: 'Bank transfer' }],
+        payments: [{ id: '3', name: 'Cash', cash: true }],
         can_apply: true,
         can_approve: true,
         can_disburse: true,
@@ -126,6 +126,8 @@ test('lender applies for a loan and sees the independently reviewed repayment', 
                   resource_id: paid ? '90' : null,
                   last_stage: null,
                   blocked: false,
+                  cashier: '12',
+                  cash_transaction: paid ? '90' : null,
                   review: paid
                     ? null
                     : {
@@ -171,6 +173,8 @@ test('lender applies for a loan and sees the independently reviewed repayment', 
   await page.getByRole('button', { name: 'Request repayment' }).click();
   await page.getByRole('button', { name: 'Approve repayment request' }).click();
   await expect(page.getByText('Repayment receipt 90')).toBeVisible();
+  await expect(page.getByText('Original cash drawer 12')).toBeVisible();
+  await expect(page.getByText('Verified cash transaction 90')).toBeVisible();
   await expect(
     page.getByText('Outstanding UGX 0 · Repaid UGX 101000'),
   ).toBeVisible();

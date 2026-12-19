@@ -24,6 +24,11 @@ import {
   type LoanAction,
   type LoanInput,
 } from './lender-loan-native.js';
+import {
+  canHandleLenderCash,
+  confirmLoanCash,
+  prepareLoanCash,
+} from './lender-loan-cash.js';
 import { errorSchema } from './schema.js';
 
 const string = { type: 'string' } as const;
@@ -47,7 +52,16 @@ function shape<T extends Record<string, unknown>>(
 }
 const operation = { ...string, enum: Object.keys(loanActions) };
 const option = shape({ id: nativeRef, name: string });
-const receipt = shape({ id: uuid, status: string, resource_id: nullable });
+const receipt = shape(
+  {
+    id: uuid,
+    status: string,
+    resource_id: nullable,
+    cashier: nullable,
+    cash_transaction: nullable,
+  },
+  ['id', 'status', 'resource_id'],
+);
 type Request = Fineract['request'];
 type Params = { id: string };
 type Row = Record<string, unknown>;
@@ -64,23 +78,26 @@ function options(rows: unknown) {
     name: textField(row, 'name'),
   }));
 }
-async function nonCashPayments(read: Request) {
-  return options(
-    lenderRecords(await read('GET', 'paymenttypes')).filter(
-      (payment) => payment['isCashPayment'] === false,
-    ),
-  );
+async function paymentMethods(read: Request, permissions: string[]) {
+  if (!permissions.includes('READ_PAYMENTTYPE')) return [];
+  return lenderRecords(await read('GET', 'paymenttypes')).flatMap((method) => {
+    const cash = method['isCashPayment'];
+    if (typeof cash !== 'boolean') return [];
+    return [
+      { id: nativeLoanId(method['id']), name: textField(method, 'name'), cash },
+    ];
+  });
 }
-async function requireNonCashPayment(
+async function isCashPayment(
   read: Request,
   permissions: string[],
   payment: unknown,
 ) {
-  if (
-    !permissions.includes('READ_PAYMENTTYPE') ||
-    !(await nonCashPayments(read)).some((option) => option.id === payment)
-  )
-    throw new ApiError(409, 'LENDER_NON_CASH_PAYMENT_REQUIRED');
+  const method = (await paymentMethods(read, permissions)).find(
+    (item) => item.id === payment,
+  );
+  if (!method) throw new ApiError(409, 'LENDER_PAYMENT_METHOD_REQUIRED');
+  return method.cash;
 }
 async function readScopedLoan(
   read: Request,
@@ -135,6 +152,7 @@ export function registerLenderLoans(
       kind: LoanAction | null = null,
       hash: string | null = null,
       native: string | null = null,
+      cash: Row | null = null,
     ) =>
       backend.rpc(
         'lender_loan_workflow',
@@ -146,6 +164,7 @@ export function registerLenderLoans(
           p_kind: kind,
           p_hash: hash,
           p_native: native,
+          p_cash: cash,
         },
         user.tokens.access_token,
         true,
@@ -203,7 +222,10 @@ export function registerLenderLoans(
               items: shape({ id: uuid, borrower_id: nativeRef }),
             },
             products: { type: 'array', items: option },
-            payments: { type: 'array', items: option },
+            payments: {
+              type: 'array',
+              items: shape({ id: nativeRef, name: string, cash: bool }),
+            },
             can_apply: bool,
             can_approve: bool,
             can_disburse: bool,
@@ -219,6 +241,8 @@ export function registerLenderLoans(
                 resource_id: nullable,
                 last_stage: nullable,
                 blocked: bool,
+                cashier: nullable,
+                cash_transaction: nullable,
                 review: {
                   anyOf: [
                     shape({
@@ -266,9 +290,11 @@ export function registerLenderLoans(
         );
       const [products, payments, queue] = await Promise.all([
         canApply ? read('GET', 'loanproducts').then(lenderRecords) : [],
-        staff.permissions.includes('READ_PAYMENTTYPE')
-          ? nonCashPayments(read)
-          : [],
+        paymentMethods(read, staff.permissions).then((methods) =>
+          methods.filter(
+            (method) => !method.cash || canHandleLenderCash(staff.permissions),
+          ),
+        ),
         commands.some(canReview)
           ? read('GET', 'makercheckers?includeJson=true').then(lenderRecords)
           : [],
@@ -348,6 +374,8 @@ export function registerLenderLoans(
             resource_id: row['resource_id'],
             last_stage: row['last_stage'],
             blocked: row['blocked'],
+            cashier: row['cashier'],
+            cash_transaction: row['cash_transaction'],
             review,
           };
         }),
@@ -445,8 +473,13 @@ export function registerLenderLoans(
       if (target) requireLoanStage(kind, target.data);
       if (kind === 'repay' && target)
         checkRepaymentLimit(body, target.data, staff.currency);
-      if (input.payment)
-        await requireNonCashPayment(read, staff.permissions, input.payment);
+      const cash =
+        target &&
+        (kind === 'disburse' || kind === 'repay') &&
+        (await isCashPayment(read, staff.permissions, input.payment))
+          ? await prepareLoanCash(read, staff, kind, body, target.data)
+          : null;
+      if (cash && kind === 'disburse') body['transactionAmount'] = cash.amount;
       await requireLoanChecker(read, kind);
       const hash = loanHash(body);
       const claim = object(
@@ -457,6 +490,7 @@ export function registerLenderLoans(
           kind,
           hash,
           intent,
+          cash?.drawer ?? null,
         ),
       );
       if (claim['status'] !== 'claimed') return claim;
@@ -563,13 +597,33 @@ export function registerLenderLoans(
         (kind === 'apply' && body['clientId'] !== client)
       )
         throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+      let cash: Awaited<ReturnType<typeof prepareLoanCash>> | null = null;
       if (decision === 'approve') {
-        if (kind === 'disburse' || kind === 'repay')
-          await requireNonCashPayment(
+        if (target && (kind === 'disburse' || kind === 'repay')) {
+          const cashMethod = await isCashPayment(
             read,
             staff.permissions,
             body['paymentTypeId'],
           );
+          if (cashMethod !== (entry['drawer'] != null))
+            throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+          if (cashMethod) {
+            cash = await prepareLoanCash(
+              read,
+              staff,
+              kind,
+              body,
+              target.data,
+              object(entry['drawer']),
+            );
+            if (
+              kind === 'disburse' &&
+              fineractMinor(cash.amount, cash.digits) !==
+                fineractMinor(textField(body, 'transactionAmount'), cash.digits)
+            )
+              throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+          }
+        }
         if (target) requireLoanStage(kind, target.data);
         if (kind === 'repay' && target)
           checkRepaymentLimit(body, target.data, staff.currency);
@@ -624,7 +678,22 @@ export function registerLenderLoans(
               if (object(after['status'])[state] !== true)
                 throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
             }
-            return { resource_id: kind === 'repay' ? resource : loan };
+            const custody =
+              cash && (kind === 'disburse' || kind === 'repay')
+                ? await confirmLoanCash(
+                    read,
+                    staff,
+                    cash,
+                    kind,
+                    loan,
+                    command,
+                    nativeLoanId(entry['native_maker']),
+                    kind === 'repay'
+                      ? resource
+                      : nativeLoanId(result['subResourceId']),
+                  )
+                : null;
+            return { resource_id: kind === 'repay' ? resource : loan, custody };
           } catch {
             throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
           }
@@ -632,7 +701,20 @@ export function registerLenderLoans(
         (result) => {
           const confirmed = object(result);
           return decision === 'approve'
-            ? { resource_id: nativeLoanId(confirmed['resource_id']) }
+            ? {
+                resource_id: nativeLoanId(confirmed['resource_id']),
+                ...(confirmed['custody']
+                  ? {
+                      cash_transaction: nativeLoanId(
+                        object(confirmed['custody'])['transaction'],
+                      ),
+                      custody_hash: textField(
+                        object(confirmed['custody']),
+                        'hash',
+                      ),
+                    }
+                  : {}),
+              }
             : { command_id: nativeLoanId(confirmed['command_id']) };
         },
       );
@@ -650,6 +732,12 @@ export function registerLenderLoans(
           null,
           hash,
           result['resource_id'] ?? null,
+          result['cash_transaction']
+            ? {
+                transaction: result['cash_transaction'],
+                hash: result['custody_hash'],
+              }
+            : null,
         ),
       );
       if (outcome.status === 'rejected') throw outcome.error;
