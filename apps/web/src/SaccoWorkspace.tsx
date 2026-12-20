@@ -202,9 +202,11 @@ function Field({
 function DataTable({
   rows,
   onOpen,
+  disabled = false,
 }: {
   rows: Record<string, SaccoJson>[];
   onOpen?: (id: string) => void;
+  disabled?: boolean;
 }) {
   const columns: [string, string, (r: Record<string, SaccoJson>) => string][] =
     [
@@ -300,6 +302,7 @@ function DataTable({
                   {text(row['id']) && (
                     <button
                       className="text-button"
+                      disabled={disabled}
                       onClick={() => onOpen(text(row['id']))}
                     >
                       {s.open}
@@ -531,6 +534,19 @@ export default function SaccoWorkspace({
     operation = operations.find((o) => o.id === action),
     rows = rowsOf(data),
     total = text(record(data ?? undefined)['totalFilteredRecords']);
+  const member = record(detail ?? undefined);
+  const canActivateMember =
+    resource === 'members' &&
+    selected !== '' &&
+    member['id'] === selected &&
+    member['active'] === false &&
+    record(member['status'])['code'] === 'clientStatusType.pending';
+  function chooseAction(next: string) {
+    setAction(next);
+    setValues({});
+    setPreview(null);
+    setMessage('');
+  }
   async function perform(job: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -713,6 +729,7 @@ export default function SaccoWorkspace({
     }
   }
   async function open(id: string) {
+    if (action === 'member.activate') chooseAction('');
     setSelected(id);
     setDetail(null);
     setDetailOffset(0);
@@ -769,25 +786,42 @@ export default function SaccoWorkspace({
       setPending(null);
       return;
     }
+    if (result.status === 'uncertain') {
+      setMessage(s.uncertain);
+      return;
+    }
     const waitingForApproval =
       result.status === 'awaiting_approval' ||
       (result.status === 'succeeded' &&
         result.result?.['status'] === 'awaiting_checker');
     setMessage(
       waitingForApproval
-        ? s.queued
+        ? command.operation === 'member.create'
+          ? s.memberRegistrationQueued
+          : command.operation === 'member.activate'
+            ? s.memberActivationQueued
+            : s.queued
         : result.status === 'approved'
           ? s.approved
-          : result.status === 'uncertain'
-            ? s.uncertain
-            : s.confirmed,
+          : s.confirmed,
     );
+    if (
+      ['member.create', 'member.activate'].includes(command.operation) &&
+      (waitingForApproval || result.status === 'succeeded')
+    ) {
+      setAction('');
+      setValues({});
+    }
     setPending(null);
     await refresh();
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!operation) return;
+    if (
+      !operation ||
+      (operation.id === 'member.activate' && !canActivateMember)
+    )
+      return;
     const command: SaccoCommand = {
       request_id: newTransactionId(),
       operation: operation.id,
@@ -994,18 +1028,21 @@ export default function SaccoWorkspace({
                 </button>
               </div>
               {resource === 'members' && (
-                <label className="sacco-search">
-                  {s.search}
-                  <input
-                    value={search}
-                    disabled={!!pending}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      setOffset(0);
-                    }}
-                    maxLength={100}
-                  />
-                </label>
+                <>
+                  <p>{s.memberEnrolmentHelp}</p>
+                  <label className="sacco-search">
+                    {s.search}
+                    <input
+                      value={search}
+                      disabled={!!pending}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setOffset(0);
+                      }}
+                      maxLength={100}
+                    />
+                  </label>
+                </>
               )}
               {resource === 'journals' && (
                 <div className="sacco-field-grid">
@@ -1072,6 +1109,7 @@ export default function SaccoWorkspace({
               )}
               <DataTable
                 rows={rows}
+                disabled={formDisabled}
                 {...(definition?.detail
                   ? { onOpen: (id: string) => void open(id) }
                   : {})}
@@ -1153,20 +1191,33 @@ export default function SaccoWorkspace({
                 <h2>{s.actions}</h2>
                 <p>{s.approvalHelp}</p>
                 {['savings', 'loans'].includes(resource) && <p>{s.cashHelp}</p>}
+                {resource === 'members' &&
+                  operations.some((o) => o.id === 'member.create') && (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={formDisabled || action === 'member.create'}
+                      onClick={() => chooseAction('member.create')}
+                    >
+                      {s.startMemberRegistration}
+                    </button>
+                  )}
                 <label>
                   {s.chooseAction}
                   <select
                     value={action}
                     disabled={formDisabled}
-                    onChange={(e) => {
-                      setAction(e.target.value);
-                      setValues({});
-                      setPreview(null);
-                    }}
+                    onChange={(e) => chooseAction(e.target.value)}
                   >
                     <option value="">{s.select}</option>
                     {operations.map((o) => (
-                      <option key={o.id} value={o.id}>
+                      <option
+                        key={o.id}
+                        value={o.id}
+                        disabled={
+                          o.id === 'member.activate' && !canActivateMember
+                        }
+                      >
                         {o.label}
                       </option>
                     ))}
@@ -1180,7 +1231,9 @@ export default function SaccoWorkspace({
                         <input
                           value={selected}
                           required
-                          disabled={formDisabled}
+                          disabled={
+                            formDisabled || operation.id === 'member.activate'
+                          }
                           inputMode="numeric"
                           onChange={(e) => setSelected(e.target.value)}
                         />
@@ -1213,7 +1266,14 @@ export default function SaccoWorkspace({
                       ))}
                     </div>
                     <p className="hint">{s.exactHelp}</p>
-                    <button className="button primary" disabled={formDisabled}>
+                    <button
+                      className="button primary"
+                      disabled={
+                        formDisabled ||
+                        (operation.id === 'member.activate' &&
+                          !canActivateMember)
+                      }
+                    >
                       {busy
                         ? s.working
                         : operation.quote

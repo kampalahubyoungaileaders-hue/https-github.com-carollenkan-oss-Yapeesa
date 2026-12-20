@@ -933,7 +933,20 @@ try {
     submittedOnDate: start,
   });
   assert(clientId);
-  await execute('member.activate', { activationDate: start }, clientId);
+  const memberRecord = () =>
+    ok('maker', 'GET', `/api/saccos/${org}/records/members?record=${clientId}`);
+  const pendingMember = await memberRecord();
+  assert.equal(pendingMember.id, clientId);
+  assert.equal(pendingMember.active, false);
+  assert.equal(pendingMember.status.code, 'clientStatusType.pending');
+  const memberActivation = await submit(
+    'member.activate',
+    { activationDate: start },
+    clientId,
+  );
+  assert.equal((await memberRecord()).active, false);
+  await check(memberActivation);
+  assert.equal((await memberRecord()).active, true);
   stage = 'savings lifecycle';
   const savingsId = await execute('savings.apply', {
     clientId,
