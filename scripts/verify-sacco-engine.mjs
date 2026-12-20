@@ -30,7 +30,11 @@ import {
 } from '../apps/api/src/sacco-pending-recovery.ts';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { v7 } from 'uuid';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
@@ -156,6 +160,97 @@ async function login(label, fixture) {
     factor_id: process.env[`TEST_${fixture}_FACTOR`],
     code: totp(process.env[`TEST_${fixture}_TOTP`]),
   });
+}
+async function verifyPilotSetup() {
+  const origin = new URL(config.webOrigin);
+  assert.equal(origin.protocol, 'http:');
+  assert.equal(origin.hostname, '127.0.0.1');
+  assert(origin.port, 'Disposable gateway requires an explicit local port');
+  await app.listen({ host: origin.hostname, port: Number(origin.port) });
+  const directory = await mkdtemp(join(tmpdir(), 'yapesa-lender-setup-'));
+  const setupFile = join(directory, 'reviewed.json');
+  const reservationFile = join(directory, 'reservation.json');
+  const plan = {
+    tenant: `${prefix}_pilot`,
+    name: 'Disposable automatic lender',
+    country: 'UG',
+    timezone: 'Africa/Kampala',
+    instance: 'local_lender',
+    terms: {
+      currencyCode: 'UGX',
+      digitsAfterDecimal: '0',
+      inMultiplesOf: '0',
+      principal: '100000',
+      numberOfRepayments: '1',
+      repaymentEvery: '1',
+      repaymentFrequencyType: '2',
+      interestRatePerPeriod: '1',
+      interestRateFrequencyType: '2',
+      amortizationType: '1',
+      interestCalculationPeriodType: '1',
+      transactionProcessingStrategyCode: 'mifos-standard-strategy',
+      daysInMonthType: '1',
+      daysInYearType: '1',
+      accountingRule: '2',
+      isInterestRecalculationEnabled: false,
+      charges: [],
+    },
+  };
+  try {
+    await writeFile(setupFile, JSON.stringify(plan), {
+      mode: 0o600,
+      flag: 'wx',
+    });
+    const execute = promisify(execFile);
+    const environment = {
+      ...process.env,
+      PILOT_YAPESA_ORIGIN: origin.origin,
+      PILOT_YAPESA_SESSION: cookies.get('root').slice('yapesa_session='.length),
+    };
+    const run = async () => {
+      try {
+        const { stdout } = await execute(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            'scripts/provision-lender.mjs',
+            setupFile,
+            reservationFile,
+          ],
+          { env: environment, timeout: 300000 },
+        );
+        return JSON.parse(stdout);
+      } catch (error) {
+        const diagnostic = error.stderr
+          ?.split('\n')
+          .find((line) => line.startsWith('Institution setup stopped at '));
+        throw new Error(diagnostic ?? 'Automatic lender setup command failed', {
+          cause: error,
+        });
+      }
+    };
+    const first = await run();
+    assert.equal(first.tenant, plan.tenant);
+    assert.match(first.organisation, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(await run(), first);
+    const reservation = JSON.parse(await readFile(reservationFile, 'utf8'));
+    const pilotOperator = new Fineract(endpoint, plan.tenant, {
+      username: bootstrap.username,
+      password: reservation.operatorPassword,
+    });
+    assert.equal(
+      (await pilotOperator.request('GET', 'loanproducts')).length,
+      2,
+    );
+    assert.equal(
+      (await pilotOperator.request('GET', 'journalentries?limit=1&offset=0'))
+        .totalFilteredRecords,
+      '0',
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 let org;
 const setup = (action, extra) =>
@@ -2834,6 +2929,8 @@ try {
     -4n,
     'The assigned-staff cash asset increase must match the customer savings liability increase',
   );
+  stage = 'automatic isolated lender setup and Yapesa binding replay';
+  await verifyPilotSetup();
   console.log(
     JSON.stringify({
       proof: 'local-assigned-teller-customer-cash',
@@ -3536,6 +3633,7 @@ try {
       lenderLoanApplicationThroughFirstRepaymentVerified: true,
       lenderCashRepaymentCustodyVerified: true,
       lenderCashDisbursementCustodyVerified: true,
+      automaticLenderSetupAndBindingReplayVerified: true,
       loanInterestAndSettlementMatched: true,
       loanRepaymentReplayPrevented: true,
       nativeJournalsBalanced: true,
@@ -3543,7 +3641,7 @@ try {
       messagesSent: 0,
       externalPaymentTransfers: 0,
       limitation:
-        'Disposable default tenant only; teller closes, two-tenant provisioning, hosted operation and supplied SACCO figures still require separate acceptance.',
+        'Disposable financial fixtures and lender tenant; hosted operation and supplied SACCO figures still require separate acceptance.',
     }),
   );
 } finally {

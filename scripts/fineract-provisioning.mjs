@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { encryptTenantPassword } from '../apps/api/src/fineract-tenant-format.ts';
 import {
   lenderProduct,
@@ -18,10 +17,6 @@ import {
 } from '../apps/api/src/sacco-cash-custody.ts';
 import { installPendingApprovalReport } from '../apps/api/src/sacco-pending-recovery.ts';
 
-const key = (tenant, step) =>
-  createHash('sha256')
-    .update(JSON.stringify(['tenant-provision-v1', tenant, step]))
-    .digest('hex');
 export function validateInstitution(plan) {
   if (
     !plan ||
@@ -53,9 +48,9 @@ export async function installLenderTemplate(
   enableApprovals = true,
 ) {
   validateInstitution(plan);
-  const request = async (method, path, body, requestId) => {
+  const request = async (method, path, body) => {
     try {
-      return await native.request(method, path, body, requestId);
+      return await native.request(method, path, body);
     } catch (error) {
       throw new Error(
         `Native template request ${method} ${path} failed (${error.code ?? 'FAILED'})`,
@@ -64,8 +59,7 @@ export async function installLenderTemplate(
     }
   };
   const read = (path) => request('GET', path);
-  const write = (step, method, path, body) =>
-    request(method, path, body, key(plan.tenant, step));
+  const write = (method, path, body) => request(method, path, body);
   const pick = (rows, matches) => {
     if (!Array.isArray(rows))
       throw new Error('Invalid native template response');
@@ -81,7 +75,7 @@ export async function installLenderTemplate(
   const currencies = await read('currencies');
   const selected = currencies.selectedCurrencyOptions.map((row) => row.code);
   if (!selected.includes(plan.terms.currencyCode))
-    await write('currency', 'PUT', 'currencies', {
+    await write('PUT', 'currencies', {
       currencies: [...selected, plan.terms.currencyCode],
     });
   const accounts = {};
@@ -93,7 +87,7 @@ export async function installLenderTemplate(
     const id =
       existing?.id ??
       (
-        await write(`account/${account.key}`, 'POST', 'glaccounts', {
+        await write('POST', 'glaccounts', {
           name: account.name,
           glCode: account.code,
           type: account.type,
@@ -121,9 +115,7 @@ export async function installLenderTemplate(
       (row) => row.shortName === product.shortName,
     );
     const id =
-      existing?.id ??
-      (await write(`product/${product.key}`, 'POST', 'loanproducts', terms))
-        .resourceId;
+      existing?.id ?? (await write('POST', 'loanproducts', terms)).resourceId;
     const saved = await read(`loanproducts/${identity(id)}`);
     const digits = Number(terms.digitsAfterDecimal);
     if (
@@ -165,7 +157,7 @@ export async function installLenderTemplate(
     const id =
       existing?.id ??
       (
-        await write(`role/${role.key}`, 'POST', 'roles', {
+        await write('POST', 'roles', {
           name,
           description: lenderTemplate.version,
         })
@@ -184,7 +176,7 @@ export async function installLenderTemplate(
     )
       throw new Error('Lender template role includes unsupported permissions');
     if (!selected.length)
-      await write(`role-permissions/${role.key}`, 'PUT', rolePath, {
+      await write('PUT', rolePath, {
         permissions: Object.fromEntries(expected.map((code) => [code, true])),
       });
     const after = (await read(rolePath)).permissionUsageData
@@ -206,17 +198,14 @@ export async function installLenderTemplate(
       before.some((entry) => entry.code === code && entry.selected),
     )
   ) {
-    await write('approval-permissions', 'PUT', 'permissions', {
+    await write('PUT', 'permissions', {
       permissions: Object.fromEntries(required.map((code) => [code, true])),
     });
   }
   if (enableApprovals && !rule?.enabled)
-    await write(
-      'approval-config',
-      'PUT',
-      `configurations/${identity(rule?.id)}`,
-      { enabled: true },
-    );
+    await write('PUT', `configurations/${identity(rule?.id)}`, {
+      enabled: true,
+    });
   if (enableApprovals) {
     const after = await policies();
     if (

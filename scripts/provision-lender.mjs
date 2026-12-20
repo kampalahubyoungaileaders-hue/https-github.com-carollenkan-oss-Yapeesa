@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile as exec } from 'node:child_process';
 import { constants } from 'node:fs';
-import { open, readFile, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { link, mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { v7 } from 'uuid';
@@ -42,18 +42,7 @@ async function openReservation(file, plan) {
   )
     throw new Error('Use an owner-only directory for tenant reservations');
   const hash = createHash('sha256').update(canonical(plan)).digest('hex');
-  let handle;
-  try {
-    handle = await open(
-      file,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
+  const load = async () => {
     const existing = await open(
       file,
       constants.O_RDONLY | constants.O_NOFOLLOW,
@@ -63,19 +52,21 @@ async function openReservation(file, plan) {
       if (
         !metadata.isFile() ||
         metadata.uid !== process.getuid() ||
-        metadata.mode & 0o077 ||
-        metadata.nlink !== 1
+        metadata.mode & 0o077
       )
-        throw new Error('Invalid secret reservation file', { cause: error });
+        throw new Error('Invalid secret reservation file');
       const saved = JSON.parse(await existing.readFile('utf8'));
       if (saved.hash !== hash)
-        throw new Error('Reviewed plan changed after reservation', {
-          cause: error,
-        });
+        throw new Error('Reviewed plan changed after reservation');
       return saved;
     } finally {
       await existing.close();
     }
+  };
+  try {
+    return await load();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
   const saved = {
     hash,
@@ -85,11 +76,24 @@ async function openReservation(file, plan) {
     password: randomBytes(40).toString('base64url'),
     operatorPassword: generatedNativePassword(),
   };
+  const staging = await mkdtemp(join(dirname(file), '.yapesa-reservation-'));
   try {
-    await handle.writeFile(JSON.stringify(saved) + '\n');
-    await handle.sync();
+    const temporary = join(staging, 'reservation.json');
+    const handle = await open(temporary, 'wx', 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(saved) + '\n');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      await link(temporary, file);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      return await load();
+    }
   } finally {
-    await handle.close();
+    await rm(staging, { recursive: true, force: true });
   }
   const parent = await open(dirname(file), 'r');
   try {
@@ -280,15 +284,10 @@ try {
         !/^[1-9]\d*$/.test(account.userId ?? '')
       )
         throw new Error('Native operator identity unavailable');
-      await fresh.request(
-        'PUT',
-        `users/${account.userId}`,
-        {
-          password: credentials.password,
-          repeatPassword: credentials.password,
-        },
-        reservation.requestId,
-      );
+      await fresh.request('PUT', `users/${account.userId}`, {
+        password: credentials.password,
+        repeatPassword: credentials.password,
+      });
       await operator.request('GET', 'offices');
     }
   }

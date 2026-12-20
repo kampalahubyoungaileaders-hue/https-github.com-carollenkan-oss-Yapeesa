@@ -26,8 +26,10 @@ node --env-file=.env --import tsx scripts/provision-lender.mjs reviewed-lender.j
 Return to the same plan and reservation file after an interruption. The file
 contains the generated native credentials and the binding request ID. Store it
 privately and keep it off GitHub. The command returns the Yapesa organisation ID
-and native chart and product IDs on success. Staff still need their own verified
-accounts before they can transact.
+and native chart, product and template role IDs on success. Staff still need
+their own verified accounts before they can transact. For managed staff setup,
+configure the private operator credential for this tenant in the staff worker
+using the existing `FINERACT_PROVISIONERS` setting.
 
 ## Disposable acceptance
 

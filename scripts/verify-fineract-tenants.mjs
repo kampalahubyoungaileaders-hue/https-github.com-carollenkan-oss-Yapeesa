@@ -1413,7 +1413,7 @@ try {
       messagesSent: 0,
       paidResourcesCreated: 0,
       limitation:
-        'Local privileged operator spike; hosted worker, durable provisioning/reconciliation, Yapesa organisation binding and self-serve onboarding remain required. Fixture loan terms are not customer defaults.',
+        'Disposable local tenants and source fixtures. Hosted and institution-data acceptance remain separate.',
     }),
   );
 } catch (error) {
@@ -1421,6 +1421,13 @@ try {
   console.error(
     `Tenant acceptance failed at ${stage}; ${error.code ?? error.name ?? 'FAILED'}`,
   );
+  if (
+    typeof error.message === 'string' &&
+    /^Native template request (GET|POST|PUT) [A-Za-z0-9/=?]+ failed \([A-Z_]+\)$/.test(
+      error.message,
+    )
+  )
+    console.error(error.message);
   console.error(
     (error.stack ?? '')
       .split('\n')

@@ -66,7 +66,8 @@ the Groups ledger remains separate.
 ## Existing native loan book
 
 The operator command reconciles a reviewed book against active Fineract loans
-in one tenant, office, product, currency and cutoff. Use the existing loan
+in one tenant, office, product, currency and cutoff per batch of up to 100 loans.
+Use the existing loan
 opening JSON contract with a top-level `book` property. For loans already in
 Fineract under different external references, add a top-level `nativeLoanIds`
 object mapping each source reference to its distinct native loan ID as a string.
