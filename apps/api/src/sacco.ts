@@ -76,6 +76,11 @@ import {
   saccoPayload,
 } from './sacco-catalog.js';
 import {
+  scopedRescheduleLoan,
+  scopedRescheduleRequest,
+  verifyReschedule,
+} from './sacco-loan-reschedule.js';
+import {
   independentOperations,
   independentCommand,
   independentFingerprint,
@@ -544,7 +549,12 @@ export function registerSacco(
       const c = await staff(await authorise(request, reply), request.params.id);
       return {
         resources: Object.entries(saccoResources)
-          .filter(([, r]) => r.roles.some((role) => c.roles.includes(role)))
+          .filter(
+            ([key, r]) =>
+              r.roles.some((role) => c.roles.includes(role)) &&
+              (key !== 'loan-reschedules' ||
+                c.permissions.includes('READ_RESCHEDULELOAN')),
+          )
           .map(([key, r]) => ({
             id: key,
             label: r.label,
@@ -556,7 +566,9 @@ export function registerSacco(
           .filter(
             (op) =>
               op.roles.some((role) => c.roles.includes(role)) &&
-              (op.checker || c.permissions.includes(op.permission)),
+              (op.checker || c.permissions.includes(op.permission)) &&
+              (!op.id.startsWith('loan.reschedule.') ||
+                c.permissions.includes('READ_RESCHEDULELOAN')),
           )
           .map(({ id, label, resource, fields, target, subTarget, quote }) => ({
             id,
@@ -639,6 +651,19 @@ export function registerSacco(
         await tellerOfficeScope(read, c.officeId, office);
         return asArray(await read(`tellers?officeId=${id(office)}`)).filter(
           (row) => row['officeId'] === office,
+        );
+      }
+      if (request.params.resource === 'loan-reschedules') {
+        if (!c.permissions.includes('READ_RESCHEDULELOAN'))
+          throw new ApiError(403, 'PERMISSION_DENIED');
+        const read = (path: string) => c.client.request('GET', path);
+        if (q.template) return read('rescheduleloans/template');
+        if (q.record)
+          return scopedRescheduleRequest(read, c.officeId, q.record);
+        const loanId = id(q.search);
+        await scopedRescheduleLoan(read, c.officeId, loanId);
+        return asArray(await read(`rescheduleloans?loanId=${loanId}`)).filter(
+          (row) => row['loanId'] === loanId,
         );
       }
       if (request.params.resource === 'reports') {
@@ -2234,6 +2259,29 @@ export function registerSacco(
         };
       if (existing['status'] !== 'missing')
         throw new ApiError(409, 'FINERACT_OUTCOME_UNCERTAIN');
+      if (op.id.startsWith('loan.reschedule.')) {
+        if (!c.permissions.includes('READ_RESCHEDULELOAN'))
+          throw new ApiError(403, 'PERMISSION_DENIED');
+        await verifyReschedule(
+          (p) => c.client.request('GET', p),
+          c.officeId,
+          op.id,
+          body,
+          input.record,
+        );
+        if (
+          op.id === 'loan.reschedule.approve' &&
+          (await rpc(
+            'sacco_reschedule_reviewable',
+            {
+              p_org: org,
+              p_reschedule: id(input.record),
+            },
+            user,
+          )) !== true
+        )
+          throw new ApiError(409, 'SACCO_RESCHEDULE_REVIEW_REQUIRED');
+      }
       requirePrivateGateway(c.endpoint?.localTest, config?.fineractGatewayOnly);
       // Require Fineract's own independent checker for every mutating customer command.
       // Never quietly fall back to an immediate posting when controls are disabled.

@@ -337,6 +337,25 @@ export const saccoOperations: SaccoOperation[] = [
     true,
   ),
   op(
+    'loan.reschedule.request',
+    saccoOperationLabels['loan.reschedule.request']!,
+    'loan-reschedules',
+    managers,
+    'rescheduleloans',
+    'CREATE_RESCHEDULELOAN',
+    'loanId:id rescheduleFromDate:date adjustedDueDate:date submittedOnDate:date rescheduleReasonId:id rescheduleReasonComment',
+  ),
+  op(
+    'loan.reschedule.approve',
+    saccoOperationLabels['loan.reschedule.approve']!,
+    'loan-reschedules',
+    managers,
+    'rescheduleloans/{id}?command=approve',
+    'APPROVE_RESCHEDULELOAN',
+    'approvedOnDate:date',
+    true,
+  ),
+  op(
     'loan.writeoff',
     saccoOperationLabels['loan.writeoff']!,
     'loans',
@@ -473,6 +492,13 @@ export const saccoResources: Record<
     template: 'loans/template?templateType=individual',
     page: true,
   },
+  'loan-reschedules': {
+    label: saccoResourceLabels['loan-reschedules']!,
+    path: 'rescheduleloans',
+    roles: managers,
+    detail: 'rescheduleloans/{id}',
+    template: 'rescheduleloans/template',
+  },
   'savings-products': {
     label: saccoResourceLabels['savings-products']!,
     path: 'savingsproducts',
@@ -590,6 +616,13 @@ export function saccoPayload(
     ['loan.apply', 'loan.quote'].includes(operation.id)
   )
     result['loanType'] = 'individual';
+  if (operation.id === 'loan.reschedule.request') {
+    if (
+      String(result['adjustedDueDate']) <= String(result['rescheduleFromDate'])
+    )
+      throw new ApiError(400, 'INVALID_SACCO_FIELDS');
+    result['recalculateInterest'] = false;
+  }
   if (operation.id === 'member.create') {
     result['active'] = false;
     // This workflow creates individual members, never corporate clients.

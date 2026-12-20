@@ -24,6 +24,8 @@ const checkedActions = [
   'DEPOSIT_SAVINGSACCOUNT',
   'WITHDRAWAL_SAVINGSACCOUNT',
   'WRITEOFF_LOAN',
+  'CREATE_RESCHEDULELOAN',
+  'APPROVE_RESCHEDULELOAN',
 ];
 const savingsFields = [
   'nominalAnnualInterestRate',
