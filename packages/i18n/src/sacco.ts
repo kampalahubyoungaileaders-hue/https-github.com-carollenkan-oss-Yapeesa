@@ -19,6 +19,7 @@ export const saccoText = {
   savings: 'Savings accounts',
   shares: 'Share accounts',
   loans: 'Loans',
+  'loan-reschedules': 'Loan rescheduling',
   products: 'Products',
   teller: 'Teller operations',
   accounting: 'Accounting',
@@ -77,6 +78,14 @@ export const saccoText = {
   optional: 'Optional',
   exactHelp:
     'Enter exact amounts using a decimal point, without currency symbols or grouping commas.',
+  rescheduleReviewRequired:
+    'The initial reschedule request needs a recorded Yapesa draft before it can be submitted for independent approval.',
+  rescheduleInstallmentRequired:
+    'Choose the due date of an unpaid instalment from the current loan schedule.',
+  rescheduleProductUnsupported:
+    'This pilot workflow supports active, single-disbursement cash-accounted loans without interest recalculation.',
+  rescheduleHelp:
+    'Find the loan by its reference. Select an unpaid instalment and enter a later due date. Once the request is recorded, open it to submit the change for approval. Have a different manager approve the proposal in the approval queue before applying the schedule change.',
   dividendHelp:
     'Choose a share product to inspect its dividends. Open a dividend to see member allocations, posting status and savings transaction references. Approval and posting are separate steps.',
   dividendAllocations: 'Dividend allocations',
@@ -118,6 +127,11 @@ export const saccoText = {
   parameters: 'Report parameters',
 } as const;
 export const saccoFieldLabels: Record<string, string> = {
+  loanId: 'Loan reference',
+  rescheduleFromDate: 'Current unpaid instalment due date',
+  adjustedDueDate: 'Proposed later due date',
+  rescheduleReasonId: 'Reason for rescheduling',
+  rescheduleReasonComment: 'Review notes',
   officeId: 'Branch',
   firstname: 'First name',
   lastname: 'Last name',
@@ -279,6 +293,8 @@ export const saccoOperationLabels: Record<string, string> = {
   'loan.disburse': 'Record cash loan disbursement',
   'loan.repay': 'Record cash loan repayment',
   'loan.guarantor': 'Add a member guarantor',
+  'loan.reschedule.request': 'Request a later loan instalment',
+  'loan.reschedule.approve': 'Submit rescheduling for independent approval',
   'loan.writeoff': 'Write off an eligible loan',
   'closure.create': 'Close accounting period',
   'approval.execute': 'Execute my approved command',
@@ -290,6 +306,7 @@ export const saccoResourceLabels: Record<string, string> = {
   savings: 'Savings accounts',
   shares: 'Share accounts',
   loans: 'Loans',
+  'loan-reschedules': 'Loan rescheduling',
   'savings-products': 'Savings products',
   'share-products': 'Share products and dividends',
   dividends: 'Dividend postings',

@@ -82,11 +82,20 @@ function errorText(error: unknown) {
     )
       return s.linkHelp;
   }
+  if (error instanceof ClientError) {
+    if (error.code === 'SACCO_RESCHEDULE_REVIEW_REQUIRED')
+      return s.rescheduleReviewRequired;
+    if (error.code === 'SACCO_RESCHEDULE_INSTALLMENT_REQUIRED')
+      return s.rescheduleInstallmentRequired;
+    if (error.code === 'SACCO_RESCHEDULE_PRODUCT_NOT_SUPPORTED')
+      return s.rescheduleProductUnsupported;
+  }
   return s.error;
 }
 const optionsByField: Record<string, string[]> = {
   productId: ['productOptions'],
   closureReasonId: ['narrations'],
+  rescheduleReasonId: ['rescheduleReasons'],
   officeId: ['officeOptions', 'allowedOffices'],
   fieldOfficerId: ['fieldOfficerOptions', 'staffOptions'],
   paymentTypeId: ['paymentTypeOptions'],
@@ -495,6 +504,7 @@ export default function SaccoWorkspace({
     [to, setTo] = useState(''),
     [office, setOffice] = useState(''),
     [dividendProduct, setDividendProduct] = useState(''),
+    [rescheduleLoan, setRescheduleLoan] = useState(''),
     [detailOffset, setDetailOffset] = useState(0),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -509,7 +519,7 @@ export default function SaccoWorkspace({
     [preview, setPreview] = useState<SaccoJson | null>(null);
   const detailScope = useRef(''),
     detailSerial = useRef(0);
-  const nextDetailScope = `${org}/${resource}/${dividendProduct}`;
+  const nextDetailScope = `${org}/${resource}/${dividendProduct}/${rescheduleLoan}`;
   if (detailScope.current !== nextDetailScope) {
     detailScope.current = nextDetailScope;
     detailSerial.current++;
@@ -543,6 +553,10 @@ export default function SaccoWorkspace({
       }
       query['product'] = dividendProduct;
     }
+    if (resource === 'loan-reschedules') {
+      if (!/^[1-9]\d{0,18}$/.test(rescheduleLoan)) return;
+      query['search'] = rescheduleLoan;
+    }
     if (search && resource === 'members') query['search'] = search;
     if (resource === 'journals') {
       if (!from || !to || !office) {
@@ -564,6 +578,7 @@ export default function SaccoWorkspace({
     setDetail(null);
     setSelected('');
     setDividendProduct('');
+    setRescheduleLoan('');
     setAction('');
     setPending(null);
     setError('');
@@ -612,6 +627,13 @@ export default function SaccoWorkspace({
       }
       query['product'] = dividendProduct;
     }
+    if (resource === 'loan-reschedules') {
+      if (!/^[1-9]\d{0,18}$/.test(rescheduleLoan)) {
+        setBusy(false);
+        return;
+      }
+      query['search'] = rescheduleLoan;
+    }
     if (search && resource === 'members') query['search'] = search;
     if (resource === 'journals') {
       if (!from || !to || !office) {
@@ -643,6 +665,7 @@ export default function SaccoWorkspace({
     to,
     office,
     dividendProduct,
+    rescheduleLoan,
     catalog,
   ]);
   useEffect(() => {
@@ -1026,6 +1049,23 @@ export default function SaccoWorkspace({
                         setDividendProduct(e.target.value);
                         setOffset(0);
                       }}
+                    />
+                  </label>
+                </>
+              )}
+              {resource === 'loan-reschedules' && (
+                <>
+                  <p>{s.rescheduleHelp}</p>
+                  <label>
+                    {saccoFieldLabels['loanId']}
+                    <input
+                      value={rescheduleLoan}
+                      inputMode="numeric"
+                      maxLength={19}
+                      disabled={!!pending}
+                      onChange={(event) =>
+                        setRescheduleLoan(event.target.value)
+                      }
                     />
                   </label>
                 </>

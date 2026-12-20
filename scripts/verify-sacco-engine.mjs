@@ -185,10 +185,16 @@ async function submit(operation, values = {}, record, subRecord) {
     command,
   );
   assert(['succeeded', 'awaiting_approval'].includes(result.status));
-  if (result.status === 'succeeded') assert(result.result.command_id);
+  if (operation === 'loan.reschedule.request') {
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.result.status, 'recorded');
+    assert.match(result.result.resource_id, /^[1-9]\d*$/);
+  } else if (result.status === 'succeeded') {
+    assert(result.result.command_id);
+  }
   return { command, result };
 }
-async function check(pending) {
+async function check(pending, beforeExecute) {
   if (pending.result.status === 'awaiting_approval') {
     const proposal = pending.result.id;
     const hash = pending.result.result.review_hash;
@@ -213,6 +219,7 @@ async function check(pending) {
       },
     );
     assert.equal(approved.status, 'approved');
+    if (beforeExecute) await beforeExecute();
     const command = {
       request_id: v7(),
       operation: 'approval.execute',
@@ -377,8 +384,12 @@ try {
     'APPROVE_LOAN',
     'DISBURSE_LOAN',
     'REPAYMENT_LOAN',
+    'CREATE_RESCHEDULELOAN',
+    'APPROVE_RESCHEDULELOAN',
   ];
   const independent = new Set([
+    'CREATE_RESCHEDULELOAN',
+    'APPROVE_RESCHEDULELOAN',
     'CLOSE_CLIENT',
     'CREATE_TELLER',
     'ALLOCATECASHIER_TELLER',
@@ -404,6 +415,7 @@ try {
     ...reportDefinitions.map((r) => `READ_${r.name}`),
     'READ_LOAN',
     'READ_LOANPRODUCT',
+    'READ_RESCHEDULELOAN',
     'READ_CLIENT',
     'READ_SAVINGSACCOUNT',
     'READ_SAVINGSPRODUCT',
@@ -1623,6 +1635,103 @@ try {
     role: 'loan_officer',
     enabled: false,
   });
+  stage = 'staff loan reschedule request, review and execution';
+  const overduePath = `loans/${overdueLoan}?associations=repaymentSchedule`;
+  const overdueBefore = await native(maker.client, 'GET', overduePath);
+  const firstDue = (data) =>
+    data.repaymentSchedule.periods
+      .find((row) => row.period === '1')
+      .dueDate.map((part) => String(part).padStart(2, '0'))
+      .join('-');
+  const rawReasons =
+    (
+      await ok(
+        'maker',
+        'GET',
+        `/api/saccos/${org}/records/loan-reschedules?template=true`,
+      )
+    ).rescheduleReasons ?? [];
+  let rescheduleReasonId = rawReasons[0]?.id;
+  if (!rescheduleReasonId) {
+    const group = (await native(root, 'GET', 'codes')).find(
+      (row) => row.name === 'LoanRescheduleReason',
+    );
+    assert(group);
+    const path = `codes/${group.id}/codevalues`;
+    const label = `${prefix}_reschedule_reason`;
+    await native(root, 'POST', path, {
+      name: label,
+      position: '1',
+      isActive: true,
+    });
+    rescheduleReasonId = (await native(root, 'GET', path)).find(
+      (row) => row.name === label,
+    )?.id;
+  }
+  assert.match(rescheduleReasonId ?? '', /^\d+$/);
+  const rescheduleValues = {
+    loanId: overdueLoan,
+    rescheduleFromDate: firstDue(overdueBefore),
+    adjustedDueDate: iso(15),
+    submittedOnDate: today,
+    rescheduleReasonId,
+    rescheduleReasonComment: 'Disposable pilot rescheduling proof',
+  };
+  const readRequests = async () =>
+    ok(
+      'maker',
+      'GET',
+      `/api/saccos/${org}/records/loan-reschedules?search=${overdueLoan}`,
+    );
+  assert.deepEqual(await readRequests(), []);
+  const requestReschedule = await submit(
+    'loan.reschedule.request',
+    rescheduleValues,
+  );
+  assert.deepEqual(
+    await ok(
+      'maker',
+      'POST',
+      `/api/saccos/${org}/commands`,
+      requestReschedule.command,
+    ),
+    requestReschedule.result,
+  );
+  const scheduleRequests = await readRequests();
+  assert.equal(scheduleRequests.length, 1);
+  const scheduleId = scheduleRequests[0].id;
+  assert.equal(scheduleId, requestReschedule.result.result.resource_id);
+  assert.equal(
+    firstDue(await native(maker.client, 'GET', overduePath)),
+    firstDue(overdueBefore),
+  );
+  const approveReschedule = await submit(
+    'loan.reschedule.approve',
+    { approvedOnDate: today },
+    scheduleId,
+  );
+  assert.equal(
+    firstDue(await native(maker.client, 'GET', overduePath)),
+    firstDue(overdueBefore),
+  );
+  await check(approveReschedule, async () => {
+    assert.equal(
+      firstDue(await native(maker.client, 'GET', overduePath)),
+      firstDue(overdueBefore),
+    );
+  });
+  const rescheduledLoan = await native(maker.client, 'GET', overduePath);
+  assert.equal(firstDue(rescheduledLoan), rescheduleValues.adjustedDueDate);
+  assert.equal(
+    rescheduledLoan.summary.totalOutstanding,
+    overdueBefore.summary.totalOutstanding,
+  );
+  await ok(
+    'maker',
+    'POST',
+    `/api/saccos/${org}/commands`,
+    approveReschedule.command,
+  );
   stage = 'native teller allocations, own drawer scope and settlement';
   const tellerId = await execute('teller.create', {
     officeId: office,
@@ -3524,6 +3633,7 @@ try {
       actualNativeTrialBalanceIncomeAndBalanceSheetVerified: true,
       individuallyAuthorisedReportPdfVerified: true,
       nativeCurrentPortfolioRiskAndCollectionsVerified: true,
+      staffRescheduleWithIndependentApprovalVerified: true,
       loanOfficerAccountingReportsDenied: true,
       nativeCashAllocationAndSettlementWithIndependentApproval: true,
       cashierParentAndOwnStaffScopeEnforced: true,

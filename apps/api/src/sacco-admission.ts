@@ -41,6 +41,8 @@ export function admissionScope(
     if (
       field.type === 'date' &&
       field.key !== 'dateOfBirth' &&
+      field.key !== 'rescheduleFromDate' &&
+      field.key !== 'adjustedDueDate' &&
       typeof value === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(value)
     )

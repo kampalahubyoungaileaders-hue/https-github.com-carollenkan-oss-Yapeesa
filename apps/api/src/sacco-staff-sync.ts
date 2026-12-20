@@ -56,6 +56,7 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
   for (const code of [
     'READ_LOAN',
     'READ_LOANPRODUCT',
+    'READ_RESCHEDULELOAN',
     'READ_PAYMENTTYPE',
     'READ_SAVINGSACCOUNT',
     'READ_SAVINGSPRODUCT',
@@ -116,7 +117,11 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
       if (available.has(code)) codes.add(code);
   if (role === 'manager')
     for (const op of saccoOperations.filter(
-      (o) => !o.checker && !o.quote && !independentOperations.has(o.id),
+      (o) =>
+        !o.checker &&
+        !o.quote &&
+        o.id !== 'loan.reschedule.request' &&
+        !independentOperations.has(o.id),
     ))
       if (available.has(`${op.permission}_CHECKER`))
         codes.add(`${op.permission}_CHECKER`);
