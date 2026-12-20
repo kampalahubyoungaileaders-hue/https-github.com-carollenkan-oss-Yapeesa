@@ -166,7 +166,8 @@ grants the report's read permission when present.
 
 Staff open **Lender collections** to see unpaid instalments as of the native
 business date for their assigned office and the institution currency. The
-worklist displays principal, interest, fees and penalties separately. This
-workspace reads the current book. Borrower registration, repayment posting
-from the lender workspace, field receipts, and automatic provisioning remain
-separate milestones.
+worklist displays principal, interest, fees and penalties separately. The collections worklist reads the current book. Office collections ageing groups
+the same unpaid instalments by days past due, checks the total against the
+source report, and exports the verified bands as CSV. The borrower and loan tabs support reviewed enrolment, activation,
+disbursement and repayment. Operator-led automatic local setup is described above.
+Field receipts and hosted self-service remain open.

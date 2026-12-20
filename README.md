@@ -1,18 +1,25 @@
 # Yapesa
 
-Digital records for savings groups, lenders and SACCOs, from Fencher Technologies.
-The authenticated web app includes Groups administration, meeting records,
-shares, Social fund, fines, loans, approvals, share-out and reports. A separate
-sample workspace uses labelled browser-only records. A development deployment is available at
-https://yapesa-web.onrender.com/#live with the first administrator activated.
-See [hosting and onboarding](docs/HOSTING.md). The agreed scope
-and later phases are in [the build brief](docs/BUILD_BRIEF.md).
+Yapesa is a community finance platform for savings groups (VSLAs), SACCOs and
+lenders. It supports member and borrower records, savings, shares, lending,
+collections, accounting, and independently reviewed financial operations.
 
-The Fineract-backed SACCO workspace is under development on PR #22, including
-individual staff identities, controlled account/loan commands and dividend
-posting visibility. It is not a complete or hosted SACCO/Lenders release. See the
-[full-system acceptance checklist](docs/SYSTEM_ACCEPTANCE.md) and
-[SACCO implementation scope](docs/SACCO_PLATFORM.md) before onboarding customers.
+- **Groups / VSLA** covers group cycles, meetings, member contributions, loans,
+  fines, Social Fund, cash reconciliation, share-out, statements and reporting.
+- **SACCO** uses Fineract for member savings and shares, dividends, loans,
+  teller operations, accounting, approval and reconciliation.
+- **Lenders** uses Fineract for borrower enrolment, loan servicing and
+  office-scoped collections. Collections ageing groups unpaid instalments
+  by due date and reconciles them to the reported office total.
+- **Shared platform** provides role-based access, administration, local
+  institution provisioning, individual staff identities, audit and import checks.
+
+Use the [documentation index](docs/README.md) to find the product and operator guides.
+Use [system acceptance](docs/SYSTEM_ACCEPTANCE.md) for verified scope and open
+work, [verification](docs/VERIFICATION.md) for test commands and evidence, and
+the [internal rehearsal](docs/INTERNAL_PILOT.md) for end-to-end exercises.
+The [build brief](docs/BUILD_BRIEF.md) records planned scope. Develop and test
+on the local stack with fictional records.
 
 ## Saved organisation records
 
@@ -31,7 +38,7 @@ The saved workspace also provides server-generated [PDF share statements](docs/S
 for the selected group or member, with the same account permissions as the ledger.
 
 Sign-in includes [SMS PIN recovery](docs/RECOVERY.md), retaining existing staff
-authenticator verification. Lost-authenticator recovery remains separate.
+authenticator verification. [Staff authenticator recovery](docs/AUTHENTICATOR_RECOVERY.md) requires two independent administrators.
 
 ## Open the web workspace
 
@@ -115,15 +122,15 @@ Branch protection must require `checks`, `local-stack`, `secure-web` and
 ## Structure
 
 - `apps/mobile`: Expo Router development-build shell.
-- `apps/web`: React/Vite responsive Groups and SACCO web workspaces.
-- `apps/api`: Fastify authentication gateway, Groups API and controlled native SACCO integration.
+- `apps/web`: React/Vite web workspaces for Groups, SACCOs and lenders.
+- `apps/api`: Fastify authentication gateway, Groups API and controlled native SACCO and lender integration.
 - `packages/domain`: tested integer Groups calculations; saved financial writes are recalculated and posted in Postgres.
 - `packages/api-client`: generated OpenAPI types and typed API client.
 - `packages/ui-tokens`, `i18n`, `country-packs`: shared foundations.
 - `supabase`: CLI-generated local configuration, migrations and tests.
-- `infra/fineract`: unmodified official Fineract **1.12.0**, Java 21,
+- `infra/fineract`: pinned Fineract **1.12.0**, Java 21,
   PostgreSQL **17.6**, and local tenant bootstrap.
-- `infra/templates`: lender/SACCO templates begin in Phase 5.
+- `infra/templates`: versioned native lender template. The SACCO operator uses it with the savings, shares, cash and accounting configuration in `scripts/fineract-sacco-setup.mjs`.
 
 Dependencies are exact-pinned with a committed pnpm lockfile. See
 [dependency purposes and licences](docs/DEPENDENCIES.md),

@@ -152,6 +152,20 @@ test('lender opens the office collections worklist and sees exact components', a
     page.getByRole('heading', { name: 'Lender collections' }),
   ).toBeVisible();
   await expect(page.getByText('UGX 10,015.25', { exact: true })).toBeVisible();
+  const ageing = page.getByRole('table', {
+    name: 'Collections ageing as of 2026-11-03',
+  });
+  await expect(
+    ageing.getByRole('row', { name: /1–30 days overdue/ }),
+  ).toContainText('10,015.25');
+  await expect(
+    ageing.getByRole('row', { name: /Due today or later/ }),
+  ).toContainText('0');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download ageing CSV' }).click();
+  expect((await download).suggestedFilename()).toBe(
+    'collections-ageing-2026-11-03.csv',
+  );
   const row = page.getByRole('row').filter({ hasText: 'LN-01' });
   await expect(row.getByText('Overdue')).toBeVisible();
   await expect(row.getByText('5.25', { exact: true })).toBeVisible();
