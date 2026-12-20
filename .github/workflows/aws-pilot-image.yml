@@ -1,0 +1,48 @@
+name: Publish Yapesa pilot image
+on:
+  push:
+    branches: [ops/yapesa-aws-pilot-image]
+    paths: [.github/workflows/aws-pilot-image.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: yapesa-aws-pilot-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/ops/yapesa-aws-pilot-image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      AWS_REGION: eu-central-1
+      REGISTRY: 880337794255.dkr.ecr.eu-central-1.amazonaws.com
+      REPOSITORY: yapesa-pilot-web
+      RELEASE_SHA: 83ec7c54f943f7e1a80b56c52c51abf54a6eeae7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 83ec7c54f943f7e1a80b56c52c51abf54a6eeae7
+          persist-credentials: false
+      - name: Build and smoke-test the pinned pilot image
+        run: |
+          image="$REGISTRY/$REPOSITORY:$RELEASE_SHA"
+          docker build --file infra/Dockerfile.web --tag "$image" .
+          docker run --detach --name yapesa-pilot --publish 127.0.0.1:3000:3000 "$image"
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:3000/health
+          curl -fsS http://127.0.0.1:3000/ | grep -F '<title>Yapesa</title>'
+          curl -fsS http://127.0.0.1:3000/api/session | grep -F '"configured":false'
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::880337794255:role/yapesa-pilot-github-publish
+          aws-region: eu-central-1
+          allowed-account-ids: '880337794255'
+      - name: Publish the immutable image to Amazon ECR
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$RELEASE_SHA" >/dev/null 2>&1; then
+            exit 0
+          fi
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          docker push "$REGISTRY/$REPOSITORY:$RELEASE_SHA"
+          docker logout "$REGISTRY"
