@@ -1,7 +1,26 @@
 # Verification status
 
-Updated 9 November 2026. The build brief remains the product source of truth;
-passing a development release does not mean every phase is complete.
+Current acceptance is tied to the exact commit and its check results. The
+[build brief](BUILD_BRIEF.md) describes planned scope. The
+[acceptance matrix](SYSTEM_ACCEPTANCE.md) distinguishes verified workflows from
+remaining product and institution acceptance.
+
+## Local and continuous verification
+
+| Check                                                       | Evidence                                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm check`                                                | Formatting, types, unit tests, financial calculations and web build                                                      |
+| `pnpm test:integration` after starting the local test stack | Real Supabase authentication, role and tenant boundaries, audit trails and duplicate/recovery scenarios                  |
+| `pnpm test:web`                                             | Desktop and phone browser journeys with controlled fixtures                                                              |
+| CI `local-stack`                                            | Native Fineract end-to-end accounting, financial reconciliation, maker-checker, tenant isolation and independent restore |
+| CI `institution-setup`                                      | Operator-led SACCO and lender setup, replay and native financial exceptions                                              |
+| [Internal pilot rehearsal](INTERNAL_PILOT.md)               | Expected outcomes and controls before any institution trial                                                              |
+
+Use synthetic records on the disposable stack. An isolated temporary stack is
+appropriate for native integration when local Docker is unavailable.
+
+Recent verified evidence includes [SACCO setup and migration, PR #23](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/23)
+and [staff rescheduling, PR #24](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/24).
 
 ## Verified group functionality
 
@@ -75,10 +94,10 @@ identity proof independently passed restricted per-staff roles, individual audit
 attribution, role revocation and unknown-tenant denial without creating financial
 accounts or sending messages. Production backup scheduling, encrypted off-site retention
 and an isolated hosted/fresh-cluster restoration are not yet configured or proven.
-Pinned Fineract/Java 21/PostgreSQL 17 readiness passes Docker CI, but hosted staff
-credential/link synchronization, tenant templates and SACCO/lender workflows remain. Live hosting
-and actual worked SACCO month/dividend examples are prerequisites for financial
-acceptance; group tables must never emulate their accounting.
+Docker CI exercises the pinned Fineract stack, operator-led tenant templates,
+staff identity and financial workflows. Independently reviewed SACCO month and
+dividend examples are still required for institution acceptance. Group tables
+and Fineract each retain their own accounting scopes.
 
 Android source and JavaScript/Hermes export exist. Native APK compilation/device
 measurements and offline workflows remain explicitly deferred by the founder.

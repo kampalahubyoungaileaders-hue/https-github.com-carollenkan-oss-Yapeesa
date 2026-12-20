@@ -434,6 +434,17 @@ Phase 8. Prepare for real users: production setup as code, automated daily backu
 Done when: the system runs in production with backups and alerts working, and a restore has been done once.
 ```
 
+## Product completion and testing
+
+Prioritise the product workflows in this brief. Develop with synthetic data and
+test continuously. Use unit and integration tests for individual functions,
+browser and end-to-end tests for staff and member journeys, independent financial
+and ledger totals, and tests for roles, tenant isolation, maker-checker, audit,
+failed responses, duplicate requests and recovery. Rehearse representative VSLA,
+SACCO and lender scenarios on the local stack or a disposable isolated test
+environment. See [system acceptance](SYSTEM_ACCEPTANCE.md) for current evidence
+and gaps. Hosting requirements apply separately to a deployment with real records.
+
 ## Hosting stages and open questions
 
 Hosting costs nothing until real records arrive. These figures are estimates for planning, at UGX 3,700 to the dollar; check current prices before committing.

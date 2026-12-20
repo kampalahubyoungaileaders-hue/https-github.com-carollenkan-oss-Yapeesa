@@ -1,9 +1,9 @@
-# Web completion work
+# Web product status
 
 The full-system checklist is in [SYSTEM_ACCEPTANCE.md](SYSTEM_ACCEPTANCE.md).
 Groups completion below does not mean the SACCO and Lenders modules are complete.
 
-Completed and live: group administration, shares and corrections, Social fund,
+Implemented and verified in development: group administration, shares and corrections, Social fund,
 fines, scheduled loans, meetings with two-officer closing, final share-out and
 individual payout receipts, share statements, PIN recovery, new-cycle setup with
 post-share-out cash/Social carry-forward, calculation-review resolution and
@@ -28,19 +28,19 @@ individual audit attribution, write revocation and rejected unknown tenants on t
 pinned unmodified service. It creates no financial accounts. See
 `FINERACT_STAFF_PROOF.md`; this is not a hosted tenant or SACCO/lender release.
 
-Remaining work:
+## SACCO and Lenders workspaces
 
-- Production backup scheduling, encrypted off-site retention and an isolated
-  hosted restore exercise.
-- SACCO staff mapping, encrypted individual credentials, approval queue,
-  native account/loan forms and development acceptance now exist on PR #22.
-  Tenant templates, teller settlement, imports, member self-service, Lenders and
-  uncertain-outcome reconciliation remain unfinished. Live
-  hosting and the actual worked SACCO month/dividend examples are prerequisites
-  for accepting those financial workflows.
+The web app exposes staff identity and role management, native maker/checker and
+Yapesa approval queues, member-linked self-service, teller operations, accounting
+reports, and import and transaction reconciliation. Local automatic setup
+creates named SACCOs and lenders. The Lenders workspace has borrower enrolment
+and activation, loan applications and repayments, and office collections.
 
-Offline and native Android compilation remain deferred. Android sources are
-maintained; a JavaScript export is not an APK/device test. No live financial
-fixtures or unsolicited SMS messages are part of deployment. Closed financial
-corrections remain locked pending the worked correction policy; review requests
-preserve the original records without inventing adjustment rules.
+Engine tests verify financial exception behaviour. Staff-facing repayment
+corrections, full teller reversal coverage and new-account member enrolment remain
+open. Validate each institution's products and financial controls independently.
+See [current acceptance scope](SYSTEM_ACCEPTANCE.md).
+
+Native Android compilation and offline operation remain open. Closed Groups
+financial records have a review path that preserves original evidence. Posting
+corrections requires an approved accounting policy.

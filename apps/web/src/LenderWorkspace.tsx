@@ -7,6 +7,8 @@ import {
 } from '@yapesa/api-client';
 import LenderBorrowers from './LenderBorrowers';
 import LenderLoans from './LenderLoans';
+import { lenderAgeing } from './lender-ageing';
+import { exportRows } from './workspace';
 import './sacco.css';
 
 function money(value: string) {
@@ -25,6 +27,7 @@ export default function LenderWorkspace({
 }) {
   const [selected, select] = useState(choices[0]?.id ?? '');
   const [data, setData] = useState<LenderCollections | null>(null);
+  const [ageing, setAgeing] = useState<ReturnType<typeof lenderAgeing>>([]);
   const [error, setError] = useState('');
   const [revision, refresh] = useState(0);
   const [tab, setTab] = useState<'collections' | 'borrowers' | 'loans'>(
@@ -37,21 +40,70 @@ export default function LenderWorkspace({
     void api
       .lenderCollections(selected)
       .then((result) => {
-        if (live) setData(result);
+        if (!live) return;
+        setAgeing(lenderAgeing(result));
+        setData(result);
+        setError('');
       })
       .catch((cause: unknown) => {
         if (!live) return;
+        setData(null);
+        setAgeing([]);
         setError(
           cause instanceof ClientError &&
             cause.code === 'LENDER_COLLECTIONS_REPORT_REQUIRED'
             ? 'The verified collections report needs to be configured for this institution.'
-            : 'Collections are unavailable. Check your access or try again.',
+            : !(cause instanceof ClientError)
+              ? 'The collections report could not be reconciled. Refresh or ask the institution administrator to review the source.'
+              : 'Collections are unavailable. Check your access or try again.',
         );
       });
     return () => {
       live = false;
     };
   }, [selected, revision, tab]);
+
+  function downloadAgeing() {
+    if (!data?.as_of) return;
+    const rows = ageing.map((period) => [
+      data.as_of!,
+      data.office,
+      data.currency,
+      period.label,
+      String(period.instalments),
+      period.principal,
+      period.interest,
+      period.fees,
+      period.penalties,
+      period.total,
+    ]);
+    const blob = new Blob(
+      [
+        exportRows([
+          [
+            'As of',
+            'Office',
+            'Currency',
+            'Due period',
+            'Instalments',
+            'Principal',
+            'Interest',
+            'Fees',
+            'Penalties',
+            'Total due',
+          ],
+          ...rows,
+        ]),
+      ],
+      { type: 'text/csv;charset=utf-8' },
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `collections-ageing-${data.as_of}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <main className="sacco-workspace">
@@ -137,6 +189,46 @@ export default function LenderWorkspace({
                 </strong>{' '}
                 due across {data.rows.length} instalments
               </p>
+              {data.as_of && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={downloadAgeing}
+                >
+                  Download ageing CSV
+                </button>
+              )}
+              {data.as_of && (
+                <div className="table-wrap">
+                  <table>
+                    <caption>Collections ageing as of {data.as_of}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Due period</th>
+                        <th scope="col">Instalments</th>
+                        <th scope="col">Principal</th>
+                        <th scope="col">Interest</th>
+                        <th scope="col">Fees</th>
+                        <th scope="col">Penalties</th>
+                        <th scope="col">Total due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ageing.map((period) => (
+                        <tr key={period.label}>
+                          <th scope="row">{period.label}</th>
+                          <td>{period.instalments}</td>
+                          <td>{money(period.principal)}</td>
+                          <td>{money(period.interest)}</td>
+                          <td>{money(period.fees)}</td>
+                          <td>{money(period.penalties)}</td>
+                          <td>{money(period.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {data.rows.length > 0 && (
                 <div className="table-wrap">
                   <table>

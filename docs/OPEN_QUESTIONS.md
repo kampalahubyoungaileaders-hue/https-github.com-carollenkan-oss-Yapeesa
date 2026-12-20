@@ -1,14 +1,15 @@
 # Open questions
 
-These do not block Phase 0 code scaffolding.
+Use [system acceptance](SYSTEM_ACCEPTANCE.md) for current product gaps. This
+decision register also preserves earlier phase questions.
 
 1. Which locally purchased 2 GB Android 9 device will be the reference device?
    Validate Expo SDK 58 on it before accepting device and performance targets.
 2. Provide a group cycle, a SACCO month, and a worked dividend example before
    their relevant phases. No financial rule is inferred from missing records.
 3. The online workflow posts the server-calculated amount and preserves submitted
-   inputs with a review flag. Define the later Fencher review/resolution authority
-   and user-facing process before implementing that review interface.
+   inputs with a review flag. Use [the review workflow](REVIEW_WORKFLOW.md) for
+   implemented resolution and the boundary on closed-record changes.
 4. Before offline approver PINs are implemented, define their enrolment, hashed
    local verification, lockout/recovery, revocation and second-factor interaction.
 5. Phase 0 acceptance needs the Docker CI run plus a native development build on
@@ -16,7 +17,7 @@ These do not block Phase 0 code scaffolding.
    successful device test. Confirm PostgreSQL 17 against the pinned Fineract.
 6. Main-branch protection now requires pull requests and the `checks`,
    `local-stack`, `secure-web` and `web-browser` jobs, including for administrators.
-   Keep these requirements when changing CI.
+   Current acceptance also reviews `institution-setup`.
 
 No payment-transfer integration is introduced by the current web release. Free development hosting is configured; production readiness is separate.
 
