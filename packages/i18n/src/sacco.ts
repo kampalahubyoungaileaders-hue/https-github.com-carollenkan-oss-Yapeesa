@@ -79,13 +79,13 @@ export const saccoText = {
   exactHelp:
     'Enter exact amounts using a decimal point, without currency symbols or grouping commas.',
   rescheduleReviewRequired:
-    'The initial reschedule request needs an independently approved Yapesa record before it can change the loan schedule.',
+    'The initial reschedule request needs a recorded Yapesa draft before it can be submitted for independent approval.',
   rescheduleInstallmentRequired:
     'Choose the due date of an unpaid instalment from the current loan schedule.',
   rescheduleProductUnsupported:
     'This pilot workflow supports active, single-disbursement cash-accounted loans without interest recalculation.',
   rescheduleHelp:
-    'Find the loan by its reference. Select an unpaid instalment and enter a later due date. Once the request is recorded, open it to submit the change for approval. Review pending approvals separately before the schedule changes.',
+    'Find the loan by its reference. Select an unpaid instalment and enter a later due date. Once the request is recorded, open it to submit the change for approval. Have a different manager approve the proposal in the approval queue before applying the schedule change.',
   dividendHelp:
     'Choose a share product to inspect its dividends. Open a dividend to see member allocations, posting status and savings transaction references. Approval and posting are separate steps.',
   dividendAllocations: 'Dividend allocations',

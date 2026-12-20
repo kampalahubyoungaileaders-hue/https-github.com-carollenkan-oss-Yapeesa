@@ -188,7 +188,7 @@ async function submit(operation, values = {}, record, subRecord) {
   if (result.status === 'succeeded') assert(result.result.command_id);
   return { command, result };
 }
-async function check(pending) {
+async function check(pending, beforeExecute) {
   if (pending.result.status === 'awaiting_approval') {
     const proposal = pending.result.id;
     const hash = pending.result.result.review_hash;
@@ -213,6 +213,7 @@ async function check(pending) {
       },
     );
     assert.equal(approved.status, 'approved');
+    if (beforeExecute) await beforeExecute();
     const command = {
       request_id: v7(),
       operation: 'approval.execute',
@@ -381,6 +382,8 @@ try {
     'APPROVE_RESCHEDULELOAN',
   ];
   const independent = new Set([
+    'CREATE_RESCHEDULELOAN',
+    'APPROVE_RESCHEDULELOAN',
     'CLOSE_CLIENT',
     'CREATE_TELLER',
     'ALLOCATECASHIER_TELLER',
@@ -1679,8 +1682,7 @@ try {
     'loan.reschedule.request',
     rescheduleValues,
   );
-  assert.deepEqual(await readRequests(), []);
-  await check(requestReschedule);
+  assert.equal(requestReschedule.result.result.status, 'recorded');
   const scheduleRequests = await readRequests();
   assert.equal(scheduleRequests.length, 1);
   const scheduleId = scheduleRequests[0].id;
@@ -1697,7 +1699,12 @@ try {
     firstDue(await native(maker.client, 'GET', overduePath)),
     firstDue(overdueBefore),
   );
-  await check(approveReschedule);
+  await check(approveReschedule, async () => {
+    assert.equal(
+      firstDue(await native(maker.client, 'GET', overduePath)),
+      firstDue(overdueBefore),
+    );
+  });
   const rescheduledLoan = await native(maker.client, 'GET', overduePath);
   assert.equal(firstDue(rescheduledLoan), rescheduleValues.adjustedDueDate);
   assert.equal(

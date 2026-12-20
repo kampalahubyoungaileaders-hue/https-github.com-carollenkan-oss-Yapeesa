@@ -16,10 +16,11 @@ Keep the setup operator separate from day-to-day staff.
 
 The rescheduling workflow is scoped to cash-accounted, single-disbursement
 loans without interest recalculation. Configure approved rescheduling reasons in
-Fineract and enable the native maker-checker permissions for creating and
-approving a reschedule. In **Loan rescheduling**, use the loan reference to read
-its requests. Review the proposal in the approval queue, then open the recorded
-request to submit the schedule change for independent approval.
+Fineract. On the pinned engine, the native checker permissions for rescheduling
+are unavailable. Keep the native reschedule approval flag disabled and use
+Yapesa's independent approval queue. In **Loan rescheduling**, create the draft,
+locate it by loan reference, and submit it for review. A different manager
+approves the change before the original proposer can apply it.
 
 For this rehearsal, route repayment corrections and cash reversals through the
 existing reviewed operator procedures on disposable records. The Yapesa cashier

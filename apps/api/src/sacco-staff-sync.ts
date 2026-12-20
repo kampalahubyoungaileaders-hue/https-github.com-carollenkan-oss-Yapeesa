@@ -117,7 +117,11 @@ export function staffPermissions(role: StaffRole, available: Set<string>) {
       if (available.has(code)) codes.add(code);
   if (role === 'manager')
     for (const op of saccoOperations.filter(
-      (o) => !o.checker && !o.quote && !independentOperations.has(o.id),
+      (o) =>
+        !o.checker &&
+        !o.quote &&
+        o.id !== 'loan.reschedule.request' &&
+        !independentOperations.has(o.id),
     ))
       if (available.has(`${op.permission}_CHECKER`))
         codes.add(`${op.permission}_CHECKER`);
