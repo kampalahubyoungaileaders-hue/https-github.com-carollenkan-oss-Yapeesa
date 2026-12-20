@@ -3,6 +3,7 @@ import { t } from '@yapesa/i18n';
 import { calcVersion } from '@yapesa/domain';
 import { Icon, type IconName } from './icons';
 import YapesaLogo from './YapesaLogo';
+import BrandCredits from './BrandCredits';
 import {
   groups,
   members,
@@ -413,7 +414,6 @@ export default function App() {
             >
               <Icon name={item.icon} />
               <span>{t(item.page)}</span>
-              {page === item.page && <span className="nav-active-dot" />}
             </a>
           ))}
         </nav>
@@ -433,7 +433,9 @@ export default function App() {
           <a className="button open-saved" href="#live">
             {t('openSaved')}
           </a>
-          <p className="powered">{t('poweredBy')}</p>
+          <p className="powered">
+            <BrandCredits />
+          </p>
         </div>
       </aside>
       <div className="workspace-shell">
@@ -869,7 +871,9 @@ export default function App() {
             </section>
           )}
           <footer className="workspace-footer">
-            <span>Yapesa · {t('poweredBy')}</span>
+            <span>
+              <BrandCredits />
+            </span>
             <span>{t('previewOnly')}</span>
           </footer>
         </main>

@@ -1,9 +1,9 @@
 export const tokens = {
   color: {
-    background: '#f6f8fb',
-    ink: '#152b3a',
-    muted: '#536674',
-    accent: '#176c58',
+    background: '#f7f7f7',
+    ink: '#11241d',
+    muted: '#58605d',
+    accent: '#005928',
     surface: '#ffffff',
   },
   space: { small: 8, medium: 16, large: 24 },

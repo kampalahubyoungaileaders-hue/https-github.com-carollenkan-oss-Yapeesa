@@ -49,7 +49,7 @@ a:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid var(--green);
+  outline: 3px solid #404643;
   outline-offset: 3px;
 }
 h1,
@@ -159,16 +159,8 @@ small {
 .sacco-nav [aria-current='page'],
 .lender-nav button[aria-pressed='true'] {
   background: var(--neutral-selected);
-  color: var(--green);
+  color: #202422;
   font-weight: 700;
-  box-shadow: inset 3px 0 var(--green);
-}
-.nav-active-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--green);
-  margin-left: auto;
 }
 .sidebar-bottom {
   margin-top: auto;
@@ -453,9 +445,6 @@ h1 {
   padding: 18px 18px 17px;
   min-width: 0;
 }
-.stat-card.accent {
-  border-top: 3px solid var(--green);
-}
 .stat-top {
   display: flex;
   align-items: center;
@@ -684,9 +673,8 @@ h1 {
   min-width: 0;
 }
 .group-card.selected {
-  border-color: var(--green);
+  border-color: #b5bbb7;
   background: var(--neutral-selected);
-  box-shadow: inset 3px 0 var(--green);
 }
 .group-card:not(.selected):hover {
   background: var(--neutral-hover);
@@ -705,7 +693,7 @@ h1 {
   height: 21px;
   display: grid;
   place-items: center;
-  color: var(--green);
+  color: #202422;
 }
 .group-card > strong {
   display: block;
@@ -2593,4 +2581,14 @@ dialog::backdrop {
     max-width: 100%;
     white-space: normal;
   }
+}
+
+.brand-credits a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.powered,
+.login-footer,
+.workspace-footer {
+  color: var(--muted);
 }

@@ -1,0 +1,56 @@
+name: Pilot builds
+on:
+  pull_request:
+    paths:
+      - '.dockerignore'
+      - '.github/workflows/pilot-builds.yml'
+      - 'apps/**'
+      - 'infra/Dockerfile.web'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - 'scripts/build-hosted.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --file infra/Dockerfile.web --tag yapesa-pilot .
+      - name: Smoke-test the container without customer credentials
+        run: |
+          docker run --detach --name yapesa-pilot --publish 127.0.0.1:3000:3000 yapesa-pilot
+          curl --fail --silent --show-error --retry 12 --retry-connrefused http://127.0.0.1:3000/health
+          curl --fail --silent --show-error http://127.0.0.1:3000/ | grep -F '<title>Yapesa</title>'
+          curl --fail --silent --show-error http://127.0.0.1:3000/api/session | grep -F '"configured":false'
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs yapesa-pilot
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EXPO_PUBLIC_YAPESA_PILOT_ORIGIN: ${{ vars.YAPESA_PILOT_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - name: Assemble the internally signed Android APK with its JS bundle
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 -Pandroid.enableMinifyInReleaseBuilds=false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yapesa-android-pilot
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -54,6 +54,15 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await expect(page.locator('nav a[aria-current="page"]')).toHaveText(
     'Overview',
   );
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveCSS(
+    'box-shadow',
+    'none',
+  );
+  const credits = page.locator('.workspace-footer');
+  await expect(
+    credits.getByRole('link', { name: 'Solid Elf' }),
+  ).toHaveAttribute('href', 'https://www.solidelf.org');
+  await expect(credits).toContainText('Maintained by Fencher Technologies.');
   await expect(
     page.getByRole('heading', { name: 'Your workspace', exact: true }),
   ).toBeVisible();
