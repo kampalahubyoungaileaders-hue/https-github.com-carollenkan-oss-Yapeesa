@@ -1,0 +1,33 @@
+export const saccoStaffText = {
+  title: 'Synchronise accounting staff access',
+  close: 'Close staff access synchronisation',
+  load: 'Load saved staff jobs',
+  org: 'Staff organisation',
+  person: 'Staff person',
+  office: 'Employee branch reference',
+  staff: 'Employee reference',
+  reason: 'Access change explanation',
+  roles: 'Complete desired role set',
+  help: 'Choose the complete set of roles this person should retain. Leave every role unchecked to revoke access. Queueing immediately suspends their financial access until the saved job finishes. Granting access requires a verified phone and authenticator.',
+  mapping:
+    'Use the existing employee record and its branch. A job creates an individual account and verifies its permissions. Previously assigned accounts are revoked; credentials are kept on the server.',
+  queue: 'Save access plan',
+  retry: 'Retry saved access plan',
+  run: 'Run or reconcile saved staff job',
+  working: 'Working…',
+  error:
+    'Staff synchronisation did not complete. Access remains suspended for pending jobs. Reload the saved jobs and reconcile the existing reference.',
+  saved: 'Access plan saved',
+  reference: 'Job reference',
+  pending: 'Pending reconciliation',
+  running: 'Running',
+  completed: 'Completed',
+  empty: 'No saved staff jobs.',
+  roleLabels: {
+    manager: 'Manager',
+    accountant: 'Accountant',
+    loan_officer: 'Loan officer',
+    teller: 'Teller',
+    field_officer: 'Field officer',
+  },
+} as const;

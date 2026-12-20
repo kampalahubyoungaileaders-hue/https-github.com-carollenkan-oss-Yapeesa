@@ -1,0 +1,182 @@
+import { expect, test } from '@playwright/test';
+
+test('lender applies for a loan and sees the independently reviewed cash repayment', async ({
+  page,
+}) => {
+  const org = '00000000-0000-4000-8000-000000000071';
+  const borrower = '00000000-0000-4000-8000-000000000072';
+  const loan = '00000000-0000-4000-8000-000000000073';
+  const payment = '00000000-0000-4000-8000-000000000074';
+  const path = `/api/lenders/${org}`;
+  const hash = 'a'.repeat(64);
+  let pending = false;
+  let paid = false;
+  let applied = false;
+  await page.route('**/api/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url()).pathname;
+    if (url === '/api/session')
+      return route.fulfill({
+        json: {
+          configured: true,
+          user: {
+            person_id: org,
+            display_name: 'Lender staff',
+            mfa_verified: true,
+            requires_mfa: true,
+            can_administer: false,
+            factors: [],
+          },
+        },
+      });
+    if (['/api/groups', '/api/programmes', '/api/saccos'].includes(url))
+      return route.fulfill({ json: [] });
+    if (url === '/api/lenders')
+      return route.fulfill({
+        json: [{ id: org, name: 'Lender branch', currency: 'UGX' }],
+      });
+    if (url === `${path}/collections`)
+      return route.fulfill({
+        json: {
+          office: '1',
+          currency: 'UGX',
+          as_of: null,
+          total: '0',
+          rows: [],
+        },
+      });
+    if (url === `${path}/loans/${loan}`)
+      return route.fulfill({
+        json: {
+          loan: '84',
+          currency: 'UGX',
+          active: !paid,
+          outstanding: paid ? '0' : '101000',
+          repaid: paid ? '101000' : '0',
+        },
+      });
+    if (url === `${path}/loans/${payment}/review`) {
+      expect(request.postDataJSON()).toEqual({ decision: 'approve', hash });
+      paid = true;
+      return route.fulfill({
+        json: { id: payment, status: 'posted', resource_id: '90' },
+      });
+    }
+    expect(url).toBe(`${path}/loans`);
+    if (request.method() === 'POST') {
+      const input = request.postDataJSON();
+      if (input.operation === 'apply') {
+        expect(input).toEqual({
+          request_id: expect.any(String),
+          operation: 'apply',
+          link: borrower,
+          date: '2026-12-10',
+          amount: '100000',
+          product: '5',
+          disbursement_date: '2026-12-10',
+        });
+        applied = true;
+        return route.fulfill({
+          json: { id: input.request_id, status: 'pending', resource_id: null },
+        });
+      }
+      expect(input).toEqual({
+        request_id: expect.any(String),
+        operation: 'repay',
+        link: loan,
+        date: '2026-12-19',
+        amount: '101000',
+        payment: '3',
+      });
+      pending = true;
+      return route.fulfill({
+        json: { id: payment, status: 'pending', resource_id: null },
+      });
+    }
+    return route.fulfill({
+      json: {
+        currency: 'UGX',
+        borrowers: [{ id: borrower, borrower_id: '71' }],
+        products: [{ id: '5', name: 'Working capital' }],
+        payments: [{ id: '3', name: 'Cash', cash: true }],
+        can_apply: true,
+        can_approve: true,
+        can_disburse: true,
+        can_disburse_cash: true,
+        can_repay: true,
+        commands: [
+          {
+            id: loan,
+            operation: 'apply',
+            application: null,
+            activation: borrower,
+            status: 'posted',
+            resource_id: '84',
+            last_stage: 'disburse',
+            blocked: pending && !paid,
+            review: null,
+          },
+          ...(pending
+            ? [
+                {
+                  id: payment,
+                  operation: 'repay',
+                  application: loan,
+                  activation: borrower,
+                  status: paid ? 'posted' : 'pending',
+                  resource_id: paid ? '90' : null,
+                  last_stage: null,
+                  blocked: false,
+                  cashier: '12',
+                  cash_transaction: paid ? '90' : null,
+                  review: paid
+                    ? null
+                    : {
+                        hash,
+                        date: '2026-12-19',
+                        amount: '101000',
+                        product: null,
+                        payment: '3',
+                        borrower: null,
+                        expected_disbursement: null,
+                        interest_rate: null,
+                        interest_type: null,
+                        repayments: null,
+                        repayment_every: null,
+                        repayment_period: null,
+                      },
+                },
+              ]
+            : []),
+        ],
+      },
+    });
+  });
+  await page.goto('/#live');
+  await page.getByRole('button', { name: 'Loans', exact: true }).click();
+  await page.getByLabel('Active borrower').selectOption(borrower);
+  await page.getByLabel('Loan product').selectOption('5');
+  await page.getByLabel('Principal (UGX)').fill('100000');
+  await page.getByLabel('Application date').fill('2026-12-10');
+  await page.getByLabel('Expected disbursement date').fill('2026-12-10');
+  await page.getByRole('button', { name: 'Submit loan application' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Loan application' }),
+  ).toBeVisible();
+  expect(applied).toBe(true);
+  await page.getByLabel('Loan account', { exact: true }).selectOption(loan);
+  await expect(
+    page.getByText('Outstanding UGX 101000 · Repaid UGX 0'),
+  ).toBeVisible();
+  await page.getByLabel('Repayment date').fill('2026-12-19');
+  await page.getByLabel('Payment amount (UGX)').fill('101000');
+  await page.getByLabel('Payment method').selectOption('3');
+  await page.getByRole('button', { name: 'Request repayment' }).click();
+  await page.getByRole('button', { name: 'Approve repayment request' }).click();
+  await expect(page.getByText('Repayment receipt 90')).toBeVisible();
+  await expect(page.getByText('Original cash drawer 12')).toBeVisible();
+  await expect(page.getByText('Verified cash transaction 90')).toBeVisible();
+  await expect(
+    page.getByText('Outstanding UGX 0 · Repaid UGX 101000'),
+  ).toBeVisible();
+});

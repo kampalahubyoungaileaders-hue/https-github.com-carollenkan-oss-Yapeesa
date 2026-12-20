@@ -35,6 +35,13 @@ async function post(context: BrowserContext, url: string, data: object) {
   expect(r.status(), await r.text()).toBe(200);
   return r.json();
 }
+async function waitForGatewayLimit(value: string | null | undefined) {
+  // The three fixture browsers share one local gateway rate limit.
+  const seconds = Number(value);
+  expect(seconds).toBeGreaterThan(0);
+  expect(seconds).toBeLessThanOrEqual(60);
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000 + 500));
+}
 test('two officers approve a final allocation and separate cash receipts close the cycle', async ({
   page,
   browser,
@@ -321,11 +328,36 @@ test('two officers approve a final allocation and separate cash receipts close t
       .getByLabel('New cycle share price (minor units)', { exact: true })
       .fill('7000');
     await cycle.getByRole('checkbox').check();
-    await cycle
-      .getByRole('button', { name: 'Create next cycle', exact: true })
-      .click();
+    const createCycle = async () => {
+      const response = page.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          new URL(r.url()).pathname === `/api/admin/groups/${org}/cycles`,
+      );
+      await cycle
+        .getByRole('button', { name: 'Create next cycle', exact: true })
+        .click();
+      return response;
+    };
+    let created = await createCycle();
+    if (created.status() === 429) {
+      await waitForGatewayLimit(await created.headerValue('retry-after'));
+      created = await createCycle();
+    }
+    expect(created.status()).toBe(200);
     await expect(cycle).toHaveCount(0);
-    await post(sc, `${root}/meetings`, meeting('open', { date: start }));
+    const nextMeeting = meeting('open', { date: start });
+    const openNextMeeting = () =>
+      sc.request.post(`${root}/meetings`, {
+        data: nextMeeting,
+        headers: { origin: 'http://127.0.0.1:5173' },
+      });
+    let opened = await openNextMeeting();
+    if (opened.status() === 429) {
+      await waitForGatewayLimit(opened.headers()['retry-after']);
+      opened = await openNextMeeting();
+    }
+    expect(opened.status(), await opened.text()).toBe(200);
     const carry = await sc.request.get(`${root}/meetings`);
     expect(carry.status()).toBe(200);
     expect(

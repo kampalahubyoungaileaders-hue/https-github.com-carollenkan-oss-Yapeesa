@@ -38,6 +38,12 @@ if (
 const pepper = randomBytes(32).toString('hex');
 const gateway = randomBytes(32).toString('hex');
 const key = randomBytes(32).toString('hex');
+const existingKycKey =
+  process.env['KYC_STORAGE_KEY'] ??
+  original.match(/^KYC_STORAGE_KEY=(.+)$/m)?.[1];
+if (existingKycKey && !/^[a-f0-9]{64}$/i.test(existingKycKey))
+  throw new Error('Invalid existing KYC evidence key; refusing to replace it');
+const kycKey = existingKycKey ?? randomBytes(32).toString('hex');
 const pin = String(randomInt(100000, 1000000));
 if (process.env['CI'])
   for (const value of [
@@ -46,6 +52,7 @@ if (process.env['CI'])
     pepper,
     gateway,
     key,
+    kycKey,
     pin,
   ])
     console.log(`::add-mask::${value}`);
@@ -274,6 +281,7 @@ try {
     PIN_PEPPER: pepper,
     AUTH_GATEWAY_KEY: gateway,
     SESSION_COOKIE_KEY: key,
+    KYC_STORAGE_KEY: kycKey,
     WEB_ORIGIN: 'http://127.0.0.1:5173',
     TEST_DB_URL: status.DB_URL,
     TEST_SERVICE_KEY: status.SERVICE_ROLE_KEY,

@@ -1,3 +1,5 @@
+import MemberAccounts from './MemberAccounts';
+import { memberText } from '@yapesa/i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
@@ -6,17 +8,21 @@ import {
   type Session,
   type GroupList,
   type ProgrammeList,
+  type SaccoList,
+  type LenderList,
   type SavedWorkspace,
   type Factor,
   type Receipt,
   type SharePurchase,
 } from '@yapesa/api-client';
 import { calcVersion } from '@yapesa/domain';
-import { t } from '@yapesa/i18n';
+import { t, saccoText } from '@yapesa/i18n';
 import { Icon } from './icons';
 import { exportRows } from './workspace';
 import InvitationForm from './InvitationForm';
 import ProgrammeReports from './ProgrammeReports';
+import SaccoWorkspace from './SaccoWorkspace';
+import LenderWorkspace from './LenderWorkspace';
 import Administration from './Administration';
 import RecoveryForm from './RecoveryForm';
 import ShareCorrection from './ShareCorrection';
@@ -88,6 +94,11 @@ export default function SecureApp() {
   const [groups, setGroups] = useState<GroupList>([]);
   const [programmes, setProgrammes] = useState<ProgrammeList>([]);
   const [programmeOpen, setProgrammeOpen] = useState(false);
+  const [saccos, setSaccos] = useState<SaccoList>([]);
+  const [saccoOpen, setSaccoOpen] = useState(false);
+  const [lenders, setLenders] = useState<LenderList>([]);
+  const [lenderOpen, setLenderOpen] = useState(false);
+  const [memberOpen, setMemberOpen] = useState(false);
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
   const [selected, setSelected] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
@@ -128,10 +139,27 @@ export default function SecureApp() {
       return;
     let cancelled = false;
     setLoading(true);
-    Promise.all([api.groups(), api.programmes()])
-      .then(async ([values, programmeValues]) => {
+    Promise.all([
+      api.groups(),
+      api.programmes(),
+      api.saccos(),
+      api.lenders().catch(() => []),
+    ])
+      .then(async ([values, programmeValues, saccoValues, lenderValues]) => {
         if (!cancelled) {
           setProgrammes(programmeValues);
+          const staffSaccos = saccoValues.filter((v) => v.can_work);
+          setSaccos(staffSaccos);
+          setLenders(lenderValues);
+          if (
+            !values.length &&
+            !staffSaccos.length &&
+            !programmeValues.length &&
+            lenderValues.length
+          )
+            setLenderOpen(true);
+          if (!values.length && saccoValues.some((v) => v.can_work))
+            setSaccoOpen(true);
           if (!values.length && programmeValues.length) setProgrammeOpen(true);
         }
         if (cancelled) return;
@@ -317,6 +345,10 @@ export default function SecureApp() {
       setWorkspace(null);
       setGroups([]);
       setProgrammes([]);
+      setSaccos([]);
+      setSaccoOpen(false);
+      setLenders([]);
+      setLenderOpen(false);
       setProgrammeOpen(false);
       setFactor(null);
       setReceipt(null);
@@ -591,6 +623,29 @@ export default function SecureApp() {
         </div>
       </div>
     );
+  if (memberOpen)
+    return (
+      <MemberAccounts
+        onBack={() => setMemberOpen(false)}
+        onSignOut={() => void signOut()}
+      />
+    );
+  if (lenderOpen && lenders.length)
+    return (
+      <LenderWorkspace
+        choices={lenders}
+        onBack={() => setLenderOpen(false)}
+        onSignOut={() => void signOut()}
+      />
+    );
+  if (saccoOpen && saccos.length)
+    return (
+      <SaccoWorkspace
+        choices={saccos}
+        onSignOut={() => void signOut()}
+        onBack={() => setSaccoOpen(false)}
+      />
+    );
   if (programmeOpen && programmes.length)
     return (
       <ProgrammeReports
@@ -699,6 +754,30 @@ export default function SecureApp() {
                 {t(titleKeys[key])}
               </button>
             ))}
+          {lenders.length > 0 && (
+            <button
+              className="live-nav"
+              onClick={() => {
+                setMenu(false);
+                setLenderOpen(true);
+              }}
+            >
+              <Icon name="ledger" />
+              Lender collections
+            </button>
+          )}
+          {saccos.length > 0 && (
+            <button
+              className="live-nav"
+              onClick={() => {
+                setMenu(false);
+                setSaccoOpen(true);
+              }}
+            >
+              <Icon name="ledger" />
+              {saccoText.title}
+            </button>
+          )}
           {programmes.length > 0 && (
             <button
               className="live-nav"
@@ -711,6 +790,16 @@ export default function SecureApp() {
               {t('programmeTitle')}
             </button>
           )}
+          <button
+            className="live-nav"
+            onClick={() => {
+              setMenu(false);
+              setMemberOpen(true);
+            }}
+          >
+            <Icon name="people" />
+            {memberText.title}
+          </button>
           {session.user.can_administer && (
             <button
               className="live-nav"
