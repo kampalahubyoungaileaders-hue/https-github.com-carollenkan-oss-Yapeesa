@@ -22,7 +22,7 @@ jobs:
       - name: Smoke-test the container without customer credentials
         run: |
           docker run --detach --name yapesa-pilot --publish 127.0.0.1:3000:3000 yapesa-pilot
-          curl --fail --silent --show-error --retry 12 --retry-connrefused http://127.0.0.1:3000/health
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:3000/health
           curl --fail --silent --show-error http://127.0.0.1:3000/ | grep -F '<title>Yapesa</title>'
           curl --fail --silent --show-error http://127.0.0.1:3000/api/session | grep -F '"configured":false'
       - name: Show container logs on failure
