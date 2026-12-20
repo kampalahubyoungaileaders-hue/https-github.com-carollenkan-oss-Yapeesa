@@ -14,9 +14,14 @@ import { compose } from './infra.mjs';
 import {
   installLenderAdapters,
   installLenderTemplate,
-  registerNativeLender,
+  registerNativeInstitution,
   validateInstitution,
 } from './fineract-provisioning.mjs';
+
+import {
+  installSaccoSetup,
+  validateSaccoInstitution,
+} from './fineract-sacco-setup.mjs';
 
 const run = promisify(exec);
 const endpoint = {
@@ -161,7 +166,7 @@ async function bindToYapesa(plan, reservation, binding) {
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      action: 'create_lender',
+      action: plan.kind === 'sacco' ? 'create' : 'create_lender',
       request_id: reservation.requestId,
       device_id: reservation.deviceId,
       reason: 'Verified named institution setup',
@@ -206,7 +211,16 @@ try {
     throw new Error(
       'Provide a reviewed plan and private reservation destination',
     );
-  const plan = validateInstitution(JSON.parse(await readFile(input, 'utf8')));
+  const reviewed = JSON.parse(await readFile(input, 'utf8'));
+  if (
+    reviewed?.kind !== undefined &&
+    !['sacco', 'lender'].includes(reviewed.kind)
+  )
+    throw new Error('Unknown institution kind');
+  const sacco = reviewed?.kind === 'sacco';
+  const plan = (sacco ? validateSaccoInstitution : validateInstitution)(
+    reviewed,
+  );
   const binding = bindingSettings(plan);
   await verifyGatewaySession(binding);
   const reservation = await openReservation(reservationPath, plan);
@@ -257,7 +271,7 @@ try {
     paused = true;
     await composeRun('stop', 'fineract');
   }
-  await registerNativeLender(db, plan, reservation, master);
+  await registerNativeInstitution(db, plan, reservation, master);
   if (paused || !server.State.Running) {
     await composeRun('start', 'fineract');
     paused = false;
@@ -291,9 +305,15 @@ try {
       await operator.request('GET', 'offices');
     }
   }
-  stage = 'lender products and cash reports';
-  const template = await installLenderTemplate(operator, plan);
-  await installLenderAdapters(operator);
+  stage = sacco
+    ? 'SACCO products and cash reports'
+    : 'lender products and cash reports';
+  const template = sacco
+    ? await installSaccoSetup(operator, plan, (current) => {
+        stage = current;
+      })
+    : await installLenderTemplate(operator, plan);
+  if (!sacco) await installLenderAdapters(operator);
   stage = 'Yapesa institution binding';
   const organisation = await bindToYapesa(plan, reservation, binding);
   console.log(
@@ -303,6 +323,7 @@ try {
       products: template.products,
       accounts: template.accounts,
       roles: template.roles,
+      ...(sacco ? { cashPaymentType: template.cashPaymentType } : {}),
     }),
   );
 } catch (error) {

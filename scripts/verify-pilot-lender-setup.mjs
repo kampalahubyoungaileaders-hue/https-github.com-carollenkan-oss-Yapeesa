@@ -9,6 +9,7 @@ import { buildApp } from '../apps/api/src/app.ts';
 import { readConfig } from '../apps/api/src/config.ts';
 import { Fineract } from '../apps/api/src/fineract.ts';
 import { totp } from './totp.ts';
+import { verifyNativeFinancialExceptions } from './verify-native-financial-exceptions.mjs';
 
 assert.equal(process.env.FINERACT_LOCAL_LENDER_PROOF, '1');
 const config = readConfig();
@@ -26,6 +27,7 @@ const endpoint = {
 };
 config.fineractInstances = {
   local_lender: { ...endpoint, cashDisbursement: true },
+  local_sacco: { ...endpoint, cashDisbursement: true },
 };
 const app = buildApp(config);
 const prefix = `yp_sc_${randomBytes(5).toString('hex')}`;
@@ -50,17 +52,18 @@ async function authenticate(path, payload) {
   )?.value;
   assert(cookie, 'Disposable administrator session missing');
 }
-async function verifyPilotSetup() {
-  await app.listen({ host: origin.hostname, port: Number(origin.port) });
+async function verifyPilotSetup(kind) {
+  const sacco = kind === 'sacco';
   const directory = await mkdtemp(join(tmpdir(), 'yapesa-lender-setup-'));
   const setupFile = join(directory, 'reviewed.json');
   const reservationFile = join(directory, 'reservation.json');
   const plan = {
-    tenant: `${prefix}_pilot`,
-    name: 'Disposable automatic lender',
+    tenant: `${prefix}_${kind}`,
+    name: `Disposable automatic ${kind}`,
+    ...(sacco ? { kind } : {}),
     country: 'UG',
     timezone: 'Africa/Kampala',
-    instance: 'local_lender',
+    instance: sacco ? 'local_sacco' : 'local_lender',
     terms: {
       currencyCode: 'UGX',
       digitsAfterDecimal: '0',
@@ -81,6 +84,30 @@ async function verifyPilotSetup() {
       charges: [],
     },
   };
+  if (sacco)
+    Object.assign(plan, {
+      savings: {
+        nominalAnnualInterestRate: '0',
+        minRequiredOpeningBalance: '0',
+        interestCompoundingPeriodType: '1',
+        interestPostingPeriodType: '4',
+        interestCalculationType: '1',
+        interestCalculationDaysInYearType: '365',
+      },
+      shares: {
+        totalShares: '1000',
+        sharesIssued: '1000',
+        unitPrice: '1000',
+        minimumShares: '1',
+        nominalShares: '10',
+        maximumShares: '100',
+        allowDividendCalculationForInactiveClients: false,
+        minimumActivePeriodForDividends: '1',
+        minimumactiveperiodFrequencyType: '0',
+        lockinPeriodFrequency: '1',
+        lockinPeriodFrequencyType: '0',
+      },
+    });
   try {
     await writeFile(setupFile, JSON.stringify(plan), {
       mode: 0o600,
@@ -119,6 +146,21 @@ async function verifyPilotSetup() {
     assert.equal(first.tenant, plan.tenant);
     assert.match(first.organisation, /^[0-9a-f-]{36}$/);
     assert.deepEqual(await run(), first);
+    const listing = await app.inject({
+      method: 'GET',
+      url: '/api/admin/saccos',
+      headers: { cookie: `yapesa_session=${cookie}` },
+    });
+    assert.equal(listing.statusCode, 200);
+    const bindings = listing
+      .json()
+      .saccos.filter((entry) => entry.tenant_id === plan.tenant);
+    assert.equal(bindings.length, 1);
+    assert.equal(bindings[0].id, first.organisation);
+    assert.equal(bindings[0].kind, kind);
+    assert.equal(bindings[0].instance_key, plan.instance);
+    assert.equal(bindings[0].currency, plan.terms.currencyCode);
+
     const reservation = JSON.parse(await readFile(reservationFile, 'utf8'));
     const pilotOperator = new Fineract(endpoint, plan.tenant, {
       username: process.env.FINERACT_LOCAL_ADMIN_USER ?? 'mifos',
@@ -133,6 +175,42 @@ async function verifyPilotSetup() {
         .totalFilteredRecords,
       '0',
     );
+    if (sacco) {
+      assert.match(first.cashPaymentType, /^\d+$/);
+      assert.equal(
+        (
+          await pilotOperator.request(
+            'GET',
+            `savingsproducts/${first.products.savings}`,
+          )
+        ).shortName,
+        'YPSV',
+      );
+      assert.equal(
+        (
+          await pilotOperator.request(
+            'GET',
+            `products/share/${first.products.shares}`,
+          )
+        ).shortName,
+        'YPSH',
+      );
+      assert.equal(
+        (await pilotOperator.request('GET', 'financialactivityaccounts'))
+          .length,
+        3,
+      );
+      return await verifyNativeFinancialExceptions(
+        pilotOperator,
+        first,
+        {
+          password: reservation.operatorPassword,
+          actor: (credentials) =>
+            new Fineract(endpoint, plan.tenant, credentials),
+        },
+        process.env.FINERACT_LOCAL_ADMIN_USER ?? 'mifos',
+      );
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -147,10 +225,14 @@ try {
     factor_id: process.env.TEST_MEETING_ADMIN_FACTOR,
     code: totp(process.env.TEST_MEETING_ADMIN_TOTP),
   });
-  await verifyPilotSetup();
+  await app.listen({ host: origin.hostname, port: Number(origin.port) });
+  await verifyPilotSetup('lender');
+  const nativeFinancialExceptions = await verifyPilotSetup('sacco');
   console.log(
     JSON.stringify({
-      proof: 'automatic-lender-setup',
+      proof: 'automatic-institution-setup',
+      automaticSaccoSetupAndBindingReplayVerified: true,
+      nativeFinancialExceptions,
       automaticLenderSetupAndBindingReplayVerified: true,
       twoProductsAndEmptyLedgerVerified: true,
     }),
