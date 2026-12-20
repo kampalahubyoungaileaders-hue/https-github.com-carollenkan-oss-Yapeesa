@@ -157,48 +157,52 @@ export async function verifyNativeFinancialExceptions(
   assert(day(due(original).dueDate) < today);
   assert.equal(minor(due(original).totalOutstandingForPeriod), '101000');
   assert.equal(await atRisk(), '100000');
-  const rescheduleTemplate = await get('rescheduleloans/template');
-  let reason = rescheduleTemplate.rescheduleReasons?.[0]?.id;
-  if (!reason) {
-    const code = (await get('codes')).find(
-      (row) => row.name === 'LoanRescheduleReason',
-    );
-    assert(code, 'Native rescheduling reason catalogue missing');
-    reason = identity(
-      await post(`codes/${code.id}/codevalues`, {
-        name: 'Disposable repayment adjustment',
-        position: '1',
-        isActive: true,
+  let rescheduleFailure;
+  try {
+    const rescheduleTemplate = await get('rescheduleloans/template');
+    let reason = rescheduleTemplate.rescheduleReasons?.[0]?.id;
+    if (!reason) {
+      const code = (await get('codes')).find(
+        (row) => row.name === 'LoanRescheduleReason',
+      );
+      assert(code, 'Native rescheduling reason catalogue missing');
+      const name = 'Disposable repayment adjustment';
+      const path = `codes/${code.id}/codevalues`;
+      await post(path, { name, position: '1', isActive: true });
+      const entry = (await get(path)).find((value) => value.name === name);
+      assert(entry, 'Native reschedule reason did not read back');
+      reason = entry.id;
+    }
+    const reschedule = identity(
+      await post('rescheduleloans', {
+        ...options,
+        loanId: arrears,
+        rescheduleFromDate: day(due(original).dueDate),
+        adjustedDueDate: moved,
+        submittedOnDate: today,
+        rescheduleReasonId: reason,
+        recalculateInterest: false,
       }),
     );
+    assert.equal(
+      day(due(await loan(arrears)).dueDate),
+      day(due(original).dueDate),
+    );
+    await checker.request(
+      'POST',
+      `rescheduleloans/${reschedule}?command=approve`,
+      {
+        ...options,
+        approvedOnDate: today,
+      },
+    );
+    const movedLoan = await loan(arrears);
+    assert.equal(day(due(movedLoan).dueDate), moved);
+    assert.equal(minor(movedLoan.summary.totalOutstanding), '101000');
+    assert.equal(await atRisk(), '0');
+  } catch (error) {
+    rescheduleFailure = error;
   }
-  const reschedule = identity(
-    await post('rescheduleloans', {
-      ...options,
-      loanId: arrears,
-      rescheduleFromDate: day(due(original).dueDate),
-      adjustedDueDate: moved,
-      submittedOnDate: today,
-      rescheduleReasonId: reason,
-      recalculateInterest: false,
-    }),
-  );
-  assert.equal(
-    day(due(await loan(arrears)).dueDate),
-    day(due(original).dueDate),
-  );
-  await checker.request(
-    'POST',
-    `rescheduleloans/${reschedule}?command=approve`,
-    {
-      ...options,
-      approvedOnDate: today,
-    },
-  );
-  const movedLoan = await loan(arrears);
-  assert.equal(day(due(movedLoan).dueDate), moved);
-  assert.equal(minor(movedLoan.summary.totalOutstanding), '101000');
-  assert.equal(await atRisk(), '0');
 
   const corrected = await issue();
   const repayment = identity(
@@ -328,6 +332,7 @@ export async function verifyNativeFinancialExceptions(
   );
   assert.equal(await balance(), '0');
   assert.deepEqual(await cashLedger(), beforeSavings);
+  if (rescheduleFailure) throw rescheduleFailure;
   return {
     pastDueInstallmentMinor: '101000',
     rescheduledOutstandingMinor: '101000',
