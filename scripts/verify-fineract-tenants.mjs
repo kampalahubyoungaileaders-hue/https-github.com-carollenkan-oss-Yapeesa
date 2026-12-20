@@ -11,7 +11,7 @@ import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import {
   installLenderAdapters,
   installLenderTemplate,
-  registerNativeLender,
+  registerNativeInstitution,
 } from './fineract-provisioning.mjs';
 import {
   lenderProduct,
@@ -620,6 +620,8 @@ async function rehearseShareOpening(plan, bridgeId) {
   );
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  plan.openingShares = result.receipts;
+  plan.shareEquity = equityId;
   return {
     holdings: result.receipts.length,
     shares: result.totalShares,
@@ -979,6 +981,7 @@ async function rehearseLoanOpening(plan, bridgeId, mode = 'principal') {
   assert.equal(mismatch.matched, 0);
   assert.deepEqual(await openingJournalRows(plan.client), after);
   plan.expectedOpeningJournals = after.map((row) => row.snapshot);
+  plan.openingLoans.push(...result.receipts);
   return {
     loans: result.receipts.length,
     partialRepayments: loan.repayments.length,
@@ -996,6 +999,99 @@ async function rehearseLoanOpening(plan, bridgeId, mode = 'principal') {
       : {}),
     approvals,
     journalRows: posted.length,
+  };
+}
+
+async function verifyMigratedInstitution(plan, bridges) {
+  const cutoff = '2026-12-07';
+  const inventories = [
+    ['m_savings_account', 'savingsId', plan.openingSavings, 3],
+    ['m_share_account', 'shareId', plan.openingShares, 2],
+    ['m_loan', 'loanId', plan.openingLoans, 4],
+  ];
+  for (const [table, key, receipts, expectedCount] of inventories) {
+    const { rows } = await plan.client.query(
+      `select id::text id, external_id external from ${table}`,
+    );
+    assert.equal(rows.length, expectedCount);
+    assert.deepEqual(
+      rows.map(({ id, external }) => [id, external].join(':')).sort(),
+      receipts.map((item) => [item[key], item.externalId].join(':')).sort(),
+    );
+  }
+  const { operator, accounts } = plan;
+  const sum = (rows, amount) =>
+    rows.reduce(
+      (total, row) => total + BigInt(fineractMinor(amount(row), 2)),
+      0n,
+    );
+  const savings = [];
+  for (const { savingsId } of plan.openingSavings)
+    savings.push(await native(operator, 'GET', `savingsaccounts/${savingsId}`));
+  const loans = [];
+  for (const { loanId } of plan.openingLoans)
+    loans.push(
+      await native(operator, 'GET', `loans/${loanId}?associations=all`),
+    );
+  assert(savings.every((row) => row.status.active === true));
+  assert(loans.every((row) => row.status.active === true));
+  assert.equal(
+    sum(savings, (row) => row.summary.accountBalance),
+    82025n,
+  );
+  assert.equal(
+    sum(loans, (row) => row.summary.principalOutstanding),
+    30250000n,
+  );
+  assert.equal(
+    sum(loans, (row) => row.summary.interestOutstanding ?? '0'),
+    150000n,
+  );
+  assert.equal(
+    sum(loans, (row) => row.summary.feeChargesOutstanding ?? '0'),
+    0n,
+  );
+  assert.equal(
+    sum(loans, (row) => row.summary.totalOutstanding),
+    30400000n,
+  );
+
+  const journal = await openingJournalRows(plan.client);
+  assert(
+    journal.every(
+      (row) =>
+        row.office === plan.office &&
+        row.currency === 'UGX' &&
+        row.date <= cutoff &&
+        (row.side === 'debit' || row.side === 'credit'),
+    ),
+  );
+  const net = (rows) =>
+    rows.reduce(
+      (total, row) =>
+        total +
+        (row.side === 'debit' ? 1n : -1n) *
+          BigInt(fineractMinor(row.amount, 2)),
+      0n,
+    );
+  const accountBalance = (id) =>
+    net(journal.filter((row) => row.account === id));
+  assert.equal(net(journal), 0n);
+  assert(bridges.every((id) => accountBalance(id) === 0n));
+  assert.equal(accountBalance(accounts.cash), 10000025n);
+  assert.equal(accountBalance(accounts.capital), -39618000n);
+  assert.equal(accountBalance(accounts.portfolio), 30250000n);
+  assert.equal(accountBalance(plan.shareEquity), -300000n);
+  return {
+    cutoff,
+    savingsAccounts: savings.length,
+    shareAccounts: plan.openingShares.length,
+    loanAccounts: loans.length,
+    savingsMinor: '82025',
+    shareCapitalMinor: '300000',
+    outstandingLoansMinor: '30400000',
+    balancedLedger: true,
+    clearedBridges: bridges.length,
   };
 }
 
@@ -1066,9 +1162,9 @@ try {
       reservation: randomBytes(16).toString('hex'),
       password: plan.password,
     };
-    await registerNativeLender(admin, institution, secret, tenantMaster);
+    await registerNativeInstitution(admin, institution, secret, tenantMaster);
     plan.roleCreated = plan.databaseCreated = plan.registered = true;
-    await registerNativeLender(admin, institution, secret, tenantMaster);
+    await registerNativeInstitution(admin, institution, secret, tenantMaster);
     plan.institution = institution;
   }
   stage = 'run native tenant migrations';
@@ -1364,6 +1460,7 @@ try {
   const savingsOpeningProof = await rehearseSavingsOpening(plans[0], bridge);
   stage = 'configure synthetic share migration';
   const shareOpeningProof = await rehearseShareOpening(plans[0], shareBridge);
+  plans[0].openingLoans = [];
   stage = 'replay and reconcile the synthetic loan book';
   const loanOpeningProof = await rehearseLoanOpening(plans[0], loanBridge);
   stage = 'replay and reconcile the flat-interest loan book';
@@ -1384,6 +1481,15 @@ try {
     feeLoanBridge,
     'fee',
   );
+  stage = 'reconcile the migrated institution at one closing cutoff';
+  const migratedInstitution = await verifyMigratedInstitution(plans[0], [
+    bridge,
+    shareBridge,
+    loanBridge,
+    interestLoanBridge,
+    decliningLoanBridge,
+    feeLoanBridge,
+  ]);
   assert.deepEqual(await openingJournalRows(plans[1].client), []);
   console.log(
     JSON.stringify({
@@ -1409,6 +1515,7 @@ try {
       syntheticInterestLoanOpeningReconciled: interestLoanProof,
       syntheticDecliningLoanOpeningReconciled: decliningLoanProof,
       syntheticFeeLoanOpeningReconciled: feeLoanProof,
+      migratedInstitution,
       otherTenantLedgerUnchanged: true,
       messagesSent: 0,
       paidResourcesCreated: 0,

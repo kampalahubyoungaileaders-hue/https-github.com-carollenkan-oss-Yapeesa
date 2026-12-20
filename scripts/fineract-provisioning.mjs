@@ -46,6 +46,8 @@ export async function installLenderTemplate(
   native,
   plan,
   enableApprovals = true,
+  extraAccounts = [],
+  extraActions = [],
 ) {
   validateInstitution(plan);
   const request = async (method, path, body) => {
@@ -79,7 +81,7 @@ export async function installLenderTemplate(
       currencies: [...selected, plan.terms.currencyCode],
     });
   const accounts = {};
-  for (const account of lenderTemplate.accounts) {
+  for (const account of [...lenderTemplate.accounts, ...extraAccounts]) {
     const existing = pick(
       await read('glaccounts'),
       (row) => row.glCode === account.code,
@@ -190,7 +192,7 @@ export async function installLenderTemplate(
   const findChecker = (data) =>
     data.globalConfiguration.find((row) => row.name === 'maker-checker');
   const rule = findChecker(await read('configurations'));
-  const required = lenderTemplate.nativeCheckedActions;
+  const required = [...lenderTemplate.nativeCheckedActions, ...extraActions];
   const policies = async () => await read('permissions?makerCheckerable=true');
   const before = rule?.enabled ? await policies() : [];
   if (
@@ -236,7 +238,7 @@ export async function installLenderAdapters(operator) {
   }
 }
 
-export async function registerNativeLender(db, plan, secret, masterKey) {
+export async function registerNativeInstitution(db, plan, secret, masterKey) {
   validateInstitution(plan);
   const { tenant, name, timezone } = plan;
   const identifier = '"' + tenant + '"';

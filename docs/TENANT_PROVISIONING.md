@@ -31,6 +31,18 @@ their own verified accounts before they can transact. For managed staff setup,
 configure the private operator credential for this tenant in the staff worker
 using the existing `FINERACT_PROVISIONERS` setting.
 
+## Automatic SACCO setup
+
+Use the same operator command with `"kind": "sacco"` in the reviewed setup
+JSON and an engine instance configured in the local gateway. Supply explicit
+`savings` and `shares` terms alongside the existing reviewed loan `terms`.
+The accepted fields are listed in
+[`fineract-sacco-setup.mjs`](../scripts/fineract-sacco-setup.mjs).
+The SACCO path provisions a separate vault and drawer account, member savings,
+fixed-price shares, dividend payable and cash payment configuration. It binds
+the provisioned tenant to a SACCO in Yapesa after verifying native setup.
+The financial proof supplies fictional terms for testing.
+
 ## Disposable acceptance
 
 ```sh
@@ -102,7 +114,7 @@ a durable request/step ledger, exclusive provisioning leases, interrupted-outcom
 reconciliation, secret retention/rotation, organisation/connection binding, staff
 identity synchronisation, template upgrades and separately approved customer terms.
 Do not give the public API Docker access or registry-administrator credentials.
-Hosted self-service, the SACCO setup template and acceptance against each
+Hosted operator automation, self-service and acceptance against each
 institution’s own books remain pending.
 
 Pinned upstream contracts:
