@@ -39,33 +39,45 @@ export async function verifyNativeFinancialExceptions(
     password: localStaffPassword(),
   };
   const office = (await get('offices'))[0].id;
-  await operator.request('POST', 'users', {
-    username: reviewer.username,
-    password: reviewer.password,
-    repeatPassword: reviewer.password,
-    firstname: 'Disposable',
-    lastname: 'Reviewer',
-    email: 'reviewer@example.invalid',
-    officeId: office,
-    roles: account.selectedRoles.map(({ id }) => id),
-    sendPasswordToEmail: false,
-    isSelfServiceUser: false,
-    passwordNeverExpires: true,
+  const createActor = async (credentials, roles) => {
+    await operator.request('POST', 'users', {
+      username: credentials.username,
+      password: credentials.password,
+      repeatPassword: credentials.password,
+      firstname: 'Disposable',
+      lastname: 'FinancialOperator',
+      email: `${credentials.username}@example.invalid`,
+      officeId: office,
+      roles,
+      sendPasswordToEmail: false,
+      isSelfServiceUser: false,
+      passwordNeverExpires: true,
+    });
+    return connect.actor(credentials);
+  };
+  const checker = await createActor(
+    reviewer,
+    account.selectedRoles.map(({ id }) => id),
+  );
+  const role = identity(
+    await operator.request('POST', 'roles', {
+      name: 'Disposable write-off maker',
+      description: 'Write-off maker with no approval privileges',
+    }),
+  );
+  await operator.request('PUT', `roles/${role}/permissions`, {
+    permissions: { WRITEOFF_LOAN: true, READ_LOAN: true },
   });
-  const checker = connect.actor(reviewer);
-  const post = async (path, data, beforeApproval) => {
+  const writeoffMaker = await createActor(
+    { username: 'yp_writeoff_maker', password: localStaffPassword() },
+    [role],
+  );
+  const post = async (path, data, beforeApproval, actor = operator) => {
     try {
-      const submitted = await operator.request('POST', path, data);
-      if (submitted.resourceId) {
-        assert.equal(
-          beforeApproval,
-          undefined,
-          `Required native approval missing for ${path}`,
-        );
-        return submitted;
-      }
-      assert.match(submitted.commandId ?? '', /^[1-9]\d*$/);
+      const submitted = await actor.request('POST', path, data);
       if (beforeApproval) await beforeApproval();
+      else if (submitted.resourceId) return submitted;
+      assert.match(submitted.commandId ?? '', /^[1-9]\d*$/);
       return await checker.request(
         'POST',
         `makercheckers/${submitted.commandId}?command=approve`,
@@ -200,8 +212,13 @@ export async function verifyNativeFinancialExceptions(
     assert.equal(day(due(movedLoan).dueDate), moved);
     assert.equal(minor(movedLoan.summary.totalOutstanding), '101000');
     assert.equal(await atRisk(), '0');
+    console.log('Native arrears and approved rescheduling reconciled');
   } catch (error) {
     rescheduleFailure = error;
+    console.error(
+      'Native rescheduling verification failed',
+      error.code ?? error.message,
+    );
   }
 
   const corrected = await issue();
@@ -231,6 +248,7 @@ export async function verifyNativeFinancialExceptions(
   );
   assert.equal(activeRepayments.length, 1);
   assert.equal(minor(activeRepayments[0].amount), '20000');
+  console.log('Native repayment correction reconciled');
 
   const writtenOff = await issue();
   await post(
@@ -245,11 +263,13 @@ export async function verifyNativeFinancialExceptions(
       assert.equal(pending.status.active, true);
       assert.equal(minor(pending.summary.totalOutstanding), '101000');
     },
+    writeoffMaker,
   );
   const written = await loan(writtenOff);
   assert.equal(written.status.closedWrittenOff, true);
   assert.equal(minor(written.summary.totalOutstanding), '0');
   assert.equal(minor(written.summary.totalWrittenOff), '101000');
+  console.log('Native independent write-off reconciled');
 
   const savings = identity(
     await post('savingsaccounts', {
@@ -332,6 +352,7 @@ export async function verifyNativeFinancialExceptions(
   );
   assert.equal(await balance(), '0');
   assert.deepEqual(await cashLedger(), beforeSavings);
+  console.log('Native savings cash corrections and general ledger reconciled');
   if (rescheduleFailure) throw rescheduleFailure;
   return {
     pastDueInstallmentMinor: '101000',
