@@ -185,7 +185,13 @@ async function submit(operation, values = {}, record, subRecord) {
     command,
   );
   assert(['succeeded', 'awaiting_approval'].includes(result.status));
-  if (result.status === 'succeeded') assert(result.result.command_id);
+  if (operation === 'loan.reschedule.request') {
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.result.status, 'recorded');
+    assert.match(result.result.resource_id, /^[1-9]\d*$/);
+  } else if (result.status === 'succeeded') {
+    assert(result.result.command_id);
+  }
   return { command, result };
 }
 async function check(pending, beforeExecute) {
@@ -1682,10 +1688,19 @@ try {
     'loan.reschedule.request',
     rescheduleValues,
   );
-  assert.equal(requestReschedule.result.result.status, 'recorded');
+  assert.deepEqual(
+    await ok(
+      'maker',
+      'POST',
+      `/api/saccos/${org}/commands`,
+      requestReschedule.command,
+    ),
+    requestReschedule.result,
+  );
   const scheduleRequests = await readRequests();
   assert.equal(scheduleRequests.length, 1);
   const scheduleId = scheduleRequests[0].id;
+  assert.equal(scheduleId, requestReschedule.result.result.resource_id);
   assert.equal(
     firstDue(await native(maker.client, 'GET', overduePath)),
     firstDue(overdueBefore),
