@@ -22,6 +22,17 @@ The implementation and automated fixtures contain no customer data.
 5. Closing the tool, switching organisation or signing out discards the loaded
    files and results. Downloaded reports remain wherever the operator saved them.
 
+## Combined native migration rehearsal
+
+The disposable named-tenant test combines general-ledger opening entries,
+savings, member shares and four active loan cases. After all batches, it
+compares the complete destination account inventory and external references
+to the import receipts, reads balances independently from Fineract at the
+final fixture cutoff, and verifies exact ledger balances and cleared bridges.
+The test blocks completion if an account is missing, duplicated or foreign
+to the source references. Customer mappings and histories require separate
+approval and acceptance.
+
 ## Snapshot contract
 
 | Column                               | Meaning                                                                                                        |

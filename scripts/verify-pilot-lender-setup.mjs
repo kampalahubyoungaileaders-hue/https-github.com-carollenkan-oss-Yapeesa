@@ -146,6 +146,21 @@ async function verifyPilotSetup(kind) {
     assert.equal(first.tenant, plan.tenant);
     assert.match(first.organisation, /^[0-9a-f-]{36}$/);
     assert.deepEqual(await run(), first);
+    const listing = await app.inject({
+      method: 'GET',
+      url: '/api/admin/saccos',
+      headers: { cookie: `yapesa_session=${cookie}` },
+    });
+    assert.equal(listing.statusCode, 200);
+    const bindings = listing
+      .json()
+      .saccos.filter((entry) => entry.tenant_id === plan.tenant);
+    assert.equal(bindings.length, 1);
+    assert.equal(bindings[0].id, first.organisation);
+    assert.equal(bindings[0].kind, kind);
+    assert.equal(bindings[0].instance_key, plan.instance);
+    assert.equal(bindings[0].currency, plan.terms.currencyCode);
+
     const reservation = JSON.parse(await readFile(reservationFile, 'utf8'));
     const pilotOperator = new Fineract(endpoint, plan.tenant, {
       username: process.env.FINERACT_LOCAL_ADMIN_USER ?? 'mifos',

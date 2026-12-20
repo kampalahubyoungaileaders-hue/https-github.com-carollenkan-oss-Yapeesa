@@ -309,7 +309,9 @@ try {
     ? 'SACCO products and cash reports'
     : 'lender products and cash reports';
   const template = sacco
-    ? await installSaccoSetup(operator, plan)
+    ? await installSaccoSetup(operator, plan, (current) => {
+        stage = current;
+      })
     : await installLenderTemplate(operator, plan);
   if (!sacco) await installLenderAdapters(operator);
   stage = 'Yapesa institution binding';

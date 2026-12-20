@@ -1,4 +1,6 @@
 import { fineractMinor } from '../apps/api/src/fineract.ts';
+import { accountingReportTemplates } from '../apps/api/src/sacco-report-templates.ts';
+import { reportDefinition } from '../apps/api/src/sacco-reports.ts';
 import {
   installLenderAdapters,
   installLenderTemplate,
@@ -8,7 +10,7 @@ import {
 const account = (key, code, name, type) => ({ key, code, name, type });
 const accounts = [
   account('tellerCash', 'YP101', 'Cashier drawers', '1'),
-  account('savingsSuspense', 'YP112', 'Savings transfers suspense', '1'),
+  account('savingsSuspense', 'YP223', 'Savings transfers suspense', '2'),
   account('savings', 'YP220', 'Member savings', '2'),
   account('shareSuspense', 'YP221', 'Member shares pending allocation', '2'),
   account('dividendPayable', 'YP222', 'Dividends payable', '2'),
@@ -86,8 +88,68 @@ export function validateSaccoInstitution(plan) {
   return plan;
 }
 
-export async function installSaccoSetup(native, plan) {
+async function installAccountingReports(native) {
+  const patterns = {
+    officeId: /office/i,
+    currencyCode: /currency/i,
+    startDate: /start.*date|date.*start/i,
+    endDate: /end.*date|date.*end/i,
+    asOfDate: /as.?of.*date|end.*date|date.*end/i,
+  };
+  const { allowedParameters } = await native.request('GET', 'reports/template');
+  const entries = await native.request('GET', 'reports?fields=id%2CreportName');
+  if (!Array.isArray(entries) || !Array.isArray(allowedParameters))
+    throw new Error('Native accounting report catalogue unavailable');
+  for (const template of accountingReportTemplates) {
+    const matches = entries.filter(
+      (entry) => entry.reportName === template.name,
+    );
+    if (matches.length > 1)
+      throw new Error('Duplicate native SACCO accounting report');
+    const reportCategory = template.category ?? 'Accounting';
+    const reportParameters = template.parameters.map((key) => {
+      const parameterId = allowedParameters.find(({ parameterName }) =>
+        patterns[key].test(parameterName),
+      )?.id;
+      if (
+        typeof parameterId !== 'string' ||
+        !/^[1-9]\d{0,18}$/.test(parameterId)
+      )
+        throw new Error('Required native accounting report parameter missing');
+      return { parameterId, reportParameterName: key };
+    });
+    const id =
+      matches[0]?.id ??
+      (
+        await native.request('POST', 'reports', {
+          reportName: template.name,
+          reportType: 'Table',
+          reportCategory,
+          reportSql: template.sql,
+          useReport: true,
+          reportParameters,
+          description: 'Versioned Yapesa SACCO accounting report',
+        })
+      ).resourceId;
+    if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id))
+      throw new Error('Invalid native accounting report reference');
+    const saved = await native.request('GET', `reports/${id}`);
+    const definition = reportDefinition(saved, [`READ_${template.name}`]);
+    if (
+      saved.reportSql !== template.sql ||
+      definition.category !== reportCategory ||
+      [...definition.parameters.map(({ key }) => key)].sort().join(',') !==
+        [...template.parameters].sort().join(',')
+    )
+      throw new Error(
+        'Native accounting report differs from the versioned definition',
+      );
+  }
+}
+
+export async function installSaccoSetup(native, plan, step) {
   validateSaccoInstitution(plan);
+  step('SACCO loan products and approval settings');
   const template = await installLenderTemplate(
     native,
     plan,
@@ -149,6 +211,7 @@ export async function installSaccoSetup(native, plan) {
     incomeFromInterestId: gl.interest,
     writeOffAccountId: gl.expense,
   };
+  step('SACCO savings product');
   const savings = await ensure(
     'savingsproducts',
     (row) => row.shortName === savingProduct.shortName,
@@ -165,7 +228,9 @@ export async function installSaccoSetup(native, plan) {
       .some((field) => savings[field]?.id !== plan.savings[field]) ||
     savings.allowOverdraft !== false ||
     savings.accountingMappings?.savingsReferenceAccount?.id !== gl.cash ||
-    savings.accountingMappings?.savingsControlAccount?.id !== gl.savings
+    savings.accountingMappings?.savingsControlAccount?.id !== gl.savings ||
+    savings.accountingMappings?.transfersInSuspenseAccount?.id !==
+      gl.savingsSuspense
   )
     throw new Error('Native savings product differs from approved terms');
 
@@ -180,6 +245,7 @@ export async function installSaccoSetup(native, plan) {
     shareEquityId: gl.shareEquity,
     incomeFromFeeAccountId: gl.fees,
   };
+  step('SACCO share product');
   const shares = await ensure(
     'products/share',
     (row) => row.shortName === shareProduct.shortName,
@@ -208,6 +274,7 @@ export async function installSaccoSetup(native, plan) {
   )
     throw new Error('Native member shares differ from approved terms');
 
+  step('SACCO cash and dividend account mappings');
   for (const [financialActivityId, glAccountId] of [
     ['101', gl.cash],
     ['102', gl.tellerCash],
@@ -222,6 +289,7 @@ export async function installSaccoSetup(native, plan) {
     if (mapping?.glAccountData?.id !== glAccountId)
       throw new Error('Native SACCO cash or dividend account mapping differs');
   }
+  step('SACCO cash payment type');
   const paymentType = {
     name: 'Yapesa SACCO cash',
     isCashPayment: true,
@@ -235,7 +303,10 @@ export async function installSaccoSetup(native, plan) {
   );
   if (cash?.isCashPayment !== true)
     throw new Error('Native SACCO cash payment type differs');
+  step('SACCO cash and KYC adapters');
   await installLenderAdapters(native);
+  step('SACCO accounting and arrears reports');
+  await installAccountingReports(native);
   return {
     ...template,
     products: { ...template.products, savings: savings.id, shares: shares.id },

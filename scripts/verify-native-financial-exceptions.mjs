@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { fineractMinor } from '../apps/api/src/fineract.ts';
+import {
+  nativeReportPath,
+  nativeReportResult,
+  reportDefinition,
+} from '../apps/api/src/sacco-reports.ts';
 import { localStaffPassword } from './fineract-test-credentials.mjs';
 
 const day = (parts) =>
@@ -126,11 +131,32 @@ export async function verifyNativeFinancialExceptions(
   const due = (state) =>
     state.repaymentSchedule.periods.find((row) => row.period === '1');
   const minor = (value) => fineractMinor(value, 0);
+  const riskName = 'Yapesa Portfolio At Risk';
+  const riskEntry = (await get('reports?fields=id%2CreportName')).find(
+    ({ reportName }) => reportName === riskName,
+  );
+  assert(riskEntry);
+  const riskDefinition = reportDefinition(
+    await get(`reports/${riskEntry.id}`),
+    [`READ_${riskName}`],
+  );
+  const atRisk = async () => {
+    const parameters = { officeId: office, currencyCode: 'UGX' };
+    const risk = nativeReportResult(
+      riskDefinition,
+      parameters,
+      await get(nativeReportPath(riskDefinition, parameters)),
+    );
+    const column = risk.columns.indexOf('principal_at_risk_over_1_day');
+    assert(column >= 0 && risk.rows.length === 1);
+    return minor(risk.rows[0][column]);
+  };
   const arrears = await issue();
   const original = await loan(arrears);
   assert.equal(original.status.active, true);
   assert(day(due(original).dueDate) < today);
   assert.equal(minor(due(original).totalOutstandingForPeriod), '101000');
+  assert.equal(await atRisk(), '100000');
   const rescheduleTemplate = await get('rescheduleloans/template');
   let reason = rescheduleTemplate.rescheduleReasons?.[0]?.id;
   if (!reason) {
@@ -172,6 +198,7 @@ export async function verifyNativeFinancialExceptions(
   const movedLoan = await loan(arrears);
   assert.equal(day(due(movedLoan).dueDate), moved);
   assert.equal(minor(movedLoan.summary.totalOutstanding), '101000');
+  assert.equal(await atRisk(), '0');
 
   const corrected = await issue();
   const repayment = identity(
