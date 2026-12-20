@@ -29,6 +29,13 @@ export const saccoText = {
   loading: 'Loading SACCO records…',
   refresh: 'Refresh',
   search: 'Search members',
+  memberEnrolmentHelp:
+    'Register the member and have another authorised staff member check the registration. Then open the pending member record to request activation. Activation needs its own independent check.',
+  startMemberRegistration: 'Start member registration',
+  memberRegistrationQueued:
+    'Registration submitted for independent approval. After approval, find and open the pending member record to request activation.',
+  memberActivationQueued:
+    'Activation submitted for independent approval. Refresh the member record after approval to confirm that it is active.',
   previous: 'Previous page',
   next: 'Next page',
   view: 'Open record',

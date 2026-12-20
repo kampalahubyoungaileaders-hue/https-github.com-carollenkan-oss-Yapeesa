@@ -1,4 +1,4 @@
-# SACCO platform work in progress
+# SACCO workspace and controls
 
 SACCO accounts, balances, interest, shares, dividends, loans and accounting journals
 belong exclusively to unmodified Apache Fineract 1.12.0. Groups ledger functions
@@ -61,15 +61,27 @@ JSON reviver. Amount conversion uses integer arithmetic and rejects fractional
 minor units rather than rounding silently. Native account currency/precision is
 authoritative; the Groups share-out engine never calculates SACCO dividends.
 
+## Member enrolment
+
+In **Members and KYC**, select **Start member registration**, choose the branch
+and enter the member details and application date. An eligible second officer
+reviews the registration in **Approvals**. Once approved, the member appears as
+pending. Open that record, choose **Activate member**, and enter the activation
+date. A separate independent approval is required. Refresh the member record to
+confirm its active status. If a response is uncertain, use the same command
+reference to check the outcome.
+
+Member self-service linking and KYC evidence review are separate from native
+member activation. Follow [member online access](MEMBER_SELF_SERVICE.md) and
+[identity verification](IDENTITY_VERIFICATION.md) for those workflows.
+
 ## Acceptance still to finish
 
-- Expanded running-engine acceptance beyond the disposable cash/loan/share proof.
-- Executable reports, teller reconciliation and customer-record migrations.
-- Product templates and automatic tenant provisioning with isolation proof.
-- Member self-service linking, KYC file handling and operational staff lifecycle.
-- A supplied real SACCO month, dividend calculation and opening-balance migration,
-  compared to Fineract's records; teller discrepancies must be detected.
-- Approved hosting, protected backups/recovery and operational monitoring.
+The system acceptance matrix tracks synthetic proof, open cash and loan
+corrections, and independent comparison against representative books, including
+a closed month, dividend calculations and a full opening-balance migration.
+Automatic tenant setup and its isolated replay are described in
+[tenant provisioning](TENANT_PROVISIONING.md).
 
 No hosted SACCO, customer account, real financial fixture, SMS or payment transfer
 is created by this work. Offline workflows and native Android builds remain deferred.
