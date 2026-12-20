@@ -8,12 +8,11 @@ import pg from 'pg';
 import { v7 } from 'uuid';
 import { canonical } from '../apps/api/src/sacco-admission.ts';
 import { Fineract } from '../apps/api/src/fineract.ts';
-import { installLenderCollectionsReport } from '../apps/api/src/lender-collections.ts';
-import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
-import { installCashCustodyReport } from '../apps/api/src/sacco-cash-custody.ts';
+import { generatedNativePassword } from '../apps/api/src/sacco-staff-job.ts';
 import { root } from './command.mjs';
 import { compose } from './infra.mjs';
 import {
+  installLenderAdapters,
   installLenderTemplate,
   registerNativeLender,
   validateInstitution,
@@ -84,7 +83,7 @@ async function openReservation(file, plan) {
     deviceId: v7(),
     reservation: randomBytes(16).toString('hex'),
     password: randomBytes(40).toString('base64url'),
-    operatorPassword: randomBytes(32).toString('base64url') + 'Aa7!',
+    operatorPassword: generatedNativePassword(),
   };
   try {
     await handle.writeFile(JSON.stringify(saved) + '\n');
@@ -295,10 +294,7 @@ try {
   }
   stage = 'lender products and cash reports';
   const template = await installLenderTemplate(operator, plan);
-  const request = operator.request.bind(operator);
-  await installLenderCollectionsReport(request);
-  await installCashReport(request);
-  await installCashCustodyReport(request);
+  await installLenderAdapters(operator);
   stage = 'Yapesa institution binding';
   const organisation = await bindToYapesa(plan, reservation, binding);
   console.log(
@@ -307,6 +303,7 @@ try {
       organisation,
       products: template.products,
       accounts: template.accounts,
+      roles: template.roles,
     }),
   );
 } catch (error) {

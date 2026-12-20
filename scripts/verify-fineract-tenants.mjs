@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { LoanMigrationJournal } from '../apps/api/src/loan-migration-journal.ts';
 import { Fineract, fineractMinor } from '../apps/api/src/fineract.ts';
 import {
+  installLenderAdapters,
   installLenderTemplate,
   registerNativeLender,
 } from './fineract-provisioning.mjs';
@@ -946,6 +947,12 @@ async function rehearseLoanOpening(plan, bridgeId, mode = 'principal') {
   };
   const report = await reconcileLoanBook(reader, input, prepared.fingerprint);
   assert.equal(report.reconciled, true, JSON.stringify(report.results));
+  assert.deepEqual(report.reviewed, {
+    totalOutstandingMinor: result.totalOutstandingMinor,
+    principalMinor: expectedPrincipal,
+    interestMinor: result.totalInterestOutstandingMinor ?? '0',
+    feeMinor: result.totalFeeOutstandingMinor ?? '0',
+  });
   const ids = Object.fromEntries(
     report.results.map((row) => [row.sourceRef, row.loanId]),
   );
@@ -1189,6 +1196,9 @@ try {
       await installLenderTemplate(operator, plan.institution),
       applied,
     );
+    stage = 'install live lender reports and KYC';
+    await installLenderAdapters(operator);
+    await installLenderAdapters(operator);
     const enabledConfig = await native(operator, 'GET', 'configurations');
     assert.equal(
       enabledConfig.globalConfiguration.find(

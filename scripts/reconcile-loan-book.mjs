@@ -30,7 +30,12 @@ try {
           cutoff: plan.cutoff,
           expected: plan.rows.length,
           fingerprint: reviewFingerprint,
-          reviewedPrincipalMinor: plan.total,
+          reviewedTotalOutstandingMinor: plan.total,
+          reviewedPrincipalMinor: plan.rows
+            .reduce((sum, row) => sum + BigInt(row.outstanding), 0n)
+            .toString(),
+          reviewedInterestMinor: plan.interest?.expectedOutstandingMinor ?? '0',
+          reviewedFeeMinor: plan.fee?.expectedOutstandingMinor ?? '0',
         },
         null,
         2,

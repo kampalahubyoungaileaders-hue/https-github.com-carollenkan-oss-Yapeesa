@@ -6,6 +6,18 @@ import {
 } from '../apps/api/src/lender-template.ts';
 import { fineractMinor } from '../apps/api/src/fineract.ts';
 
+import { installLenderCollectionsReport } from '../apps/api/src/lender-collections.ts';
+import { installKycTable } from '../apps/api/src/kyc-native.ts';
+import { installCashReport } from '../apps/api/src/sacco-report-setup.ts';
+import {
+  installCashCloseReport,
+  installCashCustodyReport,
+  installCashierDayReport,
+  installCashJournalReport,
+  installCashPostingQueueReport,
+} from '../apps/api/src/sacco-cash-custody.ts';
+import { installPendingApprovalReport } from '../apps/api/src/sacco-pending-recovery.ts';
+
 const key = (tenant, step) =>
   createHash('sha256')
     .update(JSON.stringify(['tenant-provision-v1', tenant, step]))
@@ -41,9 +53,19 @@ export async function installLenderTemplate(
   enableApprovals = true,
 ) {
   validateInstitution(plan);
-  const read = (path) => native.request('GET', path);
+  const request = async (method, path, body, requestId) => {
+    try {
+      return await native.request(method, path, body, requestId);
+    } catch (error) {
+      throw new Error(
+        `Native template request ${method} ${path} failed (${error.code ?? 'FAILED'})`,
+        { cause: error },
+      );
+    }
+  };
+  const read = (path) => request('GET', path);
   const write = (step, method, path, body) =>
-    native.request(method, path, body, key(plan.tenant, step));
+    request(method, path, body, key(plan.tenant, step));
   const pick = (rows, matches) => {
     if (!Array.isArray(rows))
       throw new Error('Invalid native template response');
@@ -178,7 +200,7 @@ export async function installLenderTemplate(
   const rule = findChecker(await read('configurations'));
   const required = lenderTemplate.nativeCheckedActions;
   const policies = async () => await read('permissions?makerCheckerable=true');
-  const before = await policies();
+  const before = rule?.enabled ? await policies() : [];
   if (
     !required.every((code) =>
       before.some((entry) => entry.code === code && entry.selected),
@@ -195,15 +217,34 @@ export async function installLenderTemplate(
       `configurations/${identity(rule?.id)}`,
       { enabled: true },
     );
-  const after = await policies();
-  if (
-    (enableApprovals && !findChecker(await read('configurations'))?.enabled) ||
-    !required.every((code) =>
-      after.some((entry) => entry.code === code && entry.selected),
+  if (enableApprovals) {
+    const after = await policies();
+    if (
+      !findChecker(await read('configurations'))?.enabled ||
+      !required.every((code) =>
+        after.some((entry) => entry.code === code && entry.selected),
+      )
     )
-  )
-    throw new Error('Native lender approvals were not enabled');
+      throw new Error('Native lender approvals were not enabled');
+  }
   return { accounts, products, roles, makerCheckerId: identity(rule?.id) };
+}
+
+export async function installLenderAdapters(operator) {
+  const request = operator.request.bind(operator);
+  for (const install of [
+    installKycTable,
+    installLenderCollectionsReport,
+    installCashReport,
+    installCashCustodyReport,
+    installCashierDayReport,
+    installCashJournalReport,
+    installCashPostingQueueReport,
+    installCashCloseReport,
+    installPendingApprovalReport,
+  ]) {
+    await install(request);
+  }
 }
 
 export async function registerNativeLender(db, plan, secret, masterKey) {

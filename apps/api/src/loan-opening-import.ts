@@ -499,7 +499,6 @@ function verifyCharge(
     );
 }
 
-/** Runs against a reviewed, cash-based bridge product. All writes require an independent approver. */
 async function verifyPostedLoan(
   plan: Plan,
   row: Plan['rows'][number],
@@ -553,19 +552,18 @@ export async function reconcileLoanBook(
     throw new Error(
       'Loan reconciliation tenant or reviewed fingerprint does not match',
     );
-  const mapping = nativeLoanIds
-    ? plan.rows.map((row) => nativeLoanIds[row.sourceRef])
+  const references = nativeLoanIds === undefined ? null : record(nativeLoanIds);
+  const mapping = references
+    ? plan.rows.map((row) => id(references[row.sourceRef]))
     : null;
   if (
-    mapping &&
-    (Object.keys(nativeLoanIds!).length !== plan.rows.length ||
-      mapping.some((entry) => typeof entry !== 'string') ||
-      new Set(mapping).size !== mapping.length)
+    references &&
+    (Object.keys(references).length !== plan.rows.length ||
+      new Set(mapping).size !== plan.rows.length)
   )
     throw new Error(
       'Use one distinct native loan ID for every reviewed source reference',
     );
-  if (mapping) mapping.forEach(id);
   const read = async (path: string) =>
     record(await reader.request('GET', path));
   const results = [];
@@ -635,7 +633,10 @@ export async function reconcileLoanBook(
     cutoff: plan.cutoff,
     fingerprint: plan.fingerprint,
     reviewed: {
-      principalMinor: plan.total,
+      totalOutstandingMinor: plan.total,
+      principalMinor: plan.rows
+        .reduce((sum, row) => sum + BigInt(row.outstanding), 0n)
+        .toString(),
       interestMinor: plan.interest?.expectedOutstandingMinor ?? '0',
       feeMinor: plan.fee?.expectedOutstandingMinor ?? '0',
     },
@@ -646,6 +647,7 @@ export async function reconcileLoanBook(
   };
 }
 
+/** Runs against a reviewed, cash-based bridge product with an independent approver. */
 export async function importLoanOpening(
   maker: Engine,
   checker: Engine,
