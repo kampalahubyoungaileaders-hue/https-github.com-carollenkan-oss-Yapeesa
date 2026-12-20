@@ -139,7 +139,7 @@ test('SACCO staff register and activate a pending member through separate review
   const submit = page.getByRole('button', { name: 'Submit for processing' });
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await page.getByRole('button', { name: 'Start member registration' }).click();
-  await expect(activation).toBeDisabled();
+  await expect(activation).toHaveAttribute('disabled', '');
   await page.getByRole('combobox', { name: 'Branch' }).selectOption('1');
   await page.getByLabel('First name').fill('Sample');
   await page.getByLabel('Last name').fill('Member');
@@ -156,7 +156,7 @@ test('SACCO staff register and activate a pending member through separate review
   ).toBeVisible();
   await expect(submit).toHaveCount(0);
   expect(requests[1]).toEqual(requests[0]);
-  await expect(activation).toBeDisabled();
+  await expect(activation).toHaveAttribute('disabled', '');
 
   registrationApproved = true;
   await refresh.click();
@@ -178,6 +178,6 @@ test('SACCO staff register and activate a pending member through separate review
   await expect(
     page.getByRole('cell', { name: 'Active', exact: true }),
   ).toBeVisible();
-  await expect(activation).toBeDisabled();
+  await expect(activation).toHaveAttribute('disabled', '');
   expect(requests).toHaveLength(3);
 });
