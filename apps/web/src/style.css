@@ -146,7 +146,7 @@ small {
   padding: 13px 14px;
   border-radius: 8px;
   font-size: 13px;
-  color: #76847c;
+  color: var(--muted);
   font-weight: 500;
 }
 .sidebar nav a:not([aria-current='page']):hover,
@@ -157,7 +157,7 @@ small {
 }
 .sidebar nav [aria-current='page'],
 .sacco-nav [aria-current='page'],
-.lender-nav [aria-pressed='true'] {
+.lender-nav button[aria-pressed='true'] {
   background: var(--neutral-selected);
   color: var(--green);
   font-weight: 700;
@@ -175,8 +175,8 @@ small {
   padding-top: 70px;
 }
 .quiet-info {
-  background: #f6f8f5;
-  border: 1px solid #edf0e9;
+  background: var(--neutral-hover);
+  border: 1px solid var(--border);
   padding: 16px 14px;
   border-radius: 9px;
 }
@@ -716,7 +716,7 @@ h1 {
 .group-card-meta {
   display: block;
   font-size: 9px;
-  color: #99a69b;
+  color: var(--muted);
   margin: 5px 0 15px;
 }
 .group-card-balance {
@@ -1874,7 +1874,7 @@ dialog::backdrop {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #76847c;
+  color: var(--muted);
   padding: 14px;
   font-size: 13px;
 }
