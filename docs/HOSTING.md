@@ -1,5 +1,23 @@
 # Web hosting
 
+## AWS pilot package
+
+The web UI and API can be built as one container using `infra/Dockerfile.web`.
+The **Pilot builds** workflow starts the image with no credentials and checks
+that `/`, `/health` and `/api/session` respond as expected. Publish the verified
+image to the pilot account’s Amazon ECR repository when AWS access is available.
+
+Run the image as an ECS service with an HTTPS entry point and the matching
+`WEB_ORIGIN`. Set `TRUSTED_PROXY_HOPS` to match the actual ingress chain. Inject
+the authentication secrets at runtime from AWS Secrets Manager and use a
+dedicated pilot Supabase project. Deploy Fineract and its database on private
+networking. Only the application gateway should reach the Fineract API. Verify
+the route and TLS before setting `FINERACT_GATEWAY_ONLY=true`. Complete the
+[internal pilot rehearsal](INTERNAL_PILOT.md) with fictional records and an
+independent restore before admitting institution data.
+
+## Existing development deployment
+
 The web UI and API run as one Node service, with financial data persisted in the
 dedicated Supabase project. Render configuration is managed through the service
 settings, not a Blueprint.

@@ -1,0 +1,11 @@
+.git
+.github
+**/.env*
+**/node_modules
+**/.turbo
+**/dist
+**/test-results
+**/.gradle
+apps/mobile/android
+**/*.jks
+**/*.keystore

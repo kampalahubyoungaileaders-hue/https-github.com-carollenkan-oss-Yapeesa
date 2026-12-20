@@ -1,21 +1,23 @@
-# Android source for a later local build
+# Android pilot build
 
-The generated native project is in `apps/mobile/android`, alongside the Expo
-application source in `apps/mobile/app`. No Android build was run or scheduled.
-The project was generated successfully with Expo SDK 58 using
-`expo-template-bare-minimum@58.0.31` (0BSD). Its Gradle wrapper is included.
+The Android app opens the configured Yapesa pilot workspace in the phone's
+browser. The browser handles sign-in and session storage. The Android build
+contains the Yapesa branding and uses the existing package ID
+`com.fencher.yapesa`.
 
-To build later, install the pinned Node/pnpm versions and Android Studio/JDK 17,
-then run from the repository root:
+The **Pilot builds** workflow assembles a bundled ARM64 and x86-64 APK and
+uploads it as `yapesa-android-pilot`. It is internally signed using the existing
+Gradle debug signing configuration. Use it on test devices only.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter @yapesa/mobile android
-```
+Set the repository Actions variable `YAPESA_PILOT_ORIGIN` to the verified HTTPS
+origin of the pilot site before building for testers. A build without it opens
+the Android welcome screen and displays that the pilot address is pending. No
+secrets go in the build variable. Native financial screens and offline
+operation remain open work.
 
-Or open `apps/mobile/android` in Android Studio after installing workspace
-dependencies. Signing keys are excluded. The Android Gradle plugin generates its default
-debug key locally; production signing is not configured. Generated icons are placeholders.
-App configuration or native dependency changes should be followed by regeneration
-and a review of the native source diff. Do not run a clean prebuild over manual
-native changes without preserving them first.
+For a local build, install the pinned Node and pnpm versions, JDK 17 and the
+Android SDK. From the repository root run `pnpm install --frozen-lockfile` and
+`pnpm --filter @yapesa/mobile android` for an emulator or attached device.
+The bundled APK build and an install on a phone are distinct checks. Confirm the
+launcher icon and screen, browser handoff, test-account sign-in, and return to
+Android from the browser before handing it to pilot users.

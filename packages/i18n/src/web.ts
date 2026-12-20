@@ -267,7 +267,6 @@ export const web = {
   confirmReset: 'Reset sample records',
   resetSuccess: 'Sample records restored.',
   brandDescriptor: 'Savings, made clearer.',
-  poweredBy: 'By Fencher Technologies',
   openNavigation: 'Open navigation',
   closeNavigation: 'Close navigation',
   groupSelector: 'Choose a savings group',

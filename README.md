@@ -21,6 +21,8 @@ the [internal rehearsal](docs/INTERNAL_PILOT.md) for end-to-end exercises.
 The [build brief](docs/BUILD_BRIEF.md) records planned scope. Develop and test
 on the local stack with fictional records.
 
+Developed by [Solid Elf](https://www.solidelf.org) and maintained by Fencher Technologies.
+
 ## Saved organisation records
 
 The secure online share-purchase workflow is available at `/#live` when the API
@@ -83,9 +85,8 @@ Local demo credentials are not production credentials.
 
 ## Run on a phone
 
-Android native source is checked in under `apps/mobile/android` for a later local
-build. See [Android source instructions](docs/ANDROID_SOURCE.md). No native Android
-build is scheduled in CI.
+Android native source is checked in under `apps/mobile/android`. See the
+[Android pilot build](docs/ANDROID_SOURCE.md) for the CI APK and device checks.
 
 Use a **development build**, not Expo Go. With an Android emulator or USB-connected
 device and Android SDK configured, run:

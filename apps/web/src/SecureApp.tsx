@@ -19,6 +19,7 @@ import { calcVersion } from '@yapesa/domain';
 import { t, saccoText } from '@yapesa/i18n';
 import { Icon } from './icons';
 import YapesaLogo from './YapesaLogo';
+import BrandCredits from './BrandCredits';
 import { exportRows } from './workspace';
 import InvitationForm from './InvitationForm';
 import ProgrammeReports from './ProgrammeReports';
@@ -498,7 +499,9 @@ export default function SecureApp() {
             {t('sampleWorkspace')}
           </a>
         </div>
-        <p className="login-footer">{t('poweredBy')}</p>
+        <p className="login-footer">
+          <BrandCredits />
+        </p>
       </div>
     );
   if (session.user.requires_mfa && !session.user.mfa_verified)
@@ -821,7 +824,9 @@ export default function SecureApp() {
           <a className="reset-link" href="#overview">
             {t('sampleWorkspace')}
           </a>
-          <p className="powered">{t('poweredBy')}</p>
+          <p className="powered">
+            <BrandCredits />
+          </p>
         </div>
       </aside>
       <div className="workspace-shell">
@@ -1448,7 +1453,9 @@ export default function SecureApp() {
             </>
           )}
           <footer className="workspace-footer">
-            <span>Yapesa · {t('poweredBy')}</span>
+            <span>
+              <BrandCredits />
+            </span>
             <span>{t('savedWorkspace')}</span>
           </footer>
         </main>
