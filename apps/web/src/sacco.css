@@ -38,6 +38,24 @@
   margin: 6px 0;
   font-size: 30px;
 }
+.sacco-header .brand-logo {
+  max-width: 230px;
+}
+.lender-header-actions,
+.lender-nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lender-nav {
+  margin: 0 0 16px;
+}
+.sacco-workspace tr:has(button[aria-current='true']) > td {
+  background: var(--neutral-selected);
+}
+.sacco-workspace tr:has(button[aria-current='true']) > td:first-child {
+  box-shadow: inset 3px 0 var(--green);
+}
 .sacco-header p {
   margin: 0;
   color: var(--muted, #68758a);
@@ -81,8 +99,9 @@
   gap: 24px;
 }
 .sacco-nav {
-  background: #102d42;
-  color: #dce9f2;
+  background: #fff;
+  color: var(--muted);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 16px;
   align-self: start;
@@ -93,7 +112,7 @@
   font-size: 12px;
   line-height: 1.6;
   margin: 0 8px 14px;
-  color: #afc7d6;
+  color: var(--muted);
 }
 .sacco-nav button {
   border: 0;
@@ -105,11 +124,6 @@
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-}
-.sacco-nav button.active {
-  background: #20526b;
-  color: #fff;
-  font-weight: 700;
 }
 .sacco-nav button:disabled {
   opacity: 0.55;
@@ -256,6 +270,9 @@
   }
   .sacco-header {
     display: block;
+  }
+  .lender-header-actions {
+    margin-top: 16px;
   }
   .sacco-header h1 {
     font-size: 25px;

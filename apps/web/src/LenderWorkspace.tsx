@@ -7,6 +7,7 @@ import {
 } from '@yapesa/api-client';
 import LenderBorrowers from './LenderBorrowers';
 import LenderLoans from './LenderLoans';
+import YapesaLogo from './YapesaLogo';
 import { lenderAgeing } from './lender-ageing';
 import { exportRows } from './workspace';
 import './sacco.css';
@@ -115,12 +116,19 @@ export default function LenderWorkspace({
   return (
     <main className="sacco-workspace">
       <header className="sacco-header">
-        <button type="button" className="button secondary" onClick={onBack}>
-          Workspaces
-        </button>
-        <button type="button" className="button secondary" onClick={onSignOut}>
-          Sign out
-        </button>
+        <YapesaLogo />
+        <div className="lender-header-actions">
+          <button type="button" className="button secondary" onClick={onBack}>
+            Workspaces
+          </button>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={onSignOut}
+          >
+            Sign out
+          </button>
+        </div>
       </header>
       <h1>Lender collections</h1>
       <label>
@@ -140,7 +148,7 @@ export default function LenderWorkspace({
           ))}
         </select>
       </label>
-      <nav aria-label="Lender workspace">
+      <nav aria-label="Lender workspace" className="lender-nav">
         <button
           type="button"
           className="button secondary"
