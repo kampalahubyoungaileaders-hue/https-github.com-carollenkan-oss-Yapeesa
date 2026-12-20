@@ -25,6 +25,25 @@ jobs:
         with:
           ref: 83ec7c54f943f7e1a80b56c52c51abf54a6eeae7
           persist-credentials: false
+      - name: Show the GitHub OIDC issuer, audience and subject
+        run: |
+          node --input-type=module <<'JS'
+          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          url.searchParams.set('audience', 'sts.amazonaws.com')
+          const response = await fetch(url, {
+            headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+          })
+          if (!response.ok) throw new Error('OIDC request failed: ' + response.status)
+          const { value } = await response.json()
+          const { iss, aud, sub } = JSON.parse(Buffer.from(value.split('.')[1], 'base64url'))
+          console.log(JSON.stringify({ iss, aud, sub }))
+          JS
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::880337794255:role/yapesa-pilot-github-publish
+          aws-region: eu-central-1
+          retry-max-attempts: 2
+          allowed-account-ids: '880337794255'
       - name: Build and smoke-test the pinned pilot image
         run: |
           image="$REGISTRY/$REPOSITORY:$RELEASE_SHA"
@@ -33,11 +52,6 @@ jobs:
           curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:3000/health
           curl -fsS http://127.0.0.1:3000/ | grep -F '<title>Yapesa</title>'
           curl -fsS http://127.0.0.1:3000/api/session | grep -F '"configured":false'
-      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
-        with:
-          role-to-assume: arn:aws:iam::880337794255:role/yapesa-pilot-github-publish
-          aws-region: eu-central-1
-          allowed-account-ids: '880337794255'
       - name: Publish the immutable image to Amazon ECR
         run: |
           if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$RELEASE_SHA" >/dev/null 2>&1; then
