@@ -41,9 +41,17 @@ export default function LenderWorkspace({
       .lenderCollections(selected)
       .then((result) => {
         if (!live) return;
-        setAgeing(lenderAgeing(result));
-        setData(result);
-        setError('');
+        try {
+          setAgeing(lenderAgeing(result));
+          setData(result);
+          setError('');
+        } catch {
+          setData(null);
+          setAgeing([]);
+          setError(
+            'The collections report could not be reconciled. Refresh or ask the institution administrator to review the source.',
+          );
+        }
       })
       .catch((cause: unknown) => {
         if (!live) return;
@@ -53,9 +61,7 @@ export default function LenderWorkspace({
           cause instanceof ClientError &&
             cause.code === 'LENDER_COLLECTIONS_REPORT_REQUIRED'
             ? 'The verified collections report needs to be configured for this institution.'
-            : !(cause instanceof ClientError)
-              ? 'The collections report could not be reconciled. Refresh or ask the institution administrator to review the source.'
-              : 'Collections are unavailable. Check your access or try again.',
+            : 'Collections are unavailable. Check your access or try again.',
         );
       });
     return () => {
@@ -65,8 +71,9 @@ export default function LenderWorkspace({
 
   function downloadAgeing() {
     if (!data?.as_of) return;
+    const asOf = data.as_of;
     const rows = ageing.map((period) => [
-      data.as_of!,
+      asOf,
       data.office,
       data.currency,
       period.label,
@@ -100,7 +107,7 @@ export default function LenderWorkspace({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `collections-ageing-${data.as_of}.csv`;
+    link.download = `collections-ageing-${asOf}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
