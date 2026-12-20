@@ -20,6 +20,7 @@ import TransactionReconciliation from './TransactionReconciliation';
 import FinancialReports from './FinancialReports';
 import BoardDashboard from './BoardDashboard';
 import TellerWorkspace from './TellerWorkspace';
+import YapesaLogo from './YapesaLogo';
 import { saccoTellerText } from '@yapesa/i18n';
 function downloadCsv(name: string, rows: readonly (readonly string[])[]) {
   const url = URL.createObjectURL(
@@ -203,10 +204,12 @@ function DataTable({
   rows,
   onOpen,
   disabled = false,
+  selected,
 }: {
   rows: Record<string, SaccoJson>[];
   onOpen?: (id: string) => void;
   disabled?: boolean;
+  selected?: string;
 }) {
   const columns: [string, string, (r: Record<string, SaccoJson>) => string][] =
     [
@@ -303,6 +306,7 @@ function DataTable({
                     <button
                       className="text-button"
                       disabled={disabled}
+                      aria-current={text(row['id']) === selected || undefined}
                       onClick={() => onOpen(text(row['id']))}
                     >
                       {s.open}
@@ -841,7 +845,7 @@ export default function SaccoWorkspace({
     <div className="sacco-workspace">
       <header className="sacco-header">
         <div>
-          <span className="eyebrow">YAPESA</span>
+          <YapesaLogo />
           <h1>{s.title}</h1>
           <p>{chosen?.name}</p>
         </div>
@@ -987,7 +991,7 @@ export default function SaccoWorkspace({
             {catalog.resources.map((r) => (
               <button
                 key={r.id}
-                className={resource === r.id ? 'active' : ''}
+                aria-current={resource === r.id ? 'page' : undefined}
                 disabled={busy || !!pending}
                 onClick={() => {
                   setResource(r.id);
@@ -1110,6 +1114,7 @@ export default function SaccoWorkspace({
               <DataTable
                 rows={rows}
                 disabled={formDisabled}
+                selected={selected}
                 {...(definition?.detail
                   ? { onOpen: (id: string) => void open(id) }
                   : {})}

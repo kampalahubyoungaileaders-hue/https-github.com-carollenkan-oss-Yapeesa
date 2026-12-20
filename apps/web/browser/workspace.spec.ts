@@ -43,6 +43,17 @@ test('group workspace, share recording, persistence, reversal, limits and export
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
+  await expect(page.locator('img.brand-logo')).toHaveJSProperty(
+    'naturalWidth',
+    920,
+  );
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    'href',
+    '/favicon.png',
+  );
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveText(
+    'Overview',
+  );
   await expect(
     page.getByRole('heading', { name: 'Your workspace', exact: true }),
   ).toBeVisible();
@@ -100,6 +111,10 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await page.getByLabel('Choose a savings group').selectOption('nakawa');
   await expect(page.locator('.group-card.selected')).toContainText(
     'Nakawa Community Savers',
+  );
+  await expect(page.locator('.group-card[aria-pressed="true"]')).toHaveCSS(
+    'background-color',
+    'rgb(237, 237, 237)',
   );
   await navigate(page, 'Members');
   await expect(page.locator('.member-row')).toHaveCount(18);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '@yapesa/i18n';
 import { calcVersion } from '@yapesa/domain';
 import { Icon, type IconName } from './icons';
+import YapesaLogo from './YapesaLogo';
 import {
   groups,
   members,
@@ -391,12 +392,7 @@ export default function App() {
           className="brand"
           onClick={() => navigate('overview')}
         >
-          <span className="brand-mark">
-            <Icon name="leaf" size={25} />
-          </span>
-          <span>
-            Yapesa<small>{t('brandDescriptor')}</small>
-          </span>
+          <YapesaLogo />
         </a>
         <div className="sidebar-workspace">
           <span className="workspace-avatar">F</span>
@@ -413,7 +409,7 @@ export default function App() {
               key={item.page}
               href={`#${item.page}`}
               onClick={() => navigate(item.page)}
-              className={page === item.page ? 'active' : ''}
+              aria-current={page === item.page ? 'page' : undefined}
             >
               <Icon name={item.icon} />
               <span>{t(item.page)}</span>
@@ -488,9 +484,7 @@ export default function App() {
           </div>
           <div className="workspace-controls">
             <label className="group-select">
-              <span className={`group-tiny ${group.color}`}>
-                {group.initials}
-              </span>
+              <span className="group-tiny">{group.initials}</span>
               <select
                 value={group.id}
                 onChange={(event) => selectGroup(event.target.value)}
@@ -620,9 +614,6 @@ export default function App() {
                   </div>
                 </section>
                 <section className="cycle-panel">
-                  <div className="cycle-art">
-                    <Icon name="leaf" size={36} />
-                  </div>
                   <span className="cycle-status">
                     <span />
                     {t('activeCycle')}
@@ -661,9 +652,7 @@ export default function App() {
                       aria-pressed={group.id === item.id}
                     >
                       <span className="group-card-top">
-                        <span className={`group-tiny ${item.color}`}>
-                          {item.initials}
-                        </span>
+                        <span className="group-tiny">{item.initials}</span>
                         <span className="group-selected">
                           {group.id === item.id ? (
                             <Icon name="check" size={15} />

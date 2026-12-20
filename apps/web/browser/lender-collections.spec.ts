@@ -151,6 +151,10 @@ test('lender opens the office collections worklist and sees exact components', a
   await expect(
     page.getByRole('heading', { name: 'Lender collections' }),
   ).toBeVisible();
+  const lenderNav = page.getByRole('navigation', { name: 'Lender workspace' });
+  await expect(
+    lenderNav.getByRole('button', { name: 'Collections' }),
+  ).toHaveCSS('background-color', 'rgb(237, 237, 237)');
   await expect(page.getByText('UGX 10,015.25', { exact: true })).toBeVisible();
   const ageing = page.getByRole('table', {
     name: 'Collections ageing as of 2026-11-03',
@@ -170,6 +174,10 @@ test('lender opens the office collections worklist and sees exact components', a
   await expect(row.getByText('Overdue')).toBeVisible();
   await expect(row.getByText('5.25', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Borrowers', exact: true }).click();
+  await expect(lenderNav.getByRole('button', { name: 'Borrowers' })).toHaveCSS(
+    'background-color',
+    'rgb(237, 237, 237)',
+  );
   await page.getByLabel('First name').fill('Jane');
   await page.getByLabel('Last name').fill('Borrower');
   await page.getByLabel('Enrollment date', { exact: true }).fill('2026-11-03');

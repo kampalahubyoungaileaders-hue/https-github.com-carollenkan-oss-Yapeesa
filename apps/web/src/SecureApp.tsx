@@ -18,6 +18,7 @@ import {
 import { calcVersion } from '@yapesa/domain';
 import { t, saccoText } from '@yapesa/i18n';
 import { Icon } from './icons';
+import YapesaLogo from './YapesaLogo';
 import { exportRows } from './workspace';
 import InvitationForm from './InvitationForm';
 import ProgrammeReports from './ProgrammeReports';
@@ -402,12 +403,7 @@ export default function SecureApp() {
   }
   const brand = (
     <a href="#overview" className="brand">
-      <span className="brand-mark">
-        <Icon name="leaf" size={25} />
-      </span>
-      <span>
-        Yapesa<small>{t('brandDescriptor')}</small>
-      </span>
+      <YapesaLogo />
     </a>
   );
   if (!session?.user)
@@ -724,7 +720,8 @@ export default function SecureApp() {
             )
             .map((key) => (
               <button
-                className={`live-nav ${tab === key ? 'active' : ''}`}
+                className="live-nav"
+                aria-current={tab === key ? 'page' : undefined}
                 key={key}
                 onClick={() => {
                   setTab(key);
