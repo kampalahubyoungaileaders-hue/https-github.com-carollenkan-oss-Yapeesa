@@ -1,0 +1,21 @@
+name: Verify AWS pilot URL
+on:
+  push:
+    branches: [ops/yapesa-aws-pilot-image]
+    paths: [.github/workflows/aws-pilot-smoke.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      PILOT_URL: https://ya-2f2084f3b4bc40d292295540b27c1086.ecs.eu-central-1.on.aws
+    steps:
+      - name: Verify the public HTTPS app, health, and isolated sample mode
+        run: |
+          curl -fsS --retry 45 --retry-all-errors --retry-delay 10 --max-time 8 "$PILOT_URL/health" | grep -F '"status":"ok"'
+          curl -fsS "$PILOT_URL/" | grep -F '<title>Yapesa</title>'
+          curl -fsS "$PILOT_URL/api/session" | grep -F '"configured":false'
+          curl -fsS "$PILOT_URL/yapesa-logo.webp" -o /dev/null
