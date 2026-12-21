@@ -145,6 +145,10 @@ savings, loan, client and share movements in the selected currency. Version 2
 lets head-office managers see postings across the institution and includes each
 posting office in the review. Branch managers remain scoped to the drawer's
 branch. Existing version 1 installations still support branch-only review.
+Version 3 also classifies share and member-fee entries as noncash when
+every line of their linked native journal batches balances without
+touching an asset or a mapped cash account. Cash-linked, incomplete,
+reversed and ambiguous batches still block a close.
 
 Supported customer cash requires both the processed Fineract audit and the
 original teller's saved drawer at admission. A cashier's own transfer records
@@ -273,6 +277,10 @@ and records the institution receipt and its drawer references together with
 the cutoff and hold release. Staff can retrieve the same receipt from every
 drawer it covered.
 
-Hosted activation remains pending. The workflow requires a completed native
-period and complete verified cash records. The gateway must classify remaining
-post-cutoff operations before exposing the cutoff in hosted institutions.
+For a hosted institution, set the instance's `cashDayCloseTenants` to
+include the specific tenant only after establishing its private gateway and
+native posting perimeter. Hosted close requires `FINERACT_GATEWAY_ONLY=true`,
+managed staff identity, day evidence version 3 and institution-close evidence
+version 2. The workflow also requires a completed native period, complete
+verified cash records and matching independent counts. Unsupported or undated
+post-cutoff operations stay blocked.
