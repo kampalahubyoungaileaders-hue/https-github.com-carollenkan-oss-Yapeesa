@@ -819,9 +819,6 @@ export default function SecureApp() {
           <a className="reset-link" href="#overview">
             {t('sampleWorkspace')}
           </a>
-          <p className="powered">
-            <BrandCredits />
-          </p>
         </div>
       </aside>
       <div className="workspace-shell">
@@ -1212,7 +1209,6 @@ export default function SecureApp() {
                         setTab('ledger');
                       }}
                     >
-                      <span className="avatar">{row.name.charAt(0)}</span>
                       <span className="record-person">
                         <strong>{row.name}</strong>
                         <small>
@@ -1250,9 +1246,6 @@ export default function SecureApp() {
                     .reverse()
                     .map((value) => (
                       <div className="meeting-row" key={value}>
-                        <span className="calendar-tile">
-                          <Icon name="calendar" size={19} />
-                        </span>
                         <span className="meeting-title">
                           <strong>
                             {day(value, workspace.group.time_zone)}
@@ -1320,9 +1313,6 @@ export default function SecureApp() {
                         key={row.id}
                         onClick={() => setJournal(row.journal_id)}
                       >
-                        <span className="activity-icon">
-                          <Icon name="arrow" size={17} />
-                        </span>
                         <span className="record-person">
                           <strong>
                             {workspace.members.find(
@@ -1442,10 +1432,7 @@ export default function SecureApp() {
             </>
           )}
           <footer className="workspace-footer">
-            <span>
-              <BrandCredits />
-            </span>
-            <span>{t('savedWorkspace')}</span>
+            <BrandCredits />
           </footer>
         </main>
       </div>
