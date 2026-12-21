@@ -22392,6 +22392,54 @@
                             ],
                             "nullable": true
                           },
+                          "refund": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "original_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "original_date": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "refund_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "nullable": true
+                              },
+                              "meeting_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "nullable": true
+                              },
+                              "meeting_date": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "can_record": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "original_id",
+                              "original_date",
+                              "amount",
+                              "currency",
+                              "refund_id",
+                              "meeting_id",
+                              "meeting_date",
+                              "can_record"
+                            ],
+                            "nullable": true
+                          },
                           "resolution": {
                             "type": "object",
                             "additionalProperties": false,
@@ -22426,6 +22474,7 @@
                           "entered_by",
                           "recorded_at",
                           "proposal",
+                          "refund",
                           "resolution"
                         ]
                       }
@@ -22582,7 +22631,7 @@
                   },
                   "action": {
                     "type": "string",
-                    "enum": ["open", "propose", "approve"]
+                    "enum": ["open", "propose", "approve", "refund_share"]
                   },
                   "kind": {
                     "type": "string",
