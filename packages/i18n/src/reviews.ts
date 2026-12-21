@@ -37,6 +37,7 @@ export const reviews = {
   reviewsConfirmed: 'Original records confirmed',
   reviewsCorrection:
     'Correction required — awaiting an approved adjustment process',
+  reviewsProposeCashRefund: 'Refund this share purchase in cash',
   reviewsProposedReason: 'Reason for the proposed outcome',
   reviewsProposeSave: 'Save proposed outcome',
   reviewsLatest: 'Latest proposed outcome',
