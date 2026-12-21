@@ -40,6 +40,9 @@ async function purchase(
 test('group workspace, share recording, persistence, reversal, limits and export', async ({
   page,
 }, info) => {
+  if (info.project.name === 'desktop') {
+    await page.setViewportSize({ width: 1143, height: 1376 });
+  }
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
@@ -58,6 +61,18 @@ test('group workspace, share recording, persistence, reversal, limits and export
     'box-shadow',
     'none',
   );
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveCSS(
+    'background-color',
+    'rgb(0, 127, 56)',
+  );
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveCSS(
+    'color',
+    'rgb(255, 255, 255)',
+  );
+  await expect(page.locator('html')).toHaveCSS(
+    'background-color',
+    'rgb(239, 247, 250)',
+  );
   const credits = page.locator('.workspace-footer');
   await expect(
     credits.getByRole('link', { name: 'Solid Elf' }),
@@ -66,7 +81,7 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await expect(page.getByRole('link', { name: 'Solid Elf' })).toHaveCount(1);
   await expect(page.locator('.sidebar')).toHaveCSS(
     'background-color',
-    'rgb(11, 32, 56)',
+    'rgb(8, 62, 77)',
   );
   await expect(
     page.getByRole('heading', { name: 'Your workspace', exact: true }),
@@ -106,16 +121,32 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await expect(chart.getByRole('listitem')).toHaveCount(6);
   await expect(page.locator('.chart-panel > .panel-heading')).toHaveCSS(
     'background-color',
-    'rgb(11, 32, 56)',
+    'rgb(11, 83, 96)',
   );
   await expect(chart.locator('.bar').first()).toHaveCSS(
     'background-color',
-    'rgb(27, 53, 83)',
+    'rgb(57, 126, 136)',
   );
   await expect(chart.locator('.bar').last()).toHaveCSS(
     'background-color',
-    'rgb(0, 89, 40)',
+    'rgb(0, 111, 51)',
   );
+  const metricTops = await page
+    .locator('.stats-grid .stat-card')
+    .evaluateAll((metrics) =>
+      metrics.map((metric) => metric.getBoundingClientRect().top),
+    );
+  expect(new Set(metricTops).size).toBe(
+    info.project.name === 'desktop' ? 1 : 2,
+  );
+  if (info.project.name === 'desktop') {
+    const headingHeights = await page
+      .locator('.stats-grid .stat-top')
+      .evaluateAll((headings) =>
+        headings.map((heading) => heading.getBoundingClientRect().height),
+      );
+    expect(new Set(headingHeights).size).toBe(1);
+  }
   await noOverflow(page);
   await expect(
     page.locator('.group-card.selected .group-card-meta'),
@@ -179,7 +210,7 @@ test('group workspace, share recording, persistence, reversal, limits and export
   );
   await expect(page.locator('.group-card[aria-pressed="true"]')).toHaveCSS(
     'background-color',
-    'rgb(237, 237, 237)',
+    'rgb(0, 127, 56)',
   );
   await navigate(page, 'Members');
   await expect(page.locator('.member-row')).toHaveCount(18);
