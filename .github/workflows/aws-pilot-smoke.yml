@@ -9,13 +9,28 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 16
     env:
       PILOT_URL: https://ya-2f2084f3b4bc40d292295540b27c1086.ecs.eu-central-1.on.aws
     steps:
-      - name: Verify the public HTTPS app, health, and isolated sample mode
+      - name: Verify Yapesa, sign-in configuration, and neutral workspace styles
+        shell: bash
         run: |
-          curl -fsS --retry 45 --retry-all-errors --retry-delay 10 --max-time 8 "$PILOT_URL/health" | grep -F '"status":"ok"'
-          curl -fsS "$PILOT_URL/" | grep -F '<title>Yapesa</title>'
-          curl -fsS "$PILOT_URL/api/session" | grep -F '"configured":false'
-          curl -fsS "$PILOT_URL/yapesa-logo.webp" -o /dev/null
+          for attempt in $(seq 1 60); do
+            if curl -fsS --max-time 8 "$PILOT_URL/" -o pilot.html; then
+              css_path=$(sed -nE 's/.*href="(\/assets\/[^" ]+\.css)".*/\1/p' pilot.html)
+              if [ -n "$css_path" ] && curl -fsS --max-time 8 "$PILOT_URL$css_path" -o pilot.css &&
+                grep -Fq '.journal-meta dt{color:var(--muted)}' pilot.css &&
+                grep -Fq '.demo-banner{background:var(--neutral-hover)' pilot.css &&
+                ! grep -Fq '.workspace-dot' pilot.css; then
+                grep -F '<title>Yapesa</title>' pilot.html
+                curl -fsS --max-time 8 "$PILOT_URL/health" | grep -F '"status":"ok"'
+                curl -fsS --max-time 8 "$PILOT_URL/api/session" | grep -F '"configured":true'
+                curl -fsS --max-time 8 "$PILOT_URL/yapesa-logo.webp" -o /dev/null
+                exit 0
+              fi
+            fi
+            sleep 12
+          done
+          echo 'The public endpoint did not serve the updated workspace styles' >&2
+          exit 1
