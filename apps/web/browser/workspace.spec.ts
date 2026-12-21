@@ -37,6 +37,46 @@ async function purchase(
     .click();
 }
 
+test('sign-in presents the account and demo paths clearly', async ({
+  page,
+}, info) => {
+  await page.route('**/api/session', (route) =>
+    route.fulfill({ json: { configured: true, user: null } }),
+  );
+  await page.route('**/api/auth/recovery/cancel', (route) =>
+    route.fulfill({ json: { ok: true } }),
+  );
+  await page.goto('/#live');
+  await expect(
+    page.getByRole('heading', { name: 'Sign in to Yapesa' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+  await expect(page.getByLabel('6-digit PIN')).toHaveAttribute(
+    'type',
+    'password',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Sign in', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole('button', { name: 'First-time account setup' }),
+  ).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({
+    path: info.outputPath('sign-in.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Forgot your PIN?' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Recover your PIN' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Back to sign in' }).click();
+  await page.getByRole('link', { name: 'Open demo' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Your workspace' }),
+  ).toBeVisible();
+});
+
 test('group workspace, share recording, persistence, reversal, limits and export', async ({
   page,
 }, info) => {
@@ -148,6 +188,9 @@ test('group workspace, share recording, persistence, reversal, limits and export
     expect(new Set(headingHeights).size).toBe(1);
   }
   await noOverflow(page);
+  await expect(
+    page.getByText('Choose one of the 3 sample groups to see its records.'),
+  ).toBeVisible();
   await expect(
     page.locator('.group-card.selected .group-card-meta'),
   ).toContainText('25 members');
