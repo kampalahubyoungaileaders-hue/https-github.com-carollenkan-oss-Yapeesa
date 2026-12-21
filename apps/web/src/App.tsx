@@ -608,9 +608,13 @@ export default function App() {
                 <div className="section-heading">
                   <div>
                     <h2>{t('yourGroups')}</h2>
-                    <p>{t('groupsHelp')}</p>
+                    <p>
+                      {t('groupsHelp').replace(
+                        '{count}',
+                        String(groups.length),
+                      )}
+                    </p>
                   </div>
-                  <span className="count-badge">{groups.length}</span>
                 </div>
                 <div className="group-cards">
                   {groups.map((item) => (

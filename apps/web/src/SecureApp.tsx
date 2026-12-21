@@ -410,95 +410,103 @@ export default function SecureApp() {
   if (!session?.user)
     return (
       <div className="secure-login">
-        <div className="login-brand">{brand}</div>
-        <div className="login-card">
-          <span className="subtle-tag">{t('savedWorkspace')}</span>
-          <h1>{t('loginHeading')}</h1>
-          <p>{t('loginDescription')}</p>
-          {busy && <p role="status">{t('connectingSecurely')}</p>}
-          {loading ? (
-            <p role="status">{t('loadingRecords')}</p>
-          ) : recovering ? (
-            <RecoveryForm onCancel={() => setRecovering(false)} />
-          ) : invitation ? (
-            <InvitationForm
-              onComplete={setSession}
-              onCancel={() => setInvitation(false)}
-            />
-          ) : (
-            <form onSubmit={signIn}>
-              <div className="form-group">
-                <label htmlFor="live-phone">{t('phoneNumber')}</label>
-                <input
-                  id="live-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  required
-                  pattern="\+[1-9][0-9]{6,14}"
-                  placeholder="+256…"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
+        <main className="login-layout" aria-labelledby="login-heading">
+          <div className="login-card">
+            <div className="login-brand">{brand}</div>
+            <h1 id="login-heading">{t('loginHeading')}</h1>
+            <p>{t('loginDescription')}</p>
+            {busy && <p role="status">{t('connectingSecurely')}</p>}
+            {loading ? (
+              <p role="status">{t('loadingRecords')}</p>
+            ) : recovering ? (
+              <RecoveryForm onCancel={() => setRecovering(false)} />
+            ) : invitation ? (
+              <InvitationForm
+                onComplete={setSession}
+                onCancel={() => setInvitation(false)}
+              />
+            ) : (
+              <form onSubmit={signIn}>
+                <div className="form-group">
+                  <label htmlFor="live-phone">{t('phoneNumber')}</label>
+                  <input
+                    id="live-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    required
+                    pattern="\+[1-9][0-9]{6,14}"
+                    placeholder="+256…"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="live-pin">{t('pinLabel')}</label>
+                  <input
+                    id="live-pin"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="current-password"
+                    required
+                    pattern="[0-9]{6}"
+                    minLength={6}
+                    maxLength={6}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                  />
+                </div>
+                {session && !session.configured && (
+                  <p className="dialog-description">{t('authPreparing')}</p>
+                )}
+                {error && (
+                  <p className="form-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <button
+                  className="button primary login-submit"
+                  disabled={busy || !session?.configured}
+                  type="submit"
+                >
+                  {t('signIn')}
+                  <Icon name="arrow" size={17} />
+                </button>
+              </form>
+            )}
+            {!loading && !invitation && !recovering && session?.configured && (
+              <div className="login-help">
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setError('');
+                    setInvitation(true);
+                  }}
+                >
+                  {t('firstTimeSetup')}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setError('');
+                    setRecovering(true);
+                  }}
+                >
+                  {t('forgotPin')}
+                </button>
               </div>
-              <div className="form-group">
-                <label htmlFor="live-pin">{t('pinLabel')}</label>
-                <input
-                  id="live-pin"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  required
-                  pattern="[0-9]{6}"
-                  minLength={6}
-                  maxLength={6}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                />
-              </div>
-              {session && !session.configured && (
-                <p className="dialog-description">{t('authPreparing')}</p>
-              )}
-              {error && (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <button
-                className="button primary login-submit"
-                disabled={busy || !session?.configured}
-                type="submit"
-              >
-                {t('signIn')}
-                <Icon name="arrow" size={17} />
-              </button>
-            </form>
-          )}
-          {!loading && !invitation && !recovering && session?.configured && (
-            <button
-              className="text-button signout-link"
-              onClick={() => {
-                setError('');
-                setInvitation(true);
-              }}
-            >
-              {t('firstTimeSetup')}
-            </button>
-          )}
-          {!loading && !invitation && !recovering && session?.configured && (
-            <button
-              className="text-button signout-link"
-              onClick={() => {
-                setError('');
-                setRecovering(true);
-              }}
-            >
-              {t('forgotPin')}
-            </button>
-          )}
-          <a className="back-link sample-link" href="#overview">
-            {t('sampleWorkspace')}
-          </a>
-        </div>
+            )}
+          </div>
+          <aside className="login-demo" aria-labelledby="login-demo-heading">
+            <h2 id="login-demo-heading">{t('loginSampleHeading')}</h2>
+            <p>{t('loginSampleDescription')}</p>
+            <a className="button" href="#overview">
+              {t('openSampleDemo')}
+              <Icon name="arrow" size={17} />
+            </a>
+          </aside>
+        </main>
         <p className="login-footer">
           <BrandCredits />
         </p>
