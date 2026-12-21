@@ -178,9 +178,10 @@ small {
   background: none;
   border: 0;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--on-teal-muted);
-  padding: 13px 10px;
+  padding: 13px 8px;
+  text-align: left;
 }
 .workspace-shell {
   margin-left: 222px;
@@ -389,9 +390,9 @@ h1 {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 650;
 }
 .stat-top > span:first-child {
@@ -402,6 +403,10 @@ h1 {
   flex-shrink: 0;
   color: var(--muted);
 }
+.stat-icon svg {
+  width: 16px;
+  height: 16px;
+}
 .stat-value {
   font-family: Manrope, sans-serif;
   display: block;
@@ -409,7 +414,7 @@ h1 {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.6px;
-  margin: 11px 0 8px;
+  margin: 9px 0 7px;
   overflow-wrap: anywhere;
 }
 .stat-card small {
@@ -420,7 +425,7 @@ h1 {
   display: grid;
   grid-template-columns: 1.8fr 1fr;
   gap: 19px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 .panel {
   background: #fff;
@@ -641,7 +646,7 @@ h1 {
 .group-card > strong {
   display: block;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.5;
 }
 .group-card-meta {
@@ -1158,6 +1163,11 @@ dialog::backdrop {
     font-size: 15px;
   }
 }
+@media (max-width: 1050px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 960px) {
   .sidebar {
     width: 200px;
@@ -1171,9 +1181,6 @@ dialog::backdrop {
   }
   .topbar {
     padding-inline: 25px;
-  }
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .sidebar-workspace {
     padding-inline: 8px;
