@@ -396,11 +396,7 @@ export default function App() {
           <YapesaLogo />
         </a>
         <div className="sidebar-workspace">
-          <span className="workspace-avatar">F</span>
-          <span>
-            <strong>{t('demoBadge')}</strong>
-            <small>{t('groupsLabel')}</small>
-          </span>
+          <strong>{t('demoBadge')}</strong>
         </div>
         <p className="nav-label">{t('workspace')}</p>
         <nav aria-label={t('workspace')}>
@@ -417,11 +413,6 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="quiet-info">
-            <Icon name="shield" size={22} />
-            <strong>{t('previewOnly')}</strong>
-            <p>{t('demoNotice')}</p>
-          </div>
           <button
             className="reset-link"
             onClick={() => setModal({ type: 'reset' })}
@@ -451,13 +442,6 @@ export default function App() {
             <span>/</span>
             <strong>{t(page)}</strong>
           </span>
-          <div className="topbar-right">
-            <span className="demo-pill">
-              <span />
-              {t('demoBadge')}
-            </span>
-            <span className="avatar small">F</span>
-          </div>
         </header>
         <main id="main-content">
           <div className="page-heading">
@@ -504,11 +488,10 @@ export default function App() {
               {t(session.writable ? 'savedLocally' : 'temporary')}
             </span>
           </div>
-          <div className="demo-banner">
-            <Icon name="shield" size={17} />
-            <span>{t('demoNotice')}</span>
+          <div className="demo-notice">
+            <p>{t('demoNotice')}</p>
+            <p>{t('demoSnapshot')}</p>
           </div>
-          <p className="demo-dataset-note">{t('demoSnapshot')}</p>
           {!session.writable && (
             <p className="inline-warning" role="alert">
               {t('storageWarning')}
@@ -570,10 +553,9 @@ export default function App() {
                     </div>
                     <span className="subtle-tag">{group.currency}</span>
                   </div>
-                  <div
+                  <ol
                     className="chart"
-                    role="img"
-                    aria-label={t('contributionActivity')}
+                    aria-label={`${t('contributionActivity')} (${group.currency})`}
                   >
                     {meetingDates
                       .slice(0, 6)
@@ -588,17 +570,19 @@ export default function App() {
                               BigInt(group.maxShares)),
                         );
                         return (
-                          <div className="chart-column" key={date}>
+                          <li className="chart-column" key={date}>
                             <span className="chart-value">
                               {formatAmount(
                                 count * BigInt(group.sharePrice),
                                 group,
-                              )}
+                              ).replace(`${group.currency} `, '')}
                             </span>
-                            <div className="bar-track">
+                            <div className="bar-track" aria-hidden="true">
                               <div
                                 className="bar"
-                                style={{ height: `${Math.max(percent, 2)}%` }}
+                                style={{
+                                  height: `${Math.min(100, Math.max(0, percent))}%`,
+                                }}
                               />
                             </div>
                             <span className="chart-date">
@@ -608,16 +592,13 @@ export default function App() {
                                 timeZone: group.timeZone,
                               }).format(new Date(`${date}T12:00:00Z`))}
                             </span>
-                          </div>
+                          </li>
                         );
                       })}
-                  </div>
+                  </ol>
                 </section>
                 <section className="cycle-panel">
-                  <span className="cycle-status">
-                    <span />
-                    {t('activeCycle')}
-                  </span>
+                  <span className="cycle-status">{t('activeCycle')}</span>
                   <h2>{group.name}</h2>
                   <p>
                     {dateLabel(group.cycleStart, group)} –{' '}
@@ -872,7 +853,6 @@ export default function App() {
             <span>
               <BrandCredits />
             </span>
-            <span>{t('previewOnly')}</span>
           </footer>
         </main>
       </div>
