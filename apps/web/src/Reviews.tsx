@@ -64,12 +64,67 @@ function ProposalForm({
     </details>
   );
 }
+function RefundForm({
+  refund,
+  disabled,
+  save,
+  format,
+}: {
+  refund: NonNullable<Data['reviews'][number]['refund']>;
+  disabled: boolean;
+  save: (reason: string) => void;
+  format: (minor: string) => string;
+}) {
+  if (refund.refund_id)
+    return (
+      <p>
+        {t('reviewsRefundRecorded')} · {refund.refund_id}
+      </p>
+    );
+  if (!refund.can_record) return null;
+  if (!refund.meeting_id) return <p>{t('reviewsRefundWaiting')}</p>;
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const reason = String(fields.get('refund_note') ?? '').trim();
+        if (reason && fields.has('cash_paid')) save(reason);
+      }}
+    >
+      <fieldset disabled={disabled}>
+        <legend>{t('reviewsRefundTitle')}</legend>
+        <p>
+          {t('reviewsRefundAmount')} {format(refund.amount)}
+        </p>
+        <p>
+          {t('reviewsRefundMeeting')} {refund.meeting_date}
+        </p>
+        <label>
+          {t('reviewsRefundReason')}
+          <input name="refund_note" maxLength={240} required />
+        </label>
+        <label className="check-label">
+          <input name="cash_paid" type="checkbox" required />
+          {t('reviewsRefundConfirm')}
+        </label>
+        <button className="button">{t('reviewsRefundTitle')}</button>
+      </fieldset>
+    </form>
+  );
+}
+
 export default function Reviews({
   group,
   device,
+  format,
+  onRefund,
 }: {
   group: string;
   device: string;
+  format: (minor: string) => string;
+  onRefund: () => Promise<void>;
 }) {
   const [data, setData] = useState<Data | null>(null),
     [busy, setBusy] = useState(false),
@@ -117,6 +172,7 @@ export default function Reviews({
       setMessage(t('reviewsSaved'));
       try {
         setData(await api.reviews(group));
+        if (body.action === 'refund_share') await onRefund();
       } catch {
         setError(t('reviewsSavedRefresh'));
         setData(null);
@@ -124,7 +180,13 @@ export default function Reviews({
     } catch (e) {
       if (e instanceof ClientError && e.status >= 400 && e.status < 500) {
         pending.current = null;
-        setError(t('reviewsRejected'));
+        setError(
+          t(
+            body.action === 'refund_share'
+              ? 'reviewsRefundRejected'
+              : 'reviewsRejected',
+          ),
+        );
       } else setError(t('reviewsUncertain'));
     } finally {
       setBusy(false);
@@ -291,7 +353,9 @@ export default function Reviews({
                         {t(
                           s.type === 'meeting'
                             ? 'reviewsMeeting'
-                            : 'reviewsShareout',
+                            : s.type === 'journal'
+                              ? 'reviewsShareJournal'
+                              : 'reviewsShareout',
                         )}{' '}
                         — {s.date} — {s.id}
                       </option>
@@ -349,6 +413,20 @@ export default function Reviews({
                     {t('reviewsDecision')}: {label(r.resolution.outcome)}
                   </p>
                   <p>{t('reviewsOriginalLocked')}</p>
+                  {r.refund && (
+                    <RefundForm
+                      refund={r.refund}
+                      disabled={frozen}
+                      format={format}
+                      save={(reason) =>
+                        command('refund_share', {
+                          review_id: r.id,
+                          source_id: r.refund!.meeting_id,
+                          reason,
+                        })
+                      }
+                    />
+                  )}
                 </>
               ) : (
                 <>
