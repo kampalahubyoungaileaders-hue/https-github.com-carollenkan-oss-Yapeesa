@@ -2,6 +2,7 @@ export type FineractInstance = {
   url: string;
   localTest?: boolean;
   cashDisbursement?: boolean;
+  cashDayCloseTenants?: string[];
 };
 
 export interface ApiConfig {
@@ -93,8 +94,23 @@ export function readConfig(): ApiConfig | undefined {
         base.pathname !== '/fineract-provider/api/v1/'
       )
         throw new Error('Invalid Fineract URL');
+      const allowedTenants: unknown = endpoint.cashDayCloseTenants;
+      if (
+        allowedTenants !== undefined &&
+        (!Array.isArray(allowedTenants) ||
+          allowedTenants.some(
+            (tenant) =>
+              typeof tenant !== 'string' ||
+              tenant === 'default' ||
+              !/^[a-z][a-z0-9_-]{0,62}$/.test(tenant),
+          ))
+      )
+        throw new Error('Invalid Fineract cash close tenants');
       fineractInstances[id] = {
         url: base.href,
+        ...(allowedTenants
+          ? { cashDayCloseTenants: allowedTenants as string[] }
+          : {}),
         ...(endpoint.localTest === true ? { localTest: true } : {}),
         ...(endpoint.cashDisbursement === true
           ? { cashDisbursement: true }

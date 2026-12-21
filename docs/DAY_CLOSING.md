@@ -145,19 +145,21 @@ savings, loan, client and share movements in the selected currency. Version 2
 lets head-office managers see postings across the institution and includes each
 posting office in the review. Branch managers remain scoped to the drawer's
 branch. Existing version 1 installations still support branch-only review.
+Version 3 also classifies share and member-fee entries as noncash when
+every line of their linked native journal batches balances without
+touching an asset or a mapped cash account. Cash-linked, incomplete,
+reversed and ambiguous batches still block a close.
 
 Supported customer cash requires both the processed Fineract audit and the
 original teller's saved drawer at admission. A cashier's own transfer records
 are counted once, and cash belonging to a verified different drawer is excluded.
-Reversals, cash-labelled account transfers, missing payment evidence, client cash
-charges, share movements and unmatched admissions are flagged for investigation.
+Reversals, cash-labelled account transfers, missing payment evidence,
+unclassified share or fee movements and unmatched admissions are flagged for investigation.
 The bounded report rejects a truncated review.
 
-The subtotal covers verified movements. Shares, fees, reversals and other
-accounting paths still require a complete coverage check. Install version 2
-using the operator tool's `--day-review --apply` mode and refresh eligible
-managers' permission plans. Both versions are excluded from general accounting
-reports. Changing report versions invalidates the fingerprint of an in-progress
+The subtotal covers verified movements. Install version 3 using the operator
+tool’s `--day-review --apply` mode and refresh eligible managers’ permission
+plans. The day evidence reports are excluded from general accounting reports. Changing report versions invalidates the fingerprint of an in-progress
 count review, so finish that review or allow the hold to expire before upgrading.
 
 ### Compare the general ledger
@@ -273,6 +275,10 @@ and records the institution receipt and its drawer references together with
 the cutoff and hold release. Staff can retrieve the same receipt from every
 drawer it covered.
 
-Hosted activation remains pending. The workflow requires a completed native
-period and complete verified cash records. The gateway must classify remaining
-post-cutoff operations before exposing the cutoff in hosted institutions.
+For a hosted institution, set the instance's `cashDayCloseTenants` to
+include the specific tenant only after establishing its private gateway and
+native posting perimeter. Hosted close requires `FINERACT_GATEWAY_ONLY=true`,
+managed staff identity, day evidence version 3 and institution-close evidence
+version 2. The workflow also requires a completed native period, complete
+verified cash records and matching independent counts. Unsupported or undated
+post-cutoff operations stay blocked.

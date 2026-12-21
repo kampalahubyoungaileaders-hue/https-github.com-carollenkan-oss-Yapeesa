@@ -1165,6 +1165,8 @@ export default function SecureApp() {
                   key={selected}
                   group={selected}
                   device={deviceId(selected)}
+                  format={(minor) => amount(minor, workspace)}
+                  onRefund={refresh}
                 />
               )}
               {tab === 'loans' && (

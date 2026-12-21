@@ -5,6 +5,8 @@ import {
   cashierCashReport,
   cashierCashResult,
 } from '../apps/api/src/sacco-cash-report.js';
+import { cashierDayReport } from '../apps/api/src/sacco-cash-custody.js';
+import { reviewCashierDay } from '../apps/api/src/sacco-cashier-day.js';
 const url = process.env['TEST_DB_URL'];
 assert(
   url && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
@@ -105,4 +107,103 @@ test('PostgreSQL pages transactions while retaining complete assignment totals',
   assert.equal(result.sumCashAllocation, '160');
   assert.equal(result.sumCashSettlement, '40');
   assert.equal(result.netCash, '133');
+});
+
+test('cashier day only clears share and fee records proved to be noncash by their complete native journals', async () => {
+  const ctes = `with
+m_cashiers(id,teller_id,staff_id,start_date,end_date) as (values(8::bigint,7::bigint,9::bigint,date '2026-12-06',date '2026-12-06')),
+m_tellers(id,office_id) as (values(7::bigint,2::bigint)),
+m_office(id,hierarchy,parent_id) as (values(2::bigint,'.1.2.',1::bigint)),
+m_cashier_transactions(id,cashier_id,txn_date,txn_type,txn_amount,currency_code) as (select null::bigint,null::bigint,null::date,null::integer,null::numeric,null::text where false),
+m_appuser(id,staff_id) as (values(3::bigint,9::bigint)),
+m_staff(id,firstname,lastname) as (values(9::bigint,'Example','Teller')),
+m_client(id,office_id) as (values(1::bigint,2::bigint)),
+m_client_transaction(id,client_id,office_id,currency_code,transaction_date,amount,is_reversed,created_by,payment_detail_id) as (
+ values(21::bigint,1::bigint,2::bigint,'UGX',date '2026-12-06',10::numeric,false,3::bigint,null::bigint),
+ (22,1,2,'UGX',date '2026-12-06',10,false,3,1)
+),
+m_payment_detail(id,payment_type_id) as (values(1::bigint,1::bigint)),
+m_payment_type(id,is_cash_payment) as (values(1::bigint,true)),
+m_share_account(id,product_id,client_id) as (values(1::bigint,1::bigint,1::bigint)),
+m_share_product(id,currency_code) as (values(1::bigint,'UGX')),
+m_share_account_transactions(id,account_id,transaction_date,amount) as (
+ select i::bigint,1::bigint,date '2026-12-06',50::numeric from generate_series(10,16) i
+),
+m_savings_account(id,currency_code) as (values(4::bigint,'UGX')),
+m_loan(id,currency_code) as (values(5::bigint,'UGX')),
+m_savings_account_transaction(id,savings_account_id,office_id,transaction_date,amount,is_reversed,created_by,payment_detail_id,transaction_type_enum) as (
+ select null::bigint,null::bigint,null::bigint,null::date,null::numeric,null::boolean,null::bigint,null::bigint,null::integer where false
+),
+m_loan_transaction(id,loan_id,office_id,transaction_date,amount,is_reversed,created_by,payment_detail_id,transaction_type_enum) as (select * from m_savings_account_transaction),
+r_enum_value(enum_id,enum_name,enum_value) as (values(1,'savings_transaction_type_enum','deposit')),
+m_account_transfer_transaction(from_savings_transaction_id,to_savings_transaction_id,from_loan_transaction_id,to_loan_transaction_id) as (
+ select null::bigint,null::bigint,null::bigint,null::bigint where false
+),
+m_portfolio_command_source(id,action_name,office_id,status,result_status_code,resource_id,subresource_id,savings_account_id,loan_id,result,maker_id,checker_id,entity_name) as (
+ select null::bigint,null::text,null::bigint,null::int,null::int,null::bigint,null::bigint,null::bigint,null::bigint,null::text,null::bigint,null::bigint,null::text where false
+),
+acc_gl_account(id,classification_enum) as (values(101::bigint,2),(102,2),(103,1)),
+acc_gl_financial_activity_account(gl_account_id,financial_activity_type) as (values(102::bigint,101)),
+acc_product_mapping(gl_account_id,product_type,financial_account_type) as (select null::bigint,null::int,null::int where false),
+acc_gl_journal_entry(share_transaction_id,client_transaction_id,loan_transaction_id,savings_transaction_id,transaction_id,office_id,currency_code,entry_date,manual_entry,reversed,reversal_id,amount,type_enum,account_id) as (
+ select case when f.id<20 and (f.id<>14 or sides.side=1) then f.id end::bigint,case when f.id>20 then f.id end::bigint,
+   null::bigint,null::bigint,'J-'||f.id,2::bigint,'UGX',
+   case when f.id=13 and sides.side=1 then date '2026-12-05' else date '2026-12-06' end,
+   false,f.id=16,null::bigint,case when f.id=12 and sides.side=1 then 9 else 10 end::numeric,sides.side,
+   case when f.id=11 and sides.side=1 then 102 else 101 end::bigint
+ from (values(10),(11),(12),(13),(14),(16),(21),(22)) f(id) cross join (values(1),(2)) sides(side)
+)
+`;
+  const sql = cashierDayReport.sql
+    .replaceAll('${cashierId}', '8')
+    .replaceAll('${currencyCode}', 'UGX')
+    .replaceAll('${currentUserHierarchy}', '.1.2.');
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  try {
+    const result = await db.query(ctes + `select * from (${sql}) evidence`);
+    const report = {
+      columnHeaders: result.fields.map((field) => ({ columnName: field.name })),
+      data: result.rows.map((row) => ({
+        row: result.fields.map((f) => row[f.name]),
+      })),
+    };
+    const review = async (enabled: boolean) =>
+      reviewCashierDay(
+        {
+          teller: '7',
+          cashier: '8',
+          staff: '9',
+          currency: 'UGX',
+          day: '2026-12-06',
+        },
+        report,
+        async () => {
+          throw new Error('No cash admission lookup is warranted');
+        },
+        true,
+        enabled,
+      );
+    const accepted = await review(true);
+    assert.deepEqual(
+      accepted.unresolved.map((event) => event.reference),
+      [
+        'client:22',
+        'share:11',
+        'share:12',
+        'share:13',
+        'share:14',
+        'share:15',
+        'share:16',
+      ],
+    );
+    assert.equal(accepted.confirmed_subtotal, '0');
+    assert.equal(
+      (await review(false)).unresolved.length,
+      9,
+      'Older report versions cannot attest to noncash batches',
+    );
+  } finally {
+    await db.end();
+  }
 });

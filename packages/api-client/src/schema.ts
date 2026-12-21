@@ -13533,7 +13533,7 @@ export interface paths {
                   /** Format: uuid */
                   id: string;
                   /** @enum {string} */
-                  outcome: 'confirmed' | 'correction_required';
+                  outcome: 'confirmed' | 'correction_required' | 'cash_refund';
                   reason: string;
                   /** Format: uuid */
                   entered_by: string;
@@ -13545,9 +13545,23 @@ export interface paths {
                     recorded_at: string;
                   }[];
                 } | null;
+                cash_refundable: boolean;
+                refund: {
+                  /** Format: uuid */
+                  original_id: string;
+                  original_date: string;
+                  amount: string;
+                  currency: string;
+                  /** Format: uuid */
+                  refund_id: string | null;
+                  /** Format: uuid */
+                  meeting_id: string | null;
+                  meeting_date: string | null;
+                  can_record: boolean;
+                } | null;
                 resolution: {
                   /** @enum {string} */
-                  outcome: 'confirmed' | 'correction_required';
+                  outcome: 'confirmed' | 'correction_required' | 'cash_refund';
                   recorded_at: string;
                   /** Format: uuid */
                   proposal_id: string;
@@ -13653,7 +13667,7 @@ export interface paths {
             /** Format: uuid */
             device_id: string;
             /** @enum {string} */
-            action: 'open' | 'propose' | 'approve';
+            action: 'open' | 'propose' | 'approve' | 'refund_share';
             /** @enum {string|null} */
             kind: 'calculation' | 'closed_record' | null;
             /** @enum {string|null} */
@@ -13671,7 +13685,7 @@ export interface paths {
             /** Format: uuid */
             proposal_id: string | null;
             /** @enum {string|null} */
-            outcome: 'confirmed' | 'correction_required' | null;
+            outcome: 'confirmed' | 'correction_required' | 'cash_refund' | null;
             reason: string;
           };
         };

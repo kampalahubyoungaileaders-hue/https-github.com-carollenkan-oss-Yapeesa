@@ -3033,6 +3033,47 @@ test('SACCO metadata requires verified scoped staff and a server gateway; it nev
     200,
     'The posting cutoff must allow a proven later approval',
   );
+  for (const [operation, field] of [
+    ['member.create', 'submittedOnDate'],
+    ['savings.apply', 'submittedOnDate'],
+    ['savings.approve', 'approvedOnDate'],
+    ['loan.apply', 'submittedOnDate'],
+    ['loan.approve', 'approvedOnDate'],
+    ['loan.writeoff', 'transactionDate'],
+  ]) {
+    const dated = {
+      ...approval,
+      p_operation: operation,
+      p_scope: { record: '42', dates: { [field]: calendar.current } },
+    };
+    assert.equal(
+      (
+        await rpc(
+          'sacco_prepare_scoped',
+          { ...dated, p_request: v7() },
+          manager,
+        )
+      ).status,
+      200,
+      operation,
+    );
+    assert.equal(
+      (
+        await rpc(
+          'sacco_prepare_scoped',
+          {
+            ...dated,
+            p_request: v7(),
+            p_scope: { ...dated.p_scope, dates: {} },
+          },
+          manager,
+        )
+      ).status,
+      409,
+      operation,
+    );
+  }
+
   assert.equal(
     (
       await rpc(

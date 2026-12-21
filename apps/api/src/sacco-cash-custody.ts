@@ -1,13 +1,56 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiError, object } from './backend.js';
+import type { FineractInstance } from './config.js';
 import {
   cashJournalReport,
   compareCashJournals,
   type CashJournalMovement,
 } from './sacco-cash-journal.js';
 
+/** Match every row of every linked batch before classifying a movement as noncash. */
+function noncashJournal(
+  source: 'client' | 'share',
+  office: string,
+  currency: string,
+) {
+  const foreignKey =
+    source === 'client' ? 'client_transaction_id' : 'share_transaction_id';
+  return `exists(select 1 from acc_gl_journal_entry linked where linked.${foreignKey}=x.id)
+and not exists(
+ select from (
+  select distinct j.transaction_id from acc_gl_journal_entry j where j.${foreignKey}=x.id
+ ) batch
+ where batch.transaction_id is null or btrim(batch.transaction_id)='' or not exists (
+  select from acc_gl_journal_entry j
+  left join acc_gl_account a on a.id=j.account_id
+  where j.transaction_id=batch.transaction_id
+  group by j.transaction_id
+  having bool_and(
+   j.${foreignKey} is not distinct from x.id
+   and j.${source === 'client' ? 'share_transaction_id' : 'client_transaction_id'} is null
+   and j.loan_transaction_id is null and j.savings_transaction_id is null
+   and j.office_id is not distinct from ${office}
+   and j.currency_code is not distinct from ${currency}
+   and j.entry_date is not distinct from x.transaction_date
+   and j.manual_entry is false and j.reversed is false and j.reversal_id is null
+   and j.amount is not null and j.amount>0
+   and j.type_enum is not null and j.type_enum in (1,2)
+   and a.classification_enum is not null and a.classification_enum<>1
+   and not exists(select 1 from acc_gl_financial_activity_account f
+      where f.gl_account_id=j.account_id and f.financial_activity_type in (101,102,103))
+   and not exists(select 1 from acc_product_mapping m
+      where m.gl_account_id=j.account_id and m.product_type in (1,2,4) and m.financial_account_type=1)
+  ) and sum(case j.type_enum when 2 then j.amount else -j.amount end)=0
+ )
+)`;
+}
+
 /** Pinned command/domain linkage shared by the individual and daily reports. */
-function custodySql(day: boolean, includeOtherOffices = false) {
+function custodySql(
+  day: boolean,
+  includeOtherOffices = false,
+  checkNoncash = false,
+) {
   const rootScope = `exists(select 1 from m_office where parent_id is null and hierarchy='\${currentUserHierarchy}')`;
   const officeScope = (office: string) => {
     const branch = `${office} = (select t.office_id from m_cashiers a join m_tellers t on t.id=a.teller_id where a.id=\${cashierId})`;
@@ -16,6 +59,21 @@ function custodySql(day: boolean, includeOtherOffices = false) {
   const dayFilter = `where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
 and ${officeScope('x.office_id')}
 and a.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)`;
+  const proof = (
+    source: 'client' | 'share',
+    currency: string,
+    extra = 'true',
+  ) =>
+    checkNoncash
+      ? `left join lateral (select (${extra}) and (${noncashJournal(source, 'c.office_id', currency)}) verified) noncash on true`
+      : '';
+  const payment = (unverified: string) =>
+    checkNoncash
+      ? `case when noncash.verified then false else ${unverified} end`
+      : unverified;
+  const classification = checkNoncash
+    ? "case when noncash.verified then 'NON_CASH' end"
+    : 'null';
   const dayMovements = `
 union all
 select 'cashier',x.id,x.cashier_id,t.office_id,x.currency_code,cast(x.txn_date as date),x.txn_amount,false,null,true,false,
@@ -25,16 +83,18 @@ join m_tellers t on t.id=a.teller_id
 where x.cashier_id=\${cashierId} and cast(x.txn_date as date)=a.start_date and x.currency_code='\${currencyCode}'
 union all
 select 'client',x.id,x.client_id,c.office_id,x.currency_code,x.transaction_date,x.amount,x.is_reversed,x.created_by,
-pt.is_cash_payment,false,null
+${payment('pt.is_cash_payment')},false,${classification}
 from m_client_transaction x join m_client c on c.id=x.client_id
 left join m_payment_detail pd on pd.id=x.payment_detail_id left join m_payment_type pt on pt.id=pd.payment_type_id
+${proof('client', 'x.currency_code', 'x.is_reversed is false and pt.is_cash_payment is not true')}
 where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
 and ${officeScope('c.office_id')}
 and x.currency_code='\${currencyCode}' and (pt.is_cash_payment is distinct from false or x.is_reversed)
 union all
-select 'share',x.id,x.account_id,c.office_id,p.currency_code,x.transaction_date,x.amount,false,null,null,false,null
+select 'share',x.id,x.account_id,c.office_id,p.currency_code,x.transaction_date,x.amount,false,null,${payment('null')},false,${classification}
 from m_share_account_transactions x join m_share_account a on a.id=x.account_id
 join m_share_product p on p.id=a.product_id join m_client c on c.id=a.client_id
+${proof('share', 'p.currency_code')}
 where x.transaction_date = (select start_date from m_cashiers where id=\${cashierId})
 and ${officeScope('c.office_id')}
 and p.currency_code='\${currencyCode}'`;
@@ -95,11 +155,19 @@ const branchCashierDayReport = {
   name: 'Yapesa Cashier Day Evidence v1',
   sql: custodySql(true),
 } as const;
-export const cashierDayReport = {
+const officeCashierDayReport = {
   name: 'Yapesa Cashier Day Evidence v2',
   sql: custodySql(true, true),
 } as const;
-export const cashierDayReports = [cashierDayReport, branchCashierDayReport];
+export const cashierDayReport = {
+  name: 'Yapesa Cashier Day Evidence v3',
+  sql: custodySql(true, true, true),
+} as const;
+export const cashierDayReports = [
+  cashierDayReport,
+  officeCashierDayReport,
+  branchCashierDayReport,
+];
 export function allowedCashierDayReport(permissions: string[]) {
   return cashierDayReports.find(({ name }) =>
     permissions.includes(`READ_${name}`),
@@ -151,6 +219,25 @@ export function allowedCashCloseReport(permissions: string[]) {
   return cashCloseReports.find(({ name }) =>
     permissions.includes(`READ_${name}`),
   );
+}
+
+export function cashCloseContract(
+  endpoint: FineractInstance | undefined,
+  tenant: string,
+  permissions: string[],
+  privateGateway: boolean,
+  managedStaff: boolean,
+) {
+  const contract = allowedCashCloseReport(permissions);
+  if (endpoint?.localTest) return contract;
+  if (
+    privateGateway &&
+    managedStaff &&
+    endpoint?.cashDayCloseTenants?.includes(tenant) &&
+    contract?.name === cashCloseReport.name &&
+    allowedCashierDayReport(permissions)?.name === cashierDayReport.name
+  )
+    return contract;
 }
 
 export const cashPostingQueueReport = {
@@ -576,7 +663,11 @@ export async function readCashierDayRows(
     'GET',
     `runreports/${encodeURIComponent(contract.name)}?${query}`,
   );
-  return { rows, hasPostingOffice: contract.name === cashierDayReport.name };
+  return {
+    rows,
+    hasPostingOffice: contract.name !== branchCashierDayReport.name,
+    hasNoncashEvidence: contract.name === cashierDayReport.name,
+  };
 }
 
 export async function requireCashCustodyReport(
