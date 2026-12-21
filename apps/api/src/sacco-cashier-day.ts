@@ -39,6 +39,7 @@ export async function reviewCashierDay(
   raw: unknown,
   matchAdmissions: (items: Match[]) => Promise<unknown>,
   hasPostingOffice = false,
+  hasNoncashEvidence = false,
 ) {
   const report = object(raw);
   const headers = report['columnHeaders'];
@@ -143,6 +144,21 @@ export async function reviewCashierDay(
       return [];
     }
     if (group.source === 'client' || group.source === 'share') {
+      const [, , , , , amount, reversed, cash, transferred, action] = object(
+        group.raw[0],
+      )['row'] as unknown[];
+      if (
+        hasNoncashEvidence &&
+        group.raw.length === 1 &&
+        action === 'NON_CASH' &&
+        reversed === 'false' &&
+        cash === 'false' &&
+        transferred === 'false' &&
+        typeof amount === 'string' &&
+        /^(0|[1-9]\d{0,29})(\.\d{1,6})?$/.test(amount) &&
+        BigInt(fineractMinor(amount, 6)) > 0n
+      )
+        return [];
       unresolved.push({ reference, reason: 'native_evidence', ...location });
       return [];
     }
