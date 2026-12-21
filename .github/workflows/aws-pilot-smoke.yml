@@ -32,6 +32,8 @@ jobs:
                 curl -fsS --max-time 8 "$PILOT_URL/health" | grep -F '"status":"ok"'
                 curl -fsS --max-time 8 "$PILOT_URL/api/session" | grep -F '"configured":true'
                 curl -fsS --max-time 8 "$PILOT_URL/yapesa-logo.webp" -o /dev/null
+                lender_status=$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$PILOT_URL/api/lenders")
+                test "$lender_status" = 401
                 exit 0
               fi
             fi
