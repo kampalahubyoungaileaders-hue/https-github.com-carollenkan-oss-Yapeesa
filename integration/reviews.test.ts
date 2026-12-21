@@ -87,7 +87,7 @@ function meeting(action: string, extra: object = {}) {
     ...extra,
   };
 }
-test('two real group officers review original calculations and closed records without changing money', async () => {
+test('two group officers approve reviews before a secretary can refund a closed share purchase', async () => {
   for (const label of [sec, treas, chair, member, admin]) {
     await ok(
       '/api/auth/login',
@@ -437,6 +437,128 @@ test('two real group officers review original calculations and closed records wi
     (await db.query('select status from public.meeting where id=$1', [mid]))
       .rows[0].status,
     'closed',
+  );
+  assert(
+    (await ws()).closed_sources.some(
+      (source: { id: string }) => source.id === purchase.journal_id,
+    ),
+  );
+  const refundReview = (
+    await ok(
+      `${root}/reviews`,
+      review('open', {
+        kind: 'closed_record',
+        source_type: 'journal',
+        source_id: purchase.journal_id,
+        reason: 'Approve a cash refund for an excess share purchase',
+      }),
+    )
+  ).id;
+  const refundProposal = (
+    await ok(
+      `${root}/reviews`,
+      review('propose', {
+        review_id: refundReview,
+        outcome: 'correction_required',
+        reason: 'Refund the original share amount in cash',
+      }),
+    )
+  ).id;
+  await ok(
+    `${root}/reviews`,
+    review('approve', { review_id: refundReview, proposal_id: refundProposal }),
+  );
+  const nextDate = new Date(Date.parse(date) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const next = (
+    await ok(`${root}/meetings`, meeting('open', { date: nextDate }))
+  ).id;
+  const refundRequest = review('refund_share', {
+    review_id: refundReview,
+    source_id: next,
+    reason: 'Cash handed to member at the next meeting',
+  });
+  assert.equal(
+    (await call(sec, 'POST', `${root}/reviews`, refundRequest)).statusCode,
+    422,
+  );
+  await ok(
+    `${root}/reviews`,
+    review('approve', { review_id: refundReview, proposal_id: refundProposal }),
+    treas,
+  );
+  assert.equal(
+    (await call(treas, 'POST', `${root}/reviews`, refundRequest)).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await call(sec, 'POST', `${root}/reviews`, {
+        ...refundRequest,
+        source_id: mid,
+      })
+    ).statusCode,
+    422,
+  );
+  const preview = (await ws()).reviews.find(
+    (row: { id: string }) => row.id === refundReview,
+  ).refund;
+  assert.equal(preview.amount, '5000');
+  assert.equal(preview.meeting_id, next);
+  const refund = await ok(`${root}/reviews`, refundRequest);
+  assert.deepEqual(await ok(`${root}/reviews`, refundRequest), refund);
+  assert.equal(
+    (
+      await call(sec, 'POST', `${root}/reviews`, {
+        ...refundRequest,
+        request_id: v7(),
+      })
+    ).statusCode,
+    422,
+  );
+  const refundRow = (
+    await db.query(
+      'select meeting_id,reverses,shares::text,amount::text from public.group_txn where id=$1',
+      [refund.id],
+    )
+  ).rows[0];
+  assert.deepEqual(refundRow, {
+    meeting_id: next,
+    reverses: purchase.transaction_id,
+    shares: '-1',
+    amount: '-5000',
+  });
+  const afterRefund = (await call(sec, 'GET', `${root}/meetings`)).json()
+    .meetings as Array<{ id: string; cash_out: string; expected_cash: string }>;
+  assert.equal(afterRefund.find((row) => row.id === next)?.cash_out, '5000');
+  assert.equal(afterRefund.find((row) => row.id === next)?.expected_cash, '0');
+  assert.equal(
+    afterRefund.find((row) => row.id === mid)?.expected_cash,
+    '5000',
+  );
+  const currentPurchase = {
+    client_id: v7(),
+    device_id: device,
+    member_id: env['TEST_MEETING_SECRETARY_PERSON'],
+    meeting_date: nextDate,
+    shares: '5',
+    client_amount: '25000',
+    client_calc_version: 'groups-shares-v1',
+    note: 'Current meeting contribution',
+  };
+  await ok(`${root}/shares`, currentPurchase);
+  assert.equal(
+    (
+      await call(sec, 'POST', `${root}/shares`, {
+        ...currentPurchase,
+        client_id: v7(),
+        shares: '1',
+        client_amount: '5000',
+      })
+    ).statusCode,
+    422,
+    'A refund from an older meeting must not increase the purchase allowance',
   );
   const token = openTokens(
     cookies.get(sec)!.slice('yapesa_session='.length),
