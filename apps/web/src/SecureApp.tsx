@@ -704,13 +704,8 @@ export default function SecureApp() {
       <aside className={`sidebar ${menu ? 'is-open' : ''}`}>
         {brand}
         <div className="sidebar-workspace">
-          <span className="workspace-avatar">
-            {session.user.display_name.charAt(0)}
-          </span>
-          <span>
-            <strong>{session.user.display_name}</strong>
-            <small>{t('savedWorkspace')}</small>
-          </span>
+          <strong>{session.user.display_name}</strong>
+          <small>{t('savedWorkspace')}</small>
         </div>
         <nav aria-label={t('workspace')}>
           {(Object.keys(titleKeys) as Tab[])
@@ -843,10 +838,7 @@ export default function SecureApp() {
             <span>/</span>
             <strong>{t(titleKeys[tab])}</strong>
           </span>
-          <span className="persistence">
-            <span />
-            {t('secureGroupStatus')}
-          </span>
+          <span className="persistence">{t('secureGroupStatus')}</span>
         </header>
         <main>
           <div className="page-heading">
@@ -907,10 +899,7 @@ export default function SecureApp() {
                   ))}
                 </select>
               </label>
-              <span className="persistence">
-                <span />
-                {t('databaseSaved')}
-              </span>
+              <span className="persistence">{t('databaseSaved')}</span>
             </div>
           )}
           {error && (
