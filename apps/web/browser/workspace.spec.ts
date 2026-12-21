@@ -41,7 +41,7 @@ test('group workspace, share recording, persistence, reversal, limits and export
   page,
 }, info) => {
   if (info.project.name === 'desktop') {
-    await page.setViewportSize({ width: 1143, height: 1000 });
+    await page.setViewportSize({ width: 1143, height: 1376 });
   }
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -139,6 +139,14 @@ test('group workspace, share recording, persistence, reversal, limits and export
   expect(new Set(metricTops).size).toBe(
     info.project.name === 'desktop' ? 1 : 2,
   );
+  if (info.project.name === 'desktop') {
+    const headingHeights = await page
+      .locator('.stats-grid .stat-top')
+      .evaluateAll((headings) =>
+        headings.map((heading) => heading.getBoundingClientRect().height),
+      );
+    expect(new Set(headingHeights).size).toBe(1);
+  }
   await noOverflow(page);
   await expect(
     page.locator('.group-card.selected .group-card-meta'),
