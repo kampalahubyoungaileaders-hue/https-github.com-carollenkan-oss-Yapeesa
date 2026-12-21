@@ -9,6 +9,7 @@ export const loanActions = {
   approve: { permission: 'APPROVE_LOAN', audit: 'APPROVE' },
   disburse: { permission: 'DISBURSE_LOAN', audit: 'DISBURSE' },
   repay: { permission: 'REPAYMENT_LOAN', audit: 'REPAYMENT' },
+  writeoff: { permission: 'WRITEOFF_LOAN', audit: 'WRITEOFF' },
 } as const;
 export type LoanAction = keyof typeof loanActions;
 export type LoanInput = {
@@ -20,6 +21,7 @@ export type LoanInput = {
   product?: string;
   payment?: string;
   disbursement_date?: string;
+  reason?: string;
 };
 type Request = Fineract['request'];
 export function lenderRecords(value: unknown) {
@@ -79,6 +81,34 @@ function positiveAmount(value: string, digits: number) {
     throw new ApiError(400, 'INVALID_LENDER_LOAN_AMOUNT');
 }
 
+// Fineract records the proposed amount and reason together in the checked command.
+const writeoffNote = /^Outstanding ([A-Z]{3}) (\d+(?:\.\d+)?): (.+)$/u;
+export function writeoffDetails(body: Record<string, unknown>) {
+  const note = writeoffNote.exec(String(body['note'] ?? ''));
+  return note
+    ? { currency: note[1]!, amount: note[2]!, reason: note[3]! }
+    : null;
+}
+
+export function requireWriteoffBalance(
+  body: Record<string, unknown>,
+  loan: Record<string, unknown>,
+  currency: string,
+) {
+  const proposal = writeoffDetails(body);
+  const outstanding = textField(object(loan['summary']), 'totalOutstanding');
+  const digits = loanCurrency(loan, currency);
+  if (
+    !proposal ||
+    proposal.currency !== currency ||
+    BigInt(fineractMinor(proposal.amount, digits)) <= 0n ||
+    fineractMinor(proposal.amount, digits) !==
+      fineractMinor(outstanding, digits)
+  )
+    throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+  return proposal;
+}
+
 export function lenderLoanPayload(
   input: LoanInput,
   client: string,
@@ -89,6 +119,8 @@ export function lenderLoanPayload(
   const operation = saccoOperations.find(
     (item) => item.id === `loan.${input.operation}`,
   )!;
+  if (input.operation !== 'writeoff' && input.reason !== undefined)
+    throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
   if (input.operation === 'apply' && product) {
     if (
       !input.amount ||
@@ -138,12 +170,28 @@ export function lenderLoanPayload(
     !loan ||
     input.product ||
     input.disbursement_date ||
-    (input.operation !== 'repay' && input.amount) ||
-    (input.operation === 'approve' && input.payment)
+    (!['repay', 'writeoff'].includes(input.operation) && input.amount) ||
+    (['approve', 'writeoff'].includes(input.operation) && input.payment)
   )
     throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
   if (input.operation === 'approve')
     return saccoPayload(operation, { approvedOnDate: input.date });
+  if (input.operation === 'writeoff') {
+    const reason = input.reason?.trim();
+    if (
+      !reason ||
+      reason.length > 200 ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason)
+    )
+      throw new ApiError(400, 'INVALID_LENDER_WRITEOFF_REASON');
+    if (!input.amount) throw new ApiError(400, 'INVALID_LENDER_LOAN_AMOUNT');
+    const body = saccoPayload(operation, {
+      transactionDate: input.date,
+      note: `Outstanding ${currency} ${input.amount}: ${reason}`,
+    });
+    requireWriteoffBalance(body, loan, currency);
+    return body;
+  }
   if (!input.payment) throw new ApiError(400, 'LENDER_PAYMENT_METHOD_REQUIRED');
   if (input.operation === 'disburse')
     return saccoPayload(operation, {
@@ -162,9 +210,9 @@ export function lenderLoanPayload(
 export function lenderLoanPath(operation: LoanAction, loan?: string) {
   if (operation === 'apply') return 'loans';
   const id = nativeLoanId(loan);
-  return operation === 'repay'
-    ? `loans/${id}/transactions?command=repayment`
-    : `loans/${id}?command=${operation}`;
+  if (operation === 'repay' || operation === 'writeoff')
+    return `loans/${id}/transactions?command=${operation === 'repay' ? 'repayment' : 'writeoff'}`;
+  return `loans/${id}?command=${operation}`;
 }
 
 export function verifyLoanAudit(
@@ -186,7 +234,8 @@ export function verifyLoanAudit(
   if (operation === 'apply')
     return body['externalId'] === loanExternalId(application) ? body : null;
   const target =
-    row['loanId'] ?? (operation === 'repay' ? null : row['resourceId']);
+    row['loanId'] ??
+    (['repay', 'writeoff'].includes(operation) ? null : row['resourceId']);
   // Fineract versions may omit the loan column in checker summaries. The
   // receipt binds the command ID and the gateway re-reads the scoped loan.
   return target == null || target === loan ? body : null;
@@ -202,6 +251,7 @@ export function requireLoanStage(
     approve: 'pendingApproval',
     disburse: 'waitingForDisbursal',
     repay: 'active',
+    writeoff: 'active',
   }[operation];
   if (status[stage] !== true)
     throw new ApiError(409, 'LENDER_LOAN_STATE_CHANGED');
