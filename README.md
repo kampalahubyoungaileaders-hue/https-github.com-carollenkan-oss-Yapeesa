@@ -21,7 +21,7 @@ the [internal rehearsal](docs/INTERNAL_PILOT.md) for end-to-end exercises.
 The [build brief](docs/BUILD_BRIEF.md) records planned scope. Develop and test
 on the local stack with fictional records.
 
-Developed by [Solid Elf](https://www.solidelf.org) and maintained by Fencher Technologies.
+A product of [Solid Elf](https://www.solidelf.org). Managed and maintained by Fencher Technologies.
 
 ## Saved organisation records
 
