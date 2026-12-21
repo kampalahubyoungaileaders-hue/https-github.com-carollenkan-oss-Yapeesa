@@ -828,7 +828,7 @@ export const adminNewCycleBody = object({
 
 const reviewOutcome = {
   type: 'string',
-  enum: ['confirmed', 'correction_required'],
+  enum: ['confirmed', 'correction_required', 'cash_refund'],
 };
 const reviewSourceType = {
   type: 'string',
@@ -889,6 +889,7 @@ export const reviewWorkspaceSchema = object({
           }),
         ],
       },
+      cash_refundable: boolean,
       refund: {
         anyOf: [
           { type: 'null' },
