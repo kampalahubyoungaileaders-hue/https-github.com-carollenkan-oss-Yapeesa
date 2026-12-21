@@ -7,6 +7,7 @@ import {
   type AdminProgrammeWorkspace,
   type AdminProgrammeInput,
 } from '@yapesa/api-client';
+import { countryPack } from '@yapesa/country-packs';
 import { t } from '@yapesa/i18n';
 export default function ProgrammeAdministration({
   workspace,
@@ -19,6 +20,8 @@ export default function ProgrammeAdministration({
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [uncertain, setUncertain] = useState(false);
+  const [currency, setCurrency] = useState('');
+  const [zone, setZone] = useState('');
   const pending = useRef<AdminProgrammeInput | null>(null),
     device = useRef(newTransactionId());
   const current = data?.programmes.find((p) => p.id === selected);
@@ -137,6 +140,13 @@ export default function ProgrammeAdministration({
               required
               maxLength={2}
               disabled={frozen}
+              onChange={(event) => {
+                const pack = countryPack(event.target.value);
+                if (pack) {
+                  setCurrency((current) => current || pack.currency);
+                  setZone((current) => current || pack.timeZone);
+                }
+              }}
             />
           </div>
           <div className="form-group">
@@ -148,7 +158,8 @@ export default function ProgrammeAdministration({
               name="currency"
               required
               disabled={frozen}
-              defaultValue=""
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
             >
               <option value="">{t('adminChooseCurrency')}</option>
               {workspace.currencies.map((c) => (
@@ -164,6 +175,8 @@ export default function ProgrammeAdministration({
             <input
               id="programme-zone"
               name="zone"
+              value={zone}
+              onChange={(event) => setZone(event.target.value)}
               required
               maxLength={100}
               disabled={frozen}

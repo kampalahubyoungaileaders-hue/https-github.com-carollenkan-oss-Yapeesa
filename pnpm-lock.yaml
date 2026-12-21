@@ -145,6 +145,9 @@ importers:
       '@yapesa/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@yapesa/country-packs':
+        specifier: workspace:*
+        version: link:../../packages/country-packs
       '@yapesa/domain':
         specifier: workspace:*
         version: link:../../packages/domain

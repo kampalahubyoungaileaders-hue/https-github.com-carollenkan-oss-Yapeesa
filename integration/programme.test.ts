@@ -180,9 +180,14 @@ test('programme officers see scoped group aggregates, exact arrears and trends w
       time_zone: 'Africa/Kampala',
     })
   ).id;
-  await db.query(
-    "insert into public.currency_reference(code,minor_digits) values('KES',2) on conflict do nothing",
+  const regionalCurrencies = await db.query(
+    "select code, minor_digits from public.currency_reference where code in ('KES','RWF','TZS') order by code",
   );
+  assert.deepEqual(regionalCurrencies.rows, [
+    { code: 'KES', minor_digits: 2 },
+    { code: 'RWF', minor_digits: 0 },
+    { code: 'TZS', minor_digits: 2 },
+  ]);
   const kes = (
     await post(
       '/api/admin/groups',

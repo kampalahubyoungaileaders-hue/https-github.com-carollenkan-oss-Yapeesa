@@ -14,6 +14,7 @@
     "@yapesa/ui-tokens": "workspace:*",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "@yapesa/country-packs": "workspace:*",
     "@yapesa/domain": "workspace:*",
     "@yapesa/api-client": "workspace:*"
   },
