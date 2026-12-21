@@ -5,8 +5,8 @@
   background: #f7f7f7;
   font-synthesis: none;
   --green: #005928;
-  --muted: #58605d;
-  --border: #e1e4e2;
+  --muted: #595959;
+  --border: #e2e2e2;
   --neutral-hover: #f5f5f5;
   --neutral-selected: #ededed;
   accent-color: var(--green);
@@ -119,13 +119,6 @@ small {
   color: var(--green);
   font-weight: 700;
 }
-.workspace-dot {
-  width: 6px;
-  height: 6px;
-  background: #409374;
-  border-radius: 50%;
-  margin-left: auto;
-}
 .nav-label {
   margin: 0 12px 13px;
   font-size: 10px;
@@ -173,7 +166,7 @@ small {
   border-radius: 9px;
 }
 .quiet-info svg {
-  color: #71977d;
+  color: var(--muted);
   margin-bottom: 9px;
 }
 .quiet-info strong {
@@ -184,7 +177,7 @@ small {
 .quiet-info p {
   font-size: 11px;
   line-height: 1.7;
-  color: #849088;
+  color: var(--muted);
   margin-top: 6px;
 }
 .reset-link {
@@ -237,9 +230,9 @@ small {
 }
 .demo-pill {
   font-size: 10px;
-  background: #f2f6ee;
-  color: #75826d;
-  border: 1px solid #e3eadc;
+  background: var(--neutral-hover);
+  color: var(--muted);
+  border: 1px solid var(--border);
   border-radius: 20px;
   padding: 6px 10px;
   display: flex;
@@ -393,32 +386,20 @@ h1 {
   border-radius: 5px;
 }
 .persistence {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #8a978e;
+  color: var(--muted);
   font-size: 10px;
-}
-.persistence > span {
-  width: 5px;
-  height: 5px;
-  background: #72a58a;
-  border-radius: 50%;
 }
 .persistence.warning {
   color: #b57c3f;
-}
-.persistence.warning > span {
-  background: #b57c3f;
 }
 .demo-banner {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  background: #f0f3ed;
-  border: 1px solid #e7ece1;
-  color: #7b8c76;
+  background: var(--neutral-hover);
+  border: 1px solid var(--border);
+  color: var(--muted);
   border-radius: 6px;
   font-size: 10px;
   line-height: 1.6;
@@ -1034,13 +1015,14 @@ dialog {
   padding: 25px;
   width: min(540px, calc(100% - 32px));
   max-height: calc(100vh - 40px);
-  border: 1px solid #dfe8da;
+  background: #fff;
+  border: 1px solid var(--border);
   border-radius: 13px;
-  box-shadow: 0 30px 100px #122b2240;
-  color: #344e39;
+  box-shadow: 0 30px 100px #0004;
+  color: #262626;
 }
 dialog::backdrop {
-  background: #102a2350;
+  background: #0005;
   backdrop-filter: blur(3px);
 }
 .dialog-heading {
@@ -1129,7 +1111,7 @@ dialog::backdrop {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 9px;
-  border-top: 1px solid #edf2e7;
+  border-top: 1px solid var(--border);
   padding-top: 20px;
   margin-top: 22px;
 }
@@ -1153,7 +1135,7 @@ dialog::backdrop {
 }
 .journal-person p {
   font-size: 10px;
-  color: #91a481;
+  color: var(--muted);
   margin-top: 5px;
 }
 .journal-meta {
@@ -1163,13 +1145,13 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: 1fr 1.5fr;
   gap: 15px;
-  border-top: 1px solid #eff3e8;
+  border-top: 1px solid var(--border);
   padding: 10px 0;
   font-size: 10px;
   line-height: 1.7;
 }
 .journal-meta dt {
-  color: #98aa86;
+  color: var(--muted);
 }
 .journal-meta dd {
   margin: 0;
@@ -1183,14 +1165,14 @@ dialog::backdrop {
 }
 .journal-lines th {
   text-align: left;
-  background: #f6f9f1;
-  color: #91a57c;
-  font-weight: 500;
+  background: var(--neutral-hover);
+  color: var(--muted);
+  font-weight: 600;
 }
 .journal-lines th,
 .journal-lines td {
   padding: 11px 8px;
-  border-bottom: 1px solid #eaf0e1;
+  border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .journal-lines td {
@@ -1203,7 +1185,7 @@ dialog::backdrop {
   justify-content: flex-end;
   margin-top: 11px;
   font-size: 10px;
-  color: #6b9560;
+  color: var(--muted);
 }
 @media (min-width: 1600px) {
   main {
