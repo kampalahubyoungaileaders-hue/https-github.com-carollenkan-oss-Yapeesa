@@ -18,8 +18,8 @@ review decision linked beside it.
 
 Closed-meeting/completed-share-out review requests preserve the original closing
 or distribution snapshot. The Reviews tab also lists eligible closed share
-purchases by journal. After two current officers approve a correction for that
-journal, the secretary can record the exact cash refund on the registered
+purchases by journal. After two current officers explicitly approve a cash refund
+for that journal, the secretary can record the exact cash refund on the registered
 writer device in a later open meeting of the same cycle. Use this action after
 handing the cash to the member. It reduces the receiving meeting’s cash and the
 member’s shares, links to the original purchase and preserves the original
