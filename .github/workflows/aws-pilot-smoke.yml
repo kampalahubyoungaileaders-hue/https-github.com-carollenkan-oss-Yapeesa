@@ -13,7 +13,7 @@ jobs:
     env:
       PILOT_URL: https://ya-2f2084f3b4bc40d292295540b27c1086.ecs.eu-central-1.on.aws
     steps:
-      - name: Verify the navy dashboard, sample-data disclosure, and sign-in configuration
+      - name: Verify the teal dashboard and sign-in configuration
         shell: bash
         run: |
           for attempt in $(seq 1 60); do
@@ -22,8 +22,9 @@ jobs:
               if [ -n "$css_path" ] && curl -fsS --max-time 8 "$PILOT_URL$css_path" -o pilot.css &&
                 grep -Fq '.journal-meta dt{color:var(--muted)}' pilot.css &&
                 grep -Fq '.demo-notice summary{' pilot.css &&
-                grep -Fq '.chart-panel>.panel-heading{background:var(--navy-deep)' pilot.css &&
-                grep -Fq '.bar{background:var(--navy)' pilot.css &&
+                grep -Fq '.chart-panel>.panel-heading{background:var(--teal)' pilot.css &&
+                grep -Fq '.bar{background:var(--chart-bar)' pilot.css &&
+                grep -Fq -- '--selected-green:#007f38' pilot.css &&
                 grep -Fq '.record-row:hover{background:var(--neutral-hover)}' pilot.css &&
                 ! grep -Eq '\.(workspace-dot|demo-pill|activity-icon|calendar-tile)|linear-gradient\(' pilot.css; then
                 grep -F '<title>Yapesa</title>' pilot.html
