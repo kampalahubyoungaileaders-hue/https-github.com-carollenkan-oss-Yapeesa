@@ -96,7 +96,7 @@ small {
   flex-shrink: 0;
   min-height: 76px;
   margin-inline: calc(-1 * var(--rail-padding));
-  padding: 15px calc(var(--rail-padding) + 6px);
+  padding: 15px calc(var(--rail-padding) - 2px);
   background: #f6f9fb;
 }
 .sidebar > .brand:focus-visible {
@@ -1609,12 +1609,25 @@ dialog::backdrop {
 }
 .secure-login {
   min-height: 100vh;
-  background: var(--neutral-hover);
+  background: #eff7fa;
   padding: 40px 24px;
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-direction: column;
-  gap: 40px;
+  gap: 20px;
+}
+.login-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  width: min(100%, 840px);
+  margin: 0;
+  padding: 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--panel-shadow);
 }
 .login-card {
   width: 100%;
@@ -1623,6 +1636,28 @@ dialog::backdrop {
   background: white;
   border: 1px solid var(--border);
   border-radius: 14px;
+}
+.login-layout .login-card {
+  max-width: none;
+  min-width: 0;
+  padding: 40px;
+  border: 0;
+  border-radius: 0;
+}
+.login-layout .brand {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+}
+.login-layout .brand-logo {
+  width: min(222px, 100%);
+}
+.login-layout .login-brand {
+  margin-bottom: 27px;
+}
+.login-layout .form-group input {
+  min-height: 46px;
+  font-size: 16px;
 }
 .login-card h1 {
   margin: 17px 0 10px;
@@ -1640,9 +1675,58 @@ dialog::backdrop {
   justify-content: space-between;
   margin-top: 5px;
 }
-.sample-link {
-  margin: 24px 0 0;
-  font-size: 11px;
+.login-layout .login-submit {
+  min-height: 46px;
+}
+.login-help {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  border-top: 1px solid var(--border);
+  margin-top: 22px;
+  padding-top: 14px;
+}
+.login-help .text-button {
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}
+.login-help .text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.login-demo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 32px;
+  background: var(--rail);
+  color: #fff;
+}
+.login-demo h2 {
+  font-family: Manrope, system-ui, sans-serif;
+  font-size: 25px;
+  line-height: 1.2;
+}
+.login-demo p {
+  margin-bottom: 6px;
+  color: var(--on-teal-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.login-demo .button {
+  color: #fff;
+  background: transparent;
+  border-color: #ffffff70;
+}
+.login-demo .button:hover {
+  background: var(--rail-hover);
+}
+.login-demo .button:focus-visible {
+  outline-color: #fff;
 }
 .login-footer {
   font-size: 11px;
@@ -1774,6 +1858,21 @@ dialog::backdrop {
   }
   .live-layout .cycle-panel h2 {
     max-width: none;
+  }
+}
+@media (max-width: 640px) {
+  .login-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .login-layout .login-card,
+  .login-demo {
+    padding: 26px 22px;
+  }
+  .login-layout .login-brand {
+    margin-bottom: 20px;
+  }
+  .login-demo h2 {
+    font-size: 20px;
   }
 }
 @media (max-width: 480px) {
