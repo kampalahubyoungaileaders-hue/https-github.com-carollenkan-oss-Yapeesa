@@ -344,14 +344,6 @@ export default function App() {
               setModal({ type: 'journal', entry });
             }}
           >
-            <span
-              className={`activity-icon ${entry.kind === 'reversal' ? 'correction' : ''}`}
-            >
-              <Icon
-                name={entry.kind === 'reversal' ? 'reset' : 'arrow'}
-                size={17}
-              />
-            </span>
             <span className="record-person">
               <strong>{memberName(entry.memberId)}</strong>
               <small>
@@ -398,7 +390,6 @@ export default function App() {
         <div className="sidebar-workspace">
           <strong>{t('demoBadge')}</strong>
         </div>
-        <p className="nav-label">{t('workspace')}</p>
         <nav aria-label={t('workspace')}>
           {navigation.map((item) => (
             <a
@@ -423,9 +414,6 @@ export default function App() {
           <a className="button open-saved" href="#live">
             {t('openSaved')}
           </a>
-          <p className="powered">
-            <BrandCredits />
-          </p>
         </div>
       </aside>
       <div className="workspace-shell">
@@ -469,7 +457,6 @@ export default function App() {
           </div>
           <div className="workspace-controls">
             <label className="group-select">
-              <span className="group-tiny">{group.initials}</span>
               <select
                 value={group.id}
                 onChange={(event) => selectGroup(event.target.value)}
@@ -488,10 +475,11 @@ export default function App() {
               {t(session.writable ? 'savedLocally' : 'temporary')}
             </span>
           </div>
-          <div className="demo-notice">
+          <details className="demo-notice">
+            <summary>{t('sampleDataDetails')}</summary>
             <p>{t('demoNotice')}</p>
             <p>{t('demoSnapshot')}</p>
-          </div>
+          </details>
           {!session.writable && (
             <p className="inline-warning" role="alert">
               {t('storageWarning')}
@@ -633,7 +621,6 @@ export default function App() {
                       aria-pressed={group.id === item.id}
                     >
                       <span className="group-card-top">
-                        <span className="group-tiny">{item.initials}</span>
                         <span className="group-selected">
                           {group.id === item.id ? (
                             <Icon name="check" size={15} />
@@ -695,15 +682,6 @@ export default function App() {
                           setSearch('');
                         }}
                       >
-                        <span className="calendar-tile">
-                          <small>
-                            {new Intl.DateTimeFormat('en-UG', {
-                              month: 'short',
-                              timeZone: group.timeZone,
-                            }).format(new Date(`${date}T12:00:00Z`))}
-                          </small>
-                          <strong>{date.slice(-2)}</strong>
-                        </span>
                         <span className="meeting-title">
                           <strong>{dateLabel(date, group, true)}</strong>
                           <small>
@@ -772,9 +750,6 @@ export default function App() {
                         }}
                       >
                         <span className="member-name">
-                          <span className="avatar">
-                            {initials(member.name)}
-                          </span>
                           <span>
                             <strong>{member.name}</strong>
                             <small>
@@ -850,9 +825,7 @@ export default function App() {
             </section>
           )}
           <footer className="workspace-footer">
-            <span>
-              <BrandCredits />
-            </span>
+            <BrandCredits />
           </footer>
         </main>
       </div>
