@@ -65,7 +65,8 @@ export default function Home() {
           </Text>
         )}
         <Text style={styles.credit}>
-          Developed by Solid Elf. Maintained by Fencher Technologies.
+          A product of Solid Elf. Managed and maintained by Fencher
+          Technologies.
         </Text>
       </ScrollView>
     </SafeAreaView>
