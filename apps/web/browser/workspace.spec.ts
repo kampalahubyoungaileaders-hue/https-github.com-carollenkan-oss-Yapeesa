@@ -117,7 +117,9 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await expect(
     credits.getByRole('link', { name: 'Solid Elf' }),
   ).toHaveAttribute('href', 'https://www.solidelf.org');
-  await expect(credits).toContainText('Maintained by Fencher Technologies.');
+  await expect(credits).toContainText(
+    'A product of Solid Elf. Managed and maintained by Fencher Technologies.',
+  );
   await expect(page.getByRole('link', { name: 'Solid Elf' })).toHaveCount(1);
   await expect(page.locator('.sidebar')).toHaveCSS(
     'background-color',
