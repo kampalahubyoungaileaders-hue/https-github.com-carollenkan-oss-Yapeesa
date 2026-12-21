@@ -16,6 +16,11 @@ the route and TLS before setting `FINERACT_GATEWAY_ONLY=true`. Complete the
 [internal pilot rehearsal](INTERNAL_PILOT.md) with fictional records and an
 independent restore before admitting institution data.
 
+For lender operations, supply `SUPABASE_AUTH_ADMIN_KEY` to the API container
+through Secrets Manager. The server uses this project credential only after
+verifying the individual lender staff session. Keep it separate from the
+publishable key used for ordinary requests.
+
 ## Existing development deployment
 
 The web UI and API run as one Node service, with financial data persisted in the
