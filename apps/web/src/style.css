@@ -6,6 +6,9 @@
   font-synthesis: none;
   --ink: #10233a;
   --navy: #1b3553;
+  --navy-deep: #0b2038;
+  --on-navy-muted: #d3dae4;
+  --rail-hover: #29394c;
   --green: #005928;
   --muted: #595959;
   --border: #e2e2e2;
@@ -73,18 +76,29 @@ small {
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
+  --rail-padding: 20px;
   width: 244px;
-  background: #fff;
-  border-right: 1px solid var(--border);
+  background: var(--navy-deep);
+  color: #fff;
   display: flex;
   flex-direction: column;
-  padding: 31px 20px 18px;
+  padding: 0 var(--rail-padding) 18px;
   z-index: 30;
 }
 .brand {
   display: flex;
   align-items: center;
   padding: 0 10px;
+}
+.sidebar > .brand {
+  flex-shrink: 0;
+  min-height: 87px;
+  margin-inline: calc(-1 * var(--rail-padding));
+  padding: 18px calc(var(--rail-padding) + 6px);
+  background: #fff;
+}
+.sidebar > .brand:focus-visible {
+  outline-offset: -5px;
 }
 .brand-logo {
   display: block;
@@ -93,9 +107,9 @@ small {
   height: auto;
 }
 .sidebar-workspace {
-  margin: 26px 0 19px;
-  padding: 14px 10px 0;
-  border-top: 1px solid var(--border);
+  margin: 0 0 12px;
+  padding: 19px 10px 16px;
+  border-bottom: 1px solid #ffffff33;
   overflow-wrap: anywhere;
   font-size: 14px;
 }
@@ -105,14 +119,8 @@ small {
 }
 .sidebar-workspace small {
   margin-top: 3px;
-  color: var(--muted);
+  color: var(--on-navy-muted);
   font-size: 11px;
-}
-.nav-label {
-  margin: 0 10px 9px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 600;
 }
 .sidebar nav {
   display: flex;
@@ -124,13 +132,24 @@ small {
   align-items: center;
   gap: 13px;
   padding: 13px 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 500;
+  border-radius: 5px;
+  font-size: 14px;
+  color: var(--on-navy-muted);
+  font-weight: 600;
 }
 .sidebar nav a:not([aria-current='page']):hover,
 .sidebar .live-nav:not([aria-current='page']):hover,
+.sidebar .reset-link:hover,
+.sidebar .open-saved:hover {
+  background: var(--rail-hover);
+  color: #fff;
+}
+.sidebar :is(button, a):focus-visible {
+  outline-color: #fff;
+}
+.sidebar > .brand:focus-visible {
+  outline-color: var(--navy);
+}
 .sacco-nav button:not([aria-current='page']):hover,
 .lender-nav button:not([aria-pressed='true']):hover {
   background: var(--neutral-hover);
@@ -152,15 +171,10 @@ small {
   gap: 8px;
   background: none;
   border: 0;
+  border-radius: 5px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--on-navy-muted);
   padding: 13px 10px;
-}
-.powered {
-  border-top: 1px solid var(--border);
-  padding: 17px 10px 0;
-  color: var(--muted);
-  font-size: 11px;
 }
 .workspace-shell {
   margin-left: 244px;
@@ -304,24 +318,6 @@ h1 {
   max-width: 100%;
   min-width: 0;
 }
-.group-tiny {
-  height: 30px;
-  width: 30px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-  background: var(--neutral-hover);
-  color: var(--muted);
-}
-.group-select .group-tiny {
-  width: 23px;
-  height: 23px;
-  font-size: 11px;
-  border-radius: 5px;
-}
 .persistence {
   color: var(--muted);
   font-size: 11px;
@@ -330,19 +326,28 @@ h1 {
   color: #895024;
 }
 .demo-notice {
-  border-inline-start: 2px solid #999;
-  padding-inline-start: 12px;
-  margin: 4px 0 22px;
+  margin: 0 0 20px;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
-.demo-notice > p:first-child {
+.demo-notice summary {
+  width: fit-content;
   color: var(--ink);
+  cursor: pointer;
   font-weight: 600;
+  padding-block: 3px;
 }
-.demo-notice > p + p {
-  margin-top: 3px;
+.demo-notice summary:hover {
+  text-decoration: underline;
+}
+.demo-notice summary:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 3px;
+}
+.demo-notice > p {
+  max-width: 70ch;
+  margin: 5px 0 0;
 }
 .inline-warning {
   font-size: 12px;
@@ -366,6 +371,13 @@ h1 {
   background: #fff;
   padding: 17px 18px;
   min-width: 0;
+}
+.stat-card.accent {
+  background: var(--navy-deep);
+  color: #fff;
+}
+.stat-card.accent :is(.stat-top, .stat-icon, small) {
+  color: var(--on-navy-muted);
 }
 .stat-top {
   display: flex;
@@ -444,11 +456,18 @@ h1 {
 .chart-panel {
   box-shadow: var(--panel-shadow);
 }
+.chart-panel > .panel-heading {
+  background: var(--navy-deep);
+  color: #fff;
+}
+.chart-panel > .panel-heading :is(p, .subtle-tag) {
+  color: var(--on-navy-muted);
+}
 .chart {
   margin: 0;
   list-style: none;
-  padding: 4px 23px 20px;
-  height: 234px;
+  padding: 14px 23px 20px;
+  height: 244px;
   display: flex;
   font-variant-numeric: tabular-nums;
 }
@@ -578,8 +597,9 @@ h1 {
 .group-card {
   text-align: left;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 17px 18px 18px;
+  border-radius: 7px;
+  position: relative;
+  padding: 17px 38px 18px 18px;
   background: #fff;
   transition:
     border-color 0.15s,
@@ -594,10 +614,9 @@ h1 {
   background: var(--neutral-hover);
 }
 .group-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 13px;
+  position: absolute;
+  inset-block-start: 17px;
+  inset-inline-end: 13px;
 }
 .group-selected {
   color: var(--muted);
@@ -655,24 +674,6 @@ h1 {
 .record-row:hover {
   background: var(--neutral-hover);
 }
-.activity-icon {
-  width: 32px;
-  height: 32px;
-  color: var(--green);
-  display: grid;
-  place-items: center;
-  transform: none;
-  flex-shrink: 0;
-}
-.activity-icon svg {
-  transform: rotate(-40deg);
-}
-.activity-icon.correction {
-  color: #895024;
-}
-.activity-icon.correction svg {
-  transform: none;
-}
 .record-person {
   min-width: 0;
 }
@@ -711,6 +712,9 @@ h1 {
 }
 .record-row > svg {
   color: var(--muted);
+  margin-left: auto;
+}
+.record-value + svg {
   margin-left: 9px;
 }
 .workspace-footer {
@@ -733,26 +737,6 @@ h1 {
 }
 .meeting-row:hover {
   background: var(--neutral-hover);
-}
-.calendar-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 45px;
-  height: 49px;
-  border-radius: 7px;
-  background: var(--neutral-hover);
-  color: var(--muted);
-  gap: 2px;
-  flex-shrink: 0;
-}
-.calendar-tile small {
-  text-transform: uppercase;
-  font-size: 11px;
-}
-.calendar-tile strong {
-  font-size: 18px;
 }
 .meeting-title {
   display: flex;
@@ -1138,7 +1122,7 @@ dialog::backdrop {
 @media (max-width: 1200px) {
   .sidebar {
     width: 218px;
-    padding-inline: 15px;
+    --rail-padding: 15px;
   }
   .workspace-shell {
     margin-left: 218px;
@@ -1178,7 +1162,7 @@ dialog::backdrop {
     gap: 11px;
   }
   .group-card {
-    padding: 15px;
+    padding: 15px 34px 15px 15px;
   }
   .group-card > strong {
     min-height: 36px;
@@ -1193,7 +1177,7 @@ dialog::backdrop {
 @media (max-width: 960px) {
   .sidebar {
     width: 200px;
-    padding-inline: 12px;
+    --rail-padding: 12px;
   }
   .workspace-shell {
     margin-left: 200px;
@@ -1254,17 +1238,10 @@ dialog::backdrop {
   }
   .group-card {
     display: grid;
-    grid-template-columns: 40px 1fr auto;
-    grid-template-rows: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
     gap: 2px 12px;
-    padding: 16px;
-  }
-  .group-card-top {
-    grid-row: 1/3;
-    margin: 0;
-  }
-  .group-selected {
-    display: none !important;
+    padding: 16px 38px 16px 16px;
   }
   .group-card > strong {
     min-height: auto;
@@ -1273,12 +1250,12 @@ dialog::backdrop {
   }
   .group-card-meta {
     margin: 2px 0 0;
-    grid-column: 2;
+    grid-column: 1;
     font-size: 11px;
   }
   .group-card-balance {
     grid-row: 1/3;
-    grid-column: 3;
+    grid-column: 2;
     align-self: center;
     font-size: 15px;
   }
@@ -1309,6 +1286,7 @@ dialog::backdrop {
   .sidebar {
     transform: translateX(-100%);
     width: 244px;
+    --rail-padding: 15px;
     transition: transform 0.2s;
   }
   .sidebar.is-open {
@@ -1344,13 +1322,6 @@ dialog::backdrop {
   }
   .group-card {
     display: block;
-  }
-  .group-card-top {
-    display: flex;
-    margin-bottom: 12px;
-  }
-  .group-selected {
-    display: initial !important;
   }
   .group-card > strong {
     font-size: 11px;
@@ -1462,8 +1433,8 @@ dialog::backdrop {
     font-size: 11px;
   }
   .chart {
-    padding: 0 12px 12px;
-    height: 190px;
+    padding: 9px 12px 12px;
+    height: 199px;
   }
   .chart-value,
   .chart-date {
@@ -1496,12 +1467,9 @@ dialog::backdrop {
   }
   .group-card {
     display: grid;
-    grid-template-columns: 34px 1fr auto;
-    padding: 15px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 15px 34px 15px 15px;
     gap: 2px 10px;
-  }
-  .group-card-top {
-    margin: 0;
   }
   .group-card > strong {
     min-height: 0;
@@ -1514,8 +1482,11 @@ dialog::backdrop {
   .group-card-balance {
     font-size: 13px;
   }
-  .group-selected {
-    display: none !important;
+  .record-row > svg {
+    margin-left: auto;
+  }
+  .record-value + svg {
+    margin-left: 0;
   }
   .record-row {
     padding: 14px 15px;
@@ -1532,14 +1503,6 @@ dialog::backdrop {
   }
   .record-value small {
     font-size: 11px;
-  }
-  .record-row > svg {
-    display: none;
-  }
-  .activity-icon {
-    width: 29px;
-    height: 29px;
-    border-radius: 7px;
   }
   .workspace-footer {
     font-size: 11px;
@@ -1569,30 +1532,11 @@ dialog::backdrop {
   .meeting-amount small {
     font-size: 11px;
   }
-  .meeting-row > svg {
-    display: none;
-  }
-  .calendar-tile {
-    width: 37px;
-    height: 43px;
-  }
-  .calendar-tile strong {
-    font-size: 16px;
-  }
   .table-header,
   .member-row {
-    grid-template-columns: minmax(0, 1fr) 38px 92px;
+    grid-template-columns: minmax(0, 1fr) 36px minmax(79px, 0.65fr) 12px;
     gap: 8px;
     padding-inline: 14px;
-  }
-  .member-row > svg,
-  .table-header > span:last-child {
-    display: none;
-  }
-  .member-name .avatar {
-    width: 29px;
-    height: 29px;
-    font-size: 11px;
   }
   .member-name strong {
     font-size: 12px;
@@ -1655,6 +1599,12 @@ dialog::backdrop {
   width: 100%;
   margin: 0 0 14px;
   font-size: 11px;
+}
+.sidebar .open-saved {
+  color: #fff;
+  background: transparent;
+  border-color: #ffffff55;
+  margin-top: 8px;
 }
 .secure-login {
   min-height: 100vh;
@@ -1734,9 +1684,10 @@ dialog::backdrop {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  color: var(--on-navy-muted);
   padding: 14px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .live-layout {
   display: grid;
@@ -2451,7 +2402,6 @@ dialog::backdrop {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.powered,
 .login-footer,
 .workspace-footer {
   color: var(--muted);
