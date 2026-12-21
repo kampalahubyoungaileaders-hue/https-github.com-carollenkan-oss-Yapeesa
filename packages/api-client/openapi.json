@@ -22345,7 +22345,11 @@
                               },
                               "outcome": {
                                 "type": "string",
-                                "enum": ["confirmed", "correction_required"]
+                                "enum": [
+                                  "confirmed",
+                                  "correction_required",
+                                  "cash_refund"
+                                ]
                               },
                               "reason": {
                                 "type": "string"
@@ -22391,6 +22395,9 @@
                               "approvals"
                             ],
                             "nullable": true
+                          },
+                          "cash_refundable": {
+                            "type": "boolean"
                           },
                           "refund": {
                             "type": "object",
@@ -22446,7 +22453,11 @@
                             "properties": {
                               "outcome": {
                                 "type": "string",
-                                "enum": ["confirmed", "correction_required"]
+                                "enum": [
+                                  "confirmed",
+                                  "correction_required",
+                                  "cash_refund"
+                                ]
                               },
                               "recorded_at": {
                                 "type": "string"
@@ -22474,6 +22485,7 @@
                           "entered_by",
                           "recorded_at",
                           "proposal",
+                          "cash_refundable",
                           "refund",
                           "resolution"
                         ]
@@ -22666,7 +22678,7 @@
                   },
                   "outcome": {
                     "type": "string",
-                    "enum": ["confirmed", "correction_required"],
+                    "enum": ["confirmed", "correction_required", "cash_refund"],
                     "nullable": true
                   },
                   "reason": {
