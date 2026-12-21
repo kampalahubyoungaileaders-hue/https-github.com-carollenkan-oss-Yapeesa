@@ -889,6 +889,21 @@ export const reviewWorkspaceSchema = object({
           }),
         ],
       },
+      refund: {
+        anyOf: [
+          { type: 'null' },
+          object({
+            original_id: uuid,
+            original_date: string,
+            amount: integerString,
+            currency: string,
+            refund_id: nullableUuid,
+            meeting_id: nullableUuid,
+            meeting_date: { type: ['string', 'null'] },
+            can_record: boolean,
+          }),
+        ],
+      },
       resolution: {
         anyOf: [
           { type: 'null' },
@@ -904,7 +919,10 @@ export const reviewWorkspaceSchema = object({
 });
 export const reviewCommandBody = object({
   ...command,
-  action: { type: 'string', enum: ['open', 'propose', 'approve'] },
+  action: {
+    type: 'string',
+    enum: ['open', 'propose', 'approve', 'refund_share'],
+  },
   kind: {
     anyOf: [
       { type: 'null' },
