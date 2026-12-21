@@ -392,6 +392,21 @@ test('two group officers approve reviews before a secretary can refund a closed 
       }),
     )
   ).id;
+  assert.equal(
+    (
+      await call(
+        sec,
+        'POST',
+        `${root}/reviews`,
+        review('propose', {
+          review_id: closed,
+          outcome: 'cash_refund',
+          reason: 'The review refers to the whole meeting',
+        }),
+      )
+    ).statusCode,
+    422,
+  );
   const decision = (
     await ok(
       `${root}/reviews`,
@@ -454,12 +469,35 @@ test('two group officers approve reviews before a secretary can refund a closed 
       }),
     )
   ).id;
-  const refundProposal = (
+  const standardProposal = (
     await ok(
       `${root}/reviews`,
       review('propose', {
         review_id: refundReview,
         outcome: 'correction_required',
+        reason:
+          'Investigate the excess contribution before authorising a refund',
+      }),
+    )
+  ).id;
+  await ok(
+    `${root}/reviews`,
+    review('approve', {
+      review_id: refundReview,
+      proposal_id: standardProposal,
+    }),
+  );
+  assert.equal(
+    (await ws()).reviews.find((row: { id: string }) => row.id === refundReview)
+      .refund,
+    null,
+  );
+  const refundProposal = (
+    await ok(
+      `${root}/reviews`,
+      review('propose', {
+        review_id: refundReview,
+        outcome: 'cash_refund',
         reason: 'Refund the original share amount in cash',
       }),
     )
