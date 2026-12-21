@@ -17,13 +17,13 @@ begin
  assignment:=private.sacco_managed_assignment(p_org);
  if assignment is null then raise exception 'Managed lender identity required' using errcode='42501';end if;
  select c.instance_key,c.tenant_id,c.version,c.endpoint_hash,o.currency,o.time_zone,
-        l.fineract_user_id,l.username,l.credential
+        l.fineract_user_id,l.username
  into strict linked
  from private.sacco_connection c join public.organisation o on o.id=c.organisation_id
  join private.fineract_link l on l.organisation_id=c.organisation_id
   and l.connection_version=c.version and l.person_id=private.current_person()
  where c.organisation_id=p_org;
- return to_jsonb(linked) || jsonb_build_object('assignment',assignment);
+ return to_jsonb(linked) || jsonb_build_object('assignment',assignment,'auth_subject',(nullif(current_setting('request.jwt.claims', true), '')::jsonb)->>'sub','auth_session',private.sacco_session_ref());
 end $$;
 
 drop function public.lender_loan_workflow(uuid,text,uuid,uuid,text,text,text);
