@@ -17,10 +17,15 @@ The original discrepancy flag remains as historical evidence, with the separate
 review decision linked beside it.
 
 Closed-meeting/completed-share-out review requests preserve the original closing
-or distribution snapshot. Eligible closed journal IDs are also supported by the
-API for disputed entries. Closed financial history stays locked. A correction
-required decision awaits a separately approved worked adjustment policy.
+or distribution snapshot. The Reviews tab also lists eligible closed share
+purchases by journal. After two current officers approve a correction for that
+journal, the secretary can record the exact cash refund on the registered
+writer device in a later open meeting of the same cycle. Use this action after
+handing the cash to the member. It reduces the receiving meeting’s cash and the
+member’s shares, links to the original purchase and preserves the original
+closing receipt. The group’s Social Fund reserve is excluded from available
+cash. Other closed-record adjustments require a separate worked policy.
 
 Actor-bound UUIDv7 commands replay permanently. Clients cannot insert or edit
-review tables directly. The review executor has no journal-write privileges.
+review tables directly. The review executor has no journal-write privileges. The separate refund command requires the recorder role and the approved journal.
 CSV exports include references, reasons, proposing/requesting actors and decisions.
