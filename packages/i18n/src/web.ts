@@ -29,7 +29,7 @@ export const web = {
   contributionActivity: 'Share purchases over time',
   activityHelp: 'Net contributions by meeting · current cycle',
   yourGroups: 'Your savings groups',
-  groupsHelp: 'Choose a group to see its records.',
+  groupsHelp: 'Choose one of the {count} sample groups to see its records.',
   viewGroup: 'View group',
   recentRecords: 'Recent records',
   latestActivity: 'Your group’s latest share purchases and corrections.',
