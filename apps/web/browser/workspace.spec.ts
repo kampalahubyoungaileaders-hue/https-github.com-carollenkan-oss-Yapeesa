@@ -74,6 +74,17 @@ test('group workspace, share recording, persistence, reversal, limits and export
       )
       .last(),
   ).toBeVisible();
+  await expect(page.locator('.sidebar-workspace .workspace-dot')).toHaveCount(
+    0,
+  );
+  const storage = page.locator('.persistence');
+  await expect(storage).toHaveText('Saved in this browser');
+  await expect(storage.locator('span')).toHaveCount(0);
+  await expect(storage).toHaveCSS('color', 'rgb(89, 89, 89)');
+  await expect(page.locator('.demo-banner')).toHaveCSS(
+    'background-color',
+    'rgb(245, 245, 245)',
+  );
   await noOverflow(page);
   await expect(
     page.locator('.group-card.selected .group-card-meta'),
@@ -100,7 +111,15 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await page.getByRole('searchbox').fill('Browser check');
   await expect(page.locator('.record-row')).toHaveCount(1);
   await page.locator('.record-row').click();
-  await expect(page.getByText('Balanced', { exact: true })).toBeVisible();
+  const journal = page.getByRole('dialog', { name: 'Journal detail' });
+  await expect(journal.locator('.journal-meta dt').first()).toHaveCSS(
+    'color',
+    'rgb(89, 89, 89)',
+  );
+  await expect(
+    journal.getByRole('columnheader', { name: 'Account' }),
+  ).toHaveCSS('background-color', 'rgb(245, 245, 245)');
+  await expect(journal.getByText('Balanced', { exact: true })).toBeVisible();
   await noOverflow(page);
   await page
     .getByRole('button', { name: 'Reverse entry', exact: true })

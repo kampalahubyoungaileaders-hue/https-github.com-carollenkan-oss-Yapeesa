@@ -401,7 +401,6 @@ export default function App() {
             <strong>{t('demoBadge')}</strong>
             <small>{t('groupsLabel')}</small>
           </span>
-          <span className="workspace-dot" />
         </div>
         <p className="nav-label">{t('workspace')}</p>
         <nav aria-label={t('workspace')}>
@@ -502,7 +501,6 @@ export default function App() {
             <span
               className={`persistence ${session.writable ? '' : 'warning'}`}
             >
-              <span />
               {t(session.writable ? 'savedLocally' : 'temporary')}
             </span>
           </div>
