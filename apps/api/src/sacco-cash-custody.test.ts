@@ -4,6 +4,8 @@ import { reviewCashierDay } from './sacco-cashier-day.js';
 import {
   allowedCashierDayReport,
   cashierDayReport,
+  cashCloseContract,
+  cashCloseReport,
   cashCustodyReport,
   readCashierDayRows,
   cashCustodyResult,
@@ -437,5 +439,52 @@ test('custody reads require the exact native report definition and individual re
         '12',
       ),
     { code: 'SACCO_REPORT_SETUP_CONFLICT' },
+  );
+});
+
+test('hosted close needs the named tenant, private gateway, managed identity and complete native reports', () => {
+  const endpoint = {
+    url: 'https://fineract.example.test/',
+    cashDayCloseTenants: ['pilot'],
+  };
+  const permissions = [
+    `READ_${cashCloseReport.name}`,
+    `READ_${cashierDayReport.name}`,
+  ];
+  assert.equal(
+    cashCloseContract(endpoint, 'pilot', permissions, true, true),
+    cashCloseReport,
+  );
+  assert.equal(
+    cashCloseContract(endpoint, 'other', permissions, true, true),
+    undefined,
+  );
+  assert.equal(
+    cashCloseContract(endpoint, 'pilot', permissions, false, true),
+    undefined,
+  );
+  assert.equal(
+    cashCloseContract(endpoint, 'pilot', permissions, true, false),
+    undefined,
+  );
+  assert.equal(
+    cashCloseContract(
+      endpoint,
+      'pilot',
+      [permissions[0]!, 'READ_Yapesa Cashier Day Evidence v2'],
+      true,
+      true,
+    ),
+    undefined,
+  );
+  assert.equal(
+    cashCloseContract(
+      endpoint,
+      'pilot',
+      ['READ_Yapesa Cash Close Evidence v1', permissions[1]!],
+      true,
+      true,
+    ),
+    undefined,
   );
 });
