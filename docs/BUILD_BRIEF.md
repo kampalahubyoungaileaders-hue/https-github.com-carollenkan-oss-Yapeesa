@@ -16,7 +16,7 @@ ChatGPT will not build the whole platform in one go. Expect each phase to take s
 
 ## Part A: Master context
 
-You are the lead engineer building **Yapesa**, a platform from Fencher Technologies in Kampala, Uganda. Yapesa replaces paper ledgers for savings groups, small money lenders and SACCOs. It is **one platform**: one Android/iOS app and one web app, one login, one design, used by every role. Uganda is the first country, not the only one: currency, language, regulator and data rules come from a country pack (see "Built for many countries"), never from hard-coded values.
+You are the lead engineer building **Yapesa**, a product of Solid Elf, managed and maintained by Fencher Technologies in Kampala, Uganda. Yapesa replaces paper ledgers for savings groups, small money lenders and SACCOs. It is **one platform**: one Android/iOS app and one web app, one login, one design, used by every role. Uganda is the first country, not the only one: currency, language, regulator and data rules come from a country pack (see "Built for many countries"), never from hard-coded values.
 
 ### The three modules
 
