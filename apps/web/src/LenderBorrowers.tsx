@@ -4,6 +4,7 @@ import {
   ClientError,
   newTransactionId,
   type LenderBorrowers as BorrowerView,
+  type LenderBorrowerProfile,
   type LenderEnrollment,
 } from '@yapesa/api-client';
 
@@ -43,6 +44,10 @@ function message(error: unknown) {
 
 export default function LenderBorrowers({ org }: { org: string }) {
   const [data, setData] = useState<BorrowerView | null>(null);
+  const [profile, setProfile] = useState<{
+    enrollment: string;
+    data: LenderBorrowerProfile;
+  } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -73,11 +78,13 @@ export default function LenderBorrowers({ org }: { org: string }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
+    const mobile = String(fields.get('mobile_number') ?? '').trim();
     const input = uncertain.current ?? {
       request_id: newTransactionId(),
       first_name: String(fields.get('first_name') ?? ''),
       last_name: String(fields.get('last_name') ?? ''),
       enrollment_date: String(fields.get('enrollment_date') ?? ''),
+      ...(mobile ? { mobile_number: mobile } : {}),
     };
     uncertain.current = input;
     setBusy(true);
@@ -99,6 +106,27 @@ export default function LenderBorrowers({ org }: { org: string }) {
       setError(message(cause));
     } finally {
       refresh((value) => value + 1);
+      setBusy(false);
+    }
+  }
+
+  async function viewProfile(enrollment: string) {
+    setBusy(true);
+    setError('');
+    setProfile(null);
+    try {
+      setProfile({
+        enrollment,
+        data: await api.lenderBorrowerProfile(org, enrollment),
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof ClientError &&
+          cause.code === 'LENDER_BORROWER_STATE_CHANGED'
+          ? message(cause)
+          : 'Unable to open this borrower profile. Refresh the list and try again.',
+      );
+    } finally {
       setBusy(false);
     }
   }
@@ -170,6 +198,7 @@ export default function LenderBorrowers({ org }: { org: string }) {
         disabled={busy}
         onClick={() => {
           setError('');
+          setProfile(null);
           refresh((value) => value + 1);
         }}
       >
@@ -189,6 +218,16 @@ export default function LenderBorrowers({ org }: { org: string }) {
             <label>
               Last name
               <input name="last_name" maxLength={50} required />
+            </label>
+            <label>
+              Mobile number (optional)
+              <input
+                type="tel"
+                name="mobile_number"
+                pattern={String.raw`\+[1-9]\d{6,14}`}
+                maxLength={16}
+                placeholder="+256700123456"
+              />
             </label>
             <label>
               Enrollment date
@@ -218,6 +257,32 @@ export default function LenderBorrowers({ org }: { org: string }) {
               {row.borrower_id && ` · Borrower ${row.borrower_id}`}
             </p>
             <p>Request {row.id}</p>
+            {row.can_view_profile && (
+              <button
+                type="button"
+                className="button secondary"
+                aria-expanded={profile?.enrollment === row.id}
+                disabled={busy}
+                onClick={() => {
+                  if (profile?.enrollment === row.id) setProfile(null);
+                  else void viewProfile(row.id);
+                }}
+              >
+                {profile?.enrollment === row.id
+                  ? 'Close borrower profile'
+                  : 'View borrower profile'}
+              </button>
+            )}
+            {row.can_view_profile && profile?.enrollment === row.id && (
+              <dl>
+                <dt>Borrower name</dt>
+                <dd>
+                  {profile.data.first_name} {profile.data.last_name}
+                </dd>
+                <dt>Mobile number</dt>
+                <dd>{profile.data.mobile_number ?? 'Not recorded'}</dd>
+              </dl>
+            )}
             {row.can_activate && (
               <form onSubmit={(event) => void activate(event, row.id)}>
                 <label>
@@ -248,6 +313,9 @@ export default function LenderBorrowers({ org }: { org: string }) {
                     ? `Activation date ${details.activation_date}`
                     : `${details.first_name} ${details.last_name} · ${details.enrollment_date}`}
                 </p>
+                {'mobile_number' in details && details.mobile_number && (
+                  <p>Mobile number {details.mobile_number}</p>
+                )}
                 <button
                   type="button"
                   className="button primary"

@@ -15,6 +15,7 @@ import { errorSchema } from './schema.js';
 const string = { type: 'string' } as const;
 const uuid = { type: 'string', format: 'uuid' } as const;
 const nullable = { type: ['string', 'null'] } as const;
+const mobilePattern = /^\+[1-9]\d{6,14}$/;
 const identifier = /^[1-9]\d{0,18}$/;
 const errors = Object.fromEntries(
   [400, 401, 403, 409, 422, 429, 502, 503].map((status) => [
@@ -22,10 +23,13 @@ const errors = Object.fromEntries(
     errorSchema,
   ]),
 );
-const shape = (properties: Record<string, unknown>) => ({
+const shape = (
+  properties: Record<string, unknown>,
+  required = Object.keys(properties),
+) => ({
   type: 'object',
   additionalProperties: false,
-  required: Object.keys(properties),
+  required,
   properties,
 });
 function records(value: unknown) {
@@ -49,6 +53,7 @@ type Enrollment = {
   first_name: string;
   last_name: string;
   enrollment_date: string;
+  mobile_number?: string;
 };
 function borrowerReference(id: string) {
   return `YPB-${id.toLowerCase()}`;
@@ -67,6 +72,7 @@ export function borrowerCommand(input: Enrollment, office: string) {
     officeId: reference(office),
     firstname: name(input.first_name),
     lastname: name(input.last_name),
+    ...(input.mobile_number ? { mobileNo: input.mobile_number } : {}),
     externalId: borrowerReference(input.request_id),
     active: false,
     legalFormId: '1',
@@ -120,6 +126,8 @@ export function borrowerReview(
     first_name: body['firstname'],
     last_name: body['lastname'],
     enrollment_date: body['submittedOnDate'],
+    mobile_number:
+      typeof body['mobileNo'] === 'string' ? body['mobileNo'] : null,
     review_hash: String(entry['body_hash']),
   };
 }
@@ -149,6 +157,7 @@ export async function verifyActivationBorrower(
     client['active'] !== active
   )
     throw new ApiError(409, 'LENDER_BORROWER_STATE_CHANGED');
+  return client;
 }
 
 export function activationReview(
@@ -212,7 +221,19 @@ export function registerLenderBorrowers(
         user.tokens.access_token,
         true,
       );
-    return { staff, workflow, gatewayOnly: config.fineractGatewayOnly };
+    const profileBorrower = (enrollment: string) =>
+      backend.rpc(
+        'lender_borrower_profile_reference',
+        { p_org: org, p_enrollment: enrollment },
+        user.tokens.access_token,
+        true,
+      );
+    return {
+      staff,
+      workflow,
+      profileBorrower,
+      gatewayOnly: config.fineractGatewayOnly,
+    };
   }
   const params = shape({ id: uuid });
   const receipt = shape({ id: uuid, status: string, borrower_id: nullable });
@@ -220,6 +241,7 @@ export function registerLenderBorrowers(
     first_name: string,
     last_name: string,
     enrollment_date: string,
+    mobile_number: nullable,
     review_hash: string,
   });
 
@@ -246,6 +268,7 @@ export function registerLenderBorrowers(
                 activation_of: nullable,
                 activation_status: nullable,
                 can_activate: { type: 'boolean' },
+                can_view_profile: { type: 'boolean' },
                 review: {
                   anyOf: [review, activationDetails, { type: 'null' }],
                 },
@@ -297,6 +320,11 @@ export function registerLenderBorrowers(
             can_activate:
               row['can_activate'] === true &&
               staff.permissions.includes('ACTIVATE_CLIENT'),
+            can_view_profile:
+              !isActivation &&
+              row['status'] === 'approved' &&
+              row['activation_status'] === 'approved' &&
+              staff.permissions.includes('READ_CLIENT'),
             review: isActivation
               ? activationReview(row, item)
               : borrowerReview(row, item, staff.office),
@@ -306,17 +334,65 @@ export function registerLenderBorrowers(
     },
   );
 
+  app.get<{ Params: { id: string; enrollment: string } }>(
+    '/api/lenders/:id/borrowers/:enrollment',
+    {
+      schema: {
+        params: shape({ id: uuid, enrollment: uuid }),
+        response: {
+          200: shape({
+            borrower_id: string,
+            first_name: string,
+            last_name: string,
+            mobile_number: nullable,
+          }),
+          ...errors,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { id, enrollment } = request.params;
+      const { staff, profileBorrower } = await scope(request, reply, id);
+      if (!staff.permissions.includes('READ_CLIENT'))
+        throw new ApiError(403, 'PERMISSION_DENIED');
+      const borrower = reference(await profileBorrower(enrollment));
+      const client = await verifyActivationBorrower(
+        staff.client.request.bind(staff.client),
+        enrollment,
+        borrower,
+        staff.office,
+        true,
+      );
+      const firstName = client['firstname'];
+      const lastName = client['lastname'];
+      const mobile = client['mobileNo'];
+      if (typeof firstName !== 'string' || typeof lastName !== 'string')
+        throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+      return {
+        borrower_id: borrower,
+        first_name: firstName,
+        last_name: lastName,
+        mobile_number:
+          typeof mobile === 'string' && mobile.length <= 32 ? mobile : null,
+      };
+    },
+  );
+
   app.post<{ Params: { id: string }; Body: Enrollment }>(
     '/api/lenders/:id/borrowers',
     {
       schema: {
         params,
-        body: shape({
-          request_id: uuid,
-          first_name: { ...string, minLength: 1, maxLength: 50 },
-          last_name: { ...string, minLength: 1, maxLength: 50 },
-          enrollment_date: { ...string, format: 'date' },
-        }),
+        body: shape(
+          {
+            request_id: uuid,
+            first_name: { ...string, minLength: 1, maxLength: 50 },
+            last_name: { ...string, minLength: 1, maxLength: 50 },
+            enrollment_date: { ...string, format: 'date' },
+            mobile_number: { ...string, pattern: mobilePattern.source },
+          },
+          ['request_id', 'first_name', 'last_name', 'enrollment_date'],
+        ),
         response: { 200: receipt, ...errors },
       },
     },

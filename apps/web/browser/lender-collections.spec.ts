@@ -39,6 +39,7 @@ test('lender opens the office collections worklist and sees exact components', a
           request_id: expect.any(String),
           first_name: 'Jane',
           last_name: 'Borrower',
+          mobile_number: '+256700000001',
           enrollment_date: '2026-11-03',
         });
         submitted = true;
@@ -57,6 +58,7 @@ test('lender opens the office collections worklist and sees exact components', a
               activation_of: null,
               activation_status: activationStatus,
               can_activate: status === 'approved' && !activationStatus,
+              can_view_profile: activationStatus === 'approved',
               recorded_at: '2026-11-03T08:00:00Z',
               review:
                 status === 'pending'
@@ -64,6 +66,7 @@ test('lender opens the office collections worklist and sees exact components', a
                       first_name: 'Earlier',
                       last_name: 'Applicant',
                       enrollment_date: '2026-11-03',
+                      mobile_number: '+256700000002',
                       review_hash: reviewHash,
                     }
                   : null,
@@ -77,6 +80,7 @@ test('lender opens the office collections worklist and sees exact components', a
                     activation_of: enrollment,
                     activation_status: null,
                     can_activate: false,
+                    can_view_profile: false,
                     recorded_at: '2026-11-03T09:00:00Z',
                     review:
                       activationStatus === 'pending'
@@ -89,6 +93,18 @@ test('lender opens the office collections worklist and sees exact components', a
                 ]
               : []),
           ],
+        },
+      });
+    }
+    if (path === `/api/lenders/${id}/borrowers/${enrollment}`) {
+      expect(route.request().method()).toBe('GET');
+      expect(activationStatus).toBe('approved');
+      return route.fulfill({
+        json: {
+          borrower_id: '29',
+          first_name: 'Earlier',
+          last_name: 'Applicant',
+          mobile_number: '+256700000002',
         },
       });
     }
@@ -180,6 +196,7 @@ test('lender opens the office collections worklist and sees exact components', a
   );
   await page.getByLabel('First name').fill('Jane');
   await page.getByLabel('Last name').fill('Borrower');
+  await page.getByLabel('Mobile number (optional)').fill('+256700000001');
   await page.getByLabel('Enrollment date', { exact: true }).fill('2026-11-03');
   await page.getByRole('button', { name: 'Submit for review' }).click();
   await expect(
@@ -187,6 +204,10 @@ test('lender opens the office collections worklist and sees exact components', a
   ).toBeVisible();
   expect(submitted).toBe(true);
   await expect(page.getByText('Earlier Applicant · 2026-11-03')).toBeVisible();
+  await expect(page.getByText('Mobile number +256700000002')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'View borrower profile' }),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve enrollment' }).click();
   await expect(
     page
@@ -212,4 +233,8 @@ test('lender opens the office collections worklist and sees exact components', a
   await expect(
     page.getByRole('button', { name: 'Approve activation', exact: true }),
   ).toHaveCount(0);
+  await page.getByRole('button', { name: 'View borrower profile' }).click();
+  await expect(page.getByText('+256700000002', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close borrower profile' }).click();
+  await expect(page.getByText('+256700000002', { exact: true })).toHaveCount(0);
 });

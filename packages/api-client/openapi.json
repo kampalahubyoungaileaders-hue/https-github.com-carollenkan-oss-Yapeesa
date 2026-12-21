@@ -14919,6 +14919,7 @@
                           "activation_of",
                           "activation_status",
                           "can_activate",
+                          "can_view_profile",
                           "review"
                         ],
                         "properties": {
@@ -14947,6 +14948,9 @@
                           "can_activate": {
                             "type": "boolean"
                           },
+                          "can_view_profile": {
+                            "type": "boolean"
+                          },
                           "review": {
                             "anyOf": [
                               {
@@ -14956,6 +14960,7 @@
                                   "first_name",
                                   "last_name",
                                   "enrollment_date",
+                                  "mobile_number",
                                   "review_hash"
                                 ],
                                 "properties": {
@@ -14967,6 +14972,10 @@
                                   },
                                   "enrollment_date": {
                                     "type": "string"
+                                  },
+                                  "mobile_number": {
+                                    "type": "string",
+                                    "nullable": true
                                   },
                                   "review_hash": {
                                     "type": "string"
@@ -15171,6 +15180,10 @@
                   "enrollment_date": {
                     "type": "string",
                     "format": "date"
+                  },
+                  "mobile_number": {
+                    "type": "string",
+                    "pattern": "^\\+[1-9]\\d{6,14}$"
                   }
                 }
               }
@@ -15206,6 +15219,200 @@
                       "type": "string"
                     },
                     "borrower_id": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lenders/{id}/borrowers/{enrollment}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "enrollment",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "borrower_id",
+                    "first_name",
+                    "last_name",
+                    "mobile_number"
+                  ],
+                  "properties": {
+                    "borrower_id": {
+                      "type": "string"
+                    },
+                    "first_name": {
+                      "type": "string"
+                    },
+                    "last_name": {
+                      "type": "string"
+                    },
+                    "mobile_number": {
                       "type": "string",
                       "nullable": true
                     }
