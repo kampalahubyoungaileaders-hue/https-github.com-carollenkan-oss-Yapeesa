@@ -806,6 +806,7 @@ try {
         last_name:
           decision === 'approve' ? 'LenderBorrower' : 'DeclinedBorrower',
         enrollment_date: start,
+        ...(decision === 'approve' ? { mobile_number: '+256700000001' } : {}),
       },
       office,
     );
@@ -836,6 +837,7 @@ try {
       first_name: body.firstname,
       last_name: body.lastname,
       enrollment_date: start,
+      mobile_number: body.mobileNo ?? null,
       review_hash: receipt.body_hash,
     });
     assert.equal(borrowerReview(receipt, audit, '99999'), null);
@@ -3517,6 +3519,13 @@ try {
       {},
     );
   }
+  const profilePath = `/api/lenders/${lender}/borrowers/${activeLenderBorrower.enrollment}`;
+  assert.deepEqual(await ok('maker', 'GET', profilePath), {
+    borrower_id: activeLenderBorrower.id,
+    first_name: 'Disposable',
+    last_name: 'LenderBorrower',
+    mobile_number: '+256700000001',
+  });
   const bankPayment = scalarId(
     await native(root, 'POST', 'paymenttypes', {
       name: `${prefix}_bank`,
