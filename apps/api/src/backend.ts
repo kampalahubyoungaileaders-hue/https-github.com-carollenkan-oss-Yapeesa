@@ -38,9 +38,10 @@ export class Backend {
     body?: unknown,
     token?: string,
     gateway = false,
+    apiKey = this.config.publishableKey,
   ): Promise<unknown> {
     const headers: Record<string, string> = {
-      apikey: this.config.publishableKey,
+      apikey: apiKey,
       'Content-Type': 'application/json',
     };
     if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -196,6 +197,25 @@ export class Backend {
   }
   rpc(name: string, args: unknown, token?: string, gateway = false) {
     return this.request(`/rest/v1/rpc/${name}`, 'POST', args, token, gateway);
+  }
+  lenderStaffCredential(binding: {
+    p_org: string;
+    p_person: string;
+    p_subject: string;
+    p_session: string;
+    p_version: string;
+    p_user: string;
+  }) {
+    const key = this.config.authAdminKey;
+    if (!key) throw new ApiError(503, 'FINERACT_NOT_CONFIGURED');
+    return this.request(
+      '/rest/v1/rpc/lender_staff_credential',
+      'POST',
+      binding,
+      key.startsWith('sb_secret_') ? undefined : key,
+      true,
+      key,
+    );
   }
   auth(path: string, body?: unknown, token?: string) {
     return this.request(
