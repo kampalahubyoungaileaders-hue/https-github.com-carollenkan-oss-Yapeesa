@@ -21,6 +21,8 @@ import {
   requireLoanChecker,
   requireLoanStage,
   verifyLoanAudit,
+  requireWriteoffBalance,
+  writeoffDetails,
   type LoanAction,
   type LoanInput,
 } from './lender-loan-native.js';
@@ -231,6 +233,7 @@ export function registerLenderLoans(
             can_disburse: bool,
             can_disburse_cash: bool,
             can_repay: bool,
+            can_writeoff: bool,
             commands: {
               type: 'array',
               items: shape({
@@ -250,6 +253,7 @@ export function registerLenderLoans(
                       hash: string,
                       date,
                       amount: nullable,
+                      reason: nullable,
                       product: nullable,
                       payment: nullable,
                       borrower: nullable,
@@ -323,6 +327,7 @@ export function registerLenderLoans(
           manager &&
           staff.permissions.includes('REPAYMENT_LOAN') &&
           !!payments.length,
+        can_writeoff: manager && staff.permissions.includes('WRITEOFF_LOAN'),
         commands: commands.map((row) => {
           const kind = operationOf(row);
           const hash = textField(row, 'fingerprint');
@@ -342,31 +347,39 @@ export function registerLenderLoans(
                   parent ? nativeLoanId(parent['resource_id']) : undefined,
                 )
               : null;
-          const review = matched
-            ? {
-                hash,
-                date: matched[
-                  {
-                    apply: 'submittedOnDate',
-                    approve: 'approvedOnDate',
-                    disburse: 'actualDisbursementDate',
-                    repay: 'transactionDate',
-                  }[kind]
-                ],
-                amount:
-                  matched['principal'] ?? matched['transactionAmount'] ?? null,
-                product: matched['productId'] ?? null,
-                payment: matched['paymentTypeId'] ?? null,
-                borrower: matched['clientId'] ?? null,
-                expected_disbursement:
-                  matched['expectedDisbursementDate'] ?? null,
-                interest_rate: matched['interestRatePerPeriod'] ?? null,
-                interest_type: matched['interestType'] ?? null,
-                repayments: matched['numberOfRepayments'] ?? null,
-                repayment_every: matched['repaymentEvery'] ?? null,
-                repayment_period: matched['repaymentFrequencyType'] ?? null,
-              }
-            : null;
+          const writeoff =
+            matched && kind === 'writeoff' ? writeoffDetails(matched) : null;
+          const review =
+            matched && (kind !== 'writeoff' || writeoff)
+              ? {
+                  hash,
+                  date: matched[
+                    {
+                      apply: 'submittedOnDate',
+                      approve: 'approvedOnDate',
+                      disburse: 'actualDisbursementDate',
+                      repay: 'transactionDate',
+                      writeoff: 'transactionDate',
+                    }[kind]
+                  ],
+                  amount:
+                    writeoff?.amount ??
+                    matched['principal'] ??
+                    matched['transactionAmount'] ??
+                    null,
+                  reason: writeoff?.reason ?? null,
+                  product: matched['productId'] ?? null,
+                  payment: matched['paymentTypeId'] ?? null,
+                  borrower: matched['clientId'] ?? null,
+                  expected_disbursement:
+                    matched['expectedDisbursementDate'] ?? null,
+                  interest_rate: matched['interestRatePerPeriod'] ?? null,
+                  interest_type: matched['interestType'] ?? null,
+                  repayments: matched['numberOfRepayments'] ?? null,
+                  repayment_every: matched['repaymentEvery'] ?? null,
+                  repayment_period: matched['repaymentFrequencyType'] ?? null,
+                }
+              : null;
           return {
             id: row['id'],
             operation: kind,
@@ -430,6 +443,7 @@ export function registerLenderLoans(
             product: nativeRef,
             payment: nativeRef,
             disbursement_date: date,
+            reason: { ...string, minLength: 1, maxLength: 200 },
           },
           ['request_id', 'link', 'operation', 'date'],
         ),
@@ -512,6 +526,8 @@ export function registerLenderLoans(
             try {
               const after = (await account(input.link)).data;
               requireLoanStage(kind, after);
+              if (kind === 'writeoff')
+                requireWriteoffBalance(body, after, staff.currency);
               if (
                 kind === 'repay' &&
                 summaryAmount(after, 'totalRepayment') !==
@@ -602,6 +618,10 @@ export function registerLenderLoans(
         (kind === 'apply' && body['clientId'] !== client)
       )
         throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+      const proposedWriteoff =
+        decision === 'approve' && kind === 'writeoff' && target
+          ? requireWriteoffBalance(body, target.data, staff.currency)
+          : null;
       let cash: Awaited<ReturnType<typeof prepareLoanCash>> | null = null;
       if (decision === 'approve') {
         if (target && (kind === 'disburse' || kind === 'repay')) {
@@ -676,6 +696,24 @@ export function registerLenderLoans(
                   fineractMinor(textField(body, 'transactionAmount'), digits)
               )
                 throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+            } else if (kind === 'writeoff') {
+              const digits = loanCurrency(after, staff.currency);
+              const writtenOff = (data: Row) =>
+                BigInt(
+                  fineractMinor(summaryAmount(data, 'totalWrittenOff'), digits),
+                );
+              if (
+                !proposedWriteoff ||
+                !target ||
+                object(after['status'])['closedWrittenOff'] !== true ||
+                fineractMinor(
+                  textField(object(after['summary']), 'totalOutstanding'),
+                  digits,
+                ) !== '0' ||
+                writtenOff(after) - writtenOff(target.data) !==
+                  BigInt(fineractMinor(proposedWriteoff.amount, digits))
+              )
+                throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
             } else {
               const state = {
                 apply: 'pendingApproval',
@@ -700,7 +738,11 @@ export function registerLenderLoans(
                       : nativeLoanId(result['subResourceId']),
                   )
                 : null;
-            return { resource_id: kind === 'repay' ? resource : loan, custody };
+            return {
+              resource_id:
+                kind === 'repay' || kind === 'writeoff' ? resource : loan,
+              custody,
+            };
           } catch {
             throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
           }

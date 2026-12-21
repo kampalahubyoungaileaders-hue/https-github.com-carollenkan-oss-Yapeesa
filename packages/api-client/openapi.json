@@ -16009,6 +16009,7 @@
                     "can_disburse",
                     "can_disburse_cash",
                     "can_repay",
+                    "can_writeoff",
                     "commands"
                   ],
                   "properties": {
@@ -16085,6 +16086,9 @@
                     "can_repay": {
                       "type": "boolean"
                     },
+                    "can_writeoff": {
+                      "type": "boolean"
+                    },
                     "commands": {
                       "type": "array",
                       "items": {
@@ -16110,7 +16114,13 @@
                           },
                           "operation": {
                             "type": "string",
-                            "enum": ["apply", "approve", "disburse", "repay"]
+                            "enum": [
+                              "apply",
+                              "approve",
+                              "disburse",
+                              "repay",
+                              "writeoff"
+                            ]
                           },
                           "application": {
                             "type": "string",
@@ -16149,6 +16159,7 @@
                               "hash",
                               "date",
                               "amount",
+                              "reason",
                               "product",
                               "payment",
                               "borrower",
@@ -16168,6 +16179,10 @@
                                 "format": "date"
                               },
                               "amount": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "reason": {
                                 "type": "string",
                                 "nullable": true
                               },
@@ -16376,7 +16391,13 @@
                   },
                   "operation": {
                     "type": "string",
-                    "enum": ["apply", "approve", "disburse", "repay"]
+                    "enum": [
+                      "apply",
+                      "approve",
+                      "disburse",
+                      "repay",
+                      "writeoff"
+                    ]
                   },
                   "date": {
                     "type": "string",
@@ -16397,6 +16418,11 @@
                   "disbursement_date": {
                     "type": "string",
                     "format": "date"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
                   }
                 }
               }

@@ -14,6 +14,7 @@ const actionLabel: Record<Operation, string> = {
   approve: 'Loan approval',
   disburse: 'Disbursement',
   repay: 'Repayment',
+  writeoff: 'Write-off',
 };
 const frequency: Record<string, string> = {
   '0': 'days',
@@ -55,6 +56,8 @@ function errorMessage(error: unknown) {
     )
       return 'The verified drawer and custody reports must be configured for cash posting.';
 
+    if (error.code === 'INVALID_LENDER_WRITEOFF_REASON')
+      return 'Enter a reason for the write-off.';
     if (error.code === 'LENDER_REPAYMENT_EXCEEDS_BALANCE')
       return 'The repayment exceeds the current balance.';
     if (
@@ -155,6 +158,12 @@ export default function LenderLoans({ org }: { org: string }) {
         amount: get('amount'),
         disbursement_date: get('disbursement'),
       });
+    } else if (operation === 'writeoff' && balance) {
+      void send({
+        ...input,
+        amount: balance.outstanding,
+        reason: get('reason'),
+      });
     } else if (operation === 'approve') {
       void send(input);
     } else {
@@ -202,6 +211,13 @@ export default function LenderLoans({ org }: { org: string }) {
     if (stage === 'disburse' && balance.active && view?.can_repay)
       next = 'repay';
   }
+
+  const canWriteoff =
+    stage === 'disburse' &&
+    !account?.blocked &&
+    balance?.active &&
+    view?.can_writeoff &&
+    !retry.current;
 
   return (
     <section aria-label="Branch loans">
@@ -371,6 +387,31 @@ export default function LenderLoans({ org }: { org: string }) {
               </fieldset>
             </form>
           )}
+          {canWriteoff && balance && (
+            <form
+              key={application}
+              onSubmit={(event) => submit(event, 'writeoff')}
+            >
+              <fieldset disabled={busy}>
+                <legend>Loan write-off</legend>
+                <p>
+                  Amount proposed for write-off {balance.currency}{' '}
+                  {balance.outstanding}
+                </p>
+                <label>
+                  Write-off date
+                  <input name="date" type="date" required />
+                </label>
+                <label>
+                  Reason for write-off
+                  <input name="reason" maxLength={200} required />
+                </label>
+                <button type="submit" className="button secondary">
+                  Request write-off
+                </button>
+              </fieldset>
+            </form>
+          )}
         </section>
       )}
       {view?.commands.length ? (
@@ -395,6 +436,9 @@ export default function LenderLoans({ org }: { org: string }) {
                 {row.operation === 'repay' && row.resource_id && (
                   <p>Repayment receipt {row.resource_id}</p>
                 )}
+                {row.operation === 'writeoff' && row.resource_id && (
+                  <p>Write-off receipt {row.resource_id}</p>
+                )}
                 {detail && (
                   <>
                     <p>
@@ -402,6 +446,7 @@ export default function LenderLoans({ org }: { org: string }) {
                       {detail.amount && ` · ${view.currency} ${detail.amount}`}
                       {detail.borrower && ` · Borrower ${detail.borrower}`}
                     </p>
+                    {detail.reason && <p>Reason {detail.reason}</p>}
                     {detail.product && (
                       <p>
                         Product{' '}
