@@ -13545,6 +13545,19 @@ export interface paths {
                     recorded_at: string;
                   }[];
                 } | null;
+                refund: {
+                  /** Format: uuid */
+                  original_id: string;
+                  original_date: string;
+                  amount: string;
+                  currency: string;
+                  /** Format: uuid */
+                  refund_id: string | null;
+                  /** Format: uuid */
+                  meeting_id: string | null;
+                  meeting_date: string | null;
+                  can_record: boolean;
+                } | null;
                 resolution: {
                   /** @enum {string} */
                   outcome: 'confirmed' | 'correction_required';
@@ -13653,7 +13666,7 @@ export interface paths {
             /** Format: uuid */
             device_id: string;
             /** @enum {string} */
-            action: 'open' | 'propose' | 'approve';
+            action: 'open' | 'propose' | 'approve' | 'refund_share';
             /** @enum {string|null} */
             kind: 'calculation' | 'closed_record' | null;
             /** @enum {string|null} */
