@@ -2,7 +2,7 @@ import { verifyManagedReconnect } from './sacco-managed-reconnect.js';
 import {
   cashCustodyReport,
   cashCloseReports,
-  allowedCashCloseReport,
+  cashCloseContract,
   readCashCloseEvidence,
   allowedCashierDayReport,
   cashierDayReports,
@@ -1010,12 +1010,8 @@ export function registerSacco(
   ) {
     const { c, request: engine, day, staffId, canControl, control } = ctx;
     const before = await control('status');
-    const { rows, hasPostingOffice } = await readCashierDayRows(
-      engine,
-      c.permissions,
-      cashier,
-      currency,
-    );
+    const { rows, hasPostingOffice, hasNoncashEvidence } =
+      await readCashierDayRows(engine, c.permissions, cashier, currency);
     const { journal_movements, ...review } = await reviewCashierDay(
       { teller, cashier, staff: staffId, currency, day },
       rows,
@@ -1034,6 +1030,7 @@ export function registerSacco(
           user,
         ),
       hasPostingOffice,
+      hasNoncashEvidence,
     );
     const cashJournal =
       canControl &&
@@ -1079,10 +1076,14 @@ export function registerSacco(
     cashier: string,
     ctx: Awaited<ReturnType<typeof dayContext>>,
   ) {
-    // Activation in hosted tenants needs acceptance of all ordinary
-    // post-cutoff operations and a verified native administration perimeter.
-    const contract = allowedCashCloseReport(ctx.c.permissions);
-    if (!ctx.canControl || !ctx.c.endpoint?.localTest || !contract) return null;
+    const contract = cashCloseContract(
+      ctx.c.endpoint,
+      ctx.c.tenant,
+      ctx.c.permissions,
+      config?.fineractGatewayOnly === true,
+      ctx.c.raw['managed_assignment'] != null,
+    );
+    if (!ctx.canControl || !contract) return null;
     const finalise = async (proof: Record<string, unknown> = {}) =>
       object(
         await rpc(
@@ -1120,7 +1121,7 @@ export function registerSacco(
     cashier: string,
     currency: string,
     ctx: Awaited<ReturnType<typeof dayContext>>,
-    contract: NonNullable<ReturnType<typeof allowedCashCloseReport>>,
+    contract: NonNullable<ReturnType<typeof cashCloseContract>>,
     review: Awaited<ReturnType<typeof heldDayReview>>,
   ) {
     if (!closeLedgerReady(review)) return { status: 'cash_evidence' as const };
