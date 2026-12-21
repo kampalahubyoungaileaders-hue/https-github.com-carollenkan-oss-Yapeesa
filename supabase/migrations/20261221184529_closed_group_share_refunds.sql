@@ -1,5 +1,26 @@
 -- A reviewed cash refund posts to a later meeting in the same cycle.
 -- The original purchase, closing receipt and review remain immutable.
+alter table public.review_proposal
+ drop constraint review_proposal_outcome_check,
+ add constraint review_proposal_outcome_check check(outcome in ('confirmed','correction_required','cash_refund'));
+alter table public.review_resolution
+ drop constraint review_resolution_outcome_check,
+ add constraint review_resolution_outcome_check check(outcome in ('confirmed','correction_required','cash_refund'));
+
+create function private.closed_share_refund_candidate(p_org uuid,p_journal uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select private.is_officer(p_org) and exists(
+  select 1 from public.group_txn t
+  join public.meeting m on m.id=t.meeting_id and m.organisation_id=t.organisation_id
+  join public.cycle c on c.id=m.cycle_id and c.organisation_id=m.organisation_id
+  where t.organisation_id=p_org and t.journal_id=p_journal and t.reverses is null
+   and m.status='closed' and c.status='active'
+   and not exists(select 1 from public.group_txn correction where correction.reverses=t.id)
+ )
+$$;
+revoke all on function private.closed_share_refund_candidate(uuid,uuid) from public,anon,authenticated;
+grant execute on function private.closed_share_refund_candidate(uuid,uuid) to authenticated,yapesa_reviews;
+
 create function private.closed_share_refund_context(p_org uuid,p_review uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object(
@@ -25,7 +46,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
  ) destination on refund.id is null
  where private.is_officer(p_org) and r.organisation_id=p_org and r.id=p_review
   and r.kind='closed_record' and r.source_type='journal'
-  and decision.outcome='correction_required'
+  and decision.outcome='cash_refund'
   and t.reverses is null and origin.status='closed'
   and (refund.id is not null or (
    select count(*) from public.review_approval approval
@@ -90,6 +111,45 @@ end $$;
 revoke all on function private.closed_share_refund_context(uuid,uuid), private.record_closed_share_refund(uuid,uuid,uuid,uuid,uuid,text) from public,anon,authenticated;
 grant execute on function private.closed_share_refund_context(uuid,uuid), private.record_closed_share_refund(uuid,uuid,uuid,uuid,uuid,text) to authenticated;
 
+create or replace function private.review_command(p_org uuid,p_action text,p_request uuid,p_device uuid,p_kind text,p_source_type text,p_source uuid,p_review uuid,p_proposal uuid,p_outcome text,p_reason text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare actor uuid;payload jsonb;prior public.sync_receipt;review public.group_review;proposal public.review_proposal;record_uuid uuid:=gen_random_uuid();result jsonb;source jsonb;begin
+ if not private.is_officer(p_org) or not private.officer_eligible(p_org,private.current_person()) then raise exception 'Current group officer required' using errcode='42501';end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_org::text,0));
+ if not private.is_officer(p_org) or not private.officer_eligible(p_org,private.current_person()) then raise exception 'Authority changed' using errcode='42501';end if;actor:=private.current_person();
+ if p_request is null or p_request::text !~ '^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' or p_device is null or p_action is null or p_action not in ('open','propose','approve') or p_reason is null or length(p_reason)>500 or (p_action<>'approve' and p_reason !~ '[^[:space:]]') or (p_action='approve' and p_reason<>'') then raise exception 'Invalid review command' using errcode='22023';end if;
+ if (p_action='open' and (p_kind is null or p_kind not in ('calculation','closed_record') or p_source_type is null or p_source is null or p_review is not null or p_proposal is not null or p_outcome is not null)) or
+ (p_action='propose' and (p_review is null or p_outcome is null or p_outcome not in ('confirmed','correction_required','cash_refund') or p_kind is not null or p_source_type is not null or p_source is not null or p_proposal is not null)) or
+ (p_action='approve' and (p_review is null or p_proposal is null or p_kind is not null or p_source_type is not null or p_source is not null or p_outcome is not null)) then raise exception 'Invalid review fields' using errcode='22023';end if;
+ payload:=jsonb_build_object('feature','group_review','actor',actor,'action',p_action,'device',p_device,'kind',p_kind,'source_type',p_source_type,'source',p_source,'review',p_review,'proposal',p_proposal,'outcome',p_outcome,'reason',p_reason);
+ select * into prior from public.sync_receipt where client_id=p_request;
+ if found then if prior.organisation_id<>p_org or prior.request<>payload then raise exception 'Idempotency conflict' using errcode='23505';end if;return prior.result;end if;
+ if not exists(select 1 from public.organisation where id=p_org and type='group' and status='active') then raise exception 'Active group required' using errcode='22023';end if;
+ if not exists(select 1 from public.device where id=p_device and organisation_id=p_org) then insert into public.device(id,organisation_id,registered_by) values(p_device,p_org,actor);end if;
+ if p_action='open' then
+  source:=private.review_source(p_org,p_source_type,p_source);
+  insert into public.group_review(id,organisation_id,kind,source_type,source_id,source,reason,entered_by,device_id) values(record_uuid,p_org,p_kind,p_source_type,p_source,source,p_reason,actor,p_device);
+ else
+  select * into strict review from public.group_review where id=p_review and organisation_id=p_org;
+  if exists(select 1 from public.review_resolution where review_id=review.id) then raise exception 'Review already decided' using errcode='22023';end if;
+  if p_action='propose' then
+   if p_outcome='cash_refund' and (review.kind<>'closed_record' or review.source_type<>'journal'
+      or not private.closed_share_refund_candidate(p_org,review.source_id)) then
+    raise exception 'Eligible closed share purchase required' using errcode='22023';
+   end if;
+   insert into public.review_proposal(id,organisation_id,review_id,outcome,reason,entered_by,device_id) values(record_uuid,p_org,review.id,p_outcome,p_reason,actor,p_device);
+  else
+   select * into strict proposal from public.review_proposal where id=p_proposal and review_id=review.id and organisation_id=p_org;
+   if proposal.id is distinct from (select id from public.review_proposal where review_id=review.id order by revision desc limit 1) then raise exception 'Review proposal is stale' using errcode='22023';end if;
+   insert into public.review_approval(id,organisation_id,review_id,proposal_id,officer_id,device_id) values(record_uuid,p_org,review.id,proposal.id,actor,p_device);
+   if (select count(*) from public.review_approval a where a.proposal_id=proposal.id and private.officer_eligible(p_org,a.officer_id))>=2 then insert into public.review_resolution(organisation_id,review_id,proposal_id,outcome,entered_by) values(p_org,review.id,proposal.id,proposal.outcome,actor);end if;
+  end if;
+ end if;
+ result:=jsonb_build_object('id',record_uuid);
+ insert into public.sync_receipt(client_id,organisation_id,request,result) values(p_request,p_org,payload,result);
+ insert into public.audit_log(organisation_id,actor_id,device_id,action,record_id,after_value) values(p_org,actor,p_device,'review_'||p_action,record_uuid,payload||result);
+ return result;
+end $$;
+
 create or replace function public.review_command(p_org uuid,p_action text,p_request uuid,p_device uuid,p_kind text default null,p_source_type text default null,p_source uuid default null,p_review uuid default null,p_proposal uuid default null,p_outcome text default null,p_reason text default '')
 returns jsonb language plpgsql security invoker set search_path='' as $$
 begin
@@ -118,7 +178,8 @@ create or replace function public.review_workspace(p_org uuid) returns jsonb lan
  union all select 'shareout',p.id,f.recorded_at::date::text from public.shareout_plan p join public.shareout_finalization f on f.plan_id=p.id where p.organisation_id=p_org) s),'[]'::jsonb),
  'reviews',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'kind',r.kind,'source_type',r.source_type,'source_id',r.source_id,'source',r.source,'reason',r.reason,'entered_by',r.entered_by,'recorded_at',r.recorded_at,
  'proposal',case when p.id is null then null else jsonb_build_object('id',p.id,'outcome',p.outcome,'reason',p.reason,'entered_by',p.entered_by,'recorded_at',p.recorded_at,'approvals',coalesce((select jsonb_agg(jsonb_build_object('officer_id',a.officer_id,'eligible',private.officer_eligible(p_org,a.officer_id),'recorded_at',a.recorded_at) order by a.recorded_at,a.id) from public.review_approval a where a.proposal_id=p.id),'[]'::jsonb)) end,
- 'refund',case when r.kind='closed_record' and r.source_type='journal' and x.outcome='correction_required' then private.closed_share_refund_context(p_org,r.id) end,
+ 'cash_refundable',r.kind='closed_record' and r.source_type='journal' and private.closed_share_refund_candidate(p_org,r.source_id),
+ 'refund',case when r.kind='closed_record' and r.source_type='journal' and x.outcome='cash_refund' then private.closed_share_refund_context(p_org,r.id) end,
  'resolution',case when x.id is null then null else jsonb_build_object('outcome',x.outcome,'recorded_at',x.recorded_at,'proposal_id',x.proposal_id) end) order by r.recorded_at desc,r.id) from public.group_review r left join lateral(select * from public.review_proposal p where p.review_id=r.id order by revision desc limit 1) p on true left join public.review_resolution x on x.review_id=r.id where r.organisation_id=p_org),'[]'::jsonb));
 end $$;
 
