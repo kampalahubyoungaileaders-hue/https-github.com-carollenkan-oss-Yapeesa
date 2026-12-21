@@ -267,8 +267,18 @@ export async function lenderStaff(
     assignment['username'] !== binding['username']
   )
     throw new ApiError(403, 'SACCO_MANAGED_IDENTITY_CHANGED');
+  const sealed = await backend.lenderStaffCredential({
+    p_org: org,
+    p_person: user.context.person_id,
+    p_subject: textField(binding, 'auth_subject'),
+    p_session: textField(binding, 'auth_session'),
+    p_version: version,
+    p_user: userId,
+  });
+  if (typeof sealed !== 'string')
+    throw new ApiError(502, 'INVALID_BACKEND_RESPONSE');
   const credentials = openFineract(
-    textField(binding, 'credential'),
+    sealed,
     config.cookieKey,
     user.context.person_id,
     org,
