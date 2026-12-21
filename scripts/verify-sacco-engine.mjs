@@ -384,6 +384,7 @@ try {
     'APPROVE_LOAN',
     'DISBURSE_LOAN',
     'REPAYMENT_LOAN',
+    'WRITEOFF_LOAN',
     'CREATE_RESCHEDULELOAN',
     'APPROVE_RESCHEDULELOAN',
   ];
@@ -3545,7 +3546,8 @@ try {
     ),
     'Managed lender managers must see the cash option after the custody and drawer reports are installed',
   );
-  async function exerciseLenderLoan(paymentMethod, cash) {
+  assert.equal(initial.can_writeoff, true);
+  async function exerciseLenderLoan(paymentMethod, cash, writeoff = false) {
     const application = v7();
     for (const [operation, values] of [
       [
@@ -3561,7 +3563,26 @@ try {
       ],
       ['approve', { date: today }],
       ['disburse', { date: today, payment: paymentMethod }],
-      ['repay', { date: today, amount: '101000', payment: paymentMethod }],
+      [
+        'repay',
+        {
+          date: today,
+          amount: writeoff ? '20000' : '101000',
+          payment: paymentMethod,
+        },
+      ],
+      ...(writeoff
+        ? [
+            [
+              'writeoff',
+              {
+                date: today,
+                amount: '81000',
+                reason: 'Disposable outstanding balance write-off',
+              },
+            ],
+          ]
+        : []),
     ]) {
       stage = `Yapesa lender ${cash ? 'cash' : 'bank'} loan ${operation}`;
       const body = {
@@ -3601,6 +3622,14 @@ try {
           'LENDER_CASH_CURRENT_DAY_REQUIRED',
         );
       }
+      if (operation === 'writeoff') {
+        const stale = await call('maker', 'POST', path, {
+          ...body,
+          amount: '1',
+        });
+        assert.equal(stale.statusCode, 409);
+        assert.equal(stale.json().error, 'LENDER_LOAN_REVIEW_CHANGED');
+      }
       const submitted = await ok('maker', 'POST', path, body);
       assert.equal(submitted.status, 'pending', stage);
       assert.deepEqual(await ok('maker', 'POST', path, body), submitted);
@@ -3612,6 +3641,13 @@ try {
         item?.review,
         'Independent manager can review the exact native request',
       );
+      if (operation === 'writeoff') {
+        const before = await ok('maker', 'GET', `${path}/${application}`);
+        assert.equal(fineractMinor(before.outstanding, 0), '81000');
+        assert.equal(before.active, true);
+        assert.equal(item.review.reason, values.reason);
+        assert.equal(item.review.amount, values.amount);
+      }
       const reviewPath = `${path}/${body.request_id}/review`;
       const decision = { decision: 'approve', hash: item.review.hash };
       assert.equal(
@@ -3634,10 +3670,13 @@ try {
     }
     const lenderLoan = await ok('maker', 'GET', `${path}/${application}`);
     assert.equal(fineractMinor(lenderLoan.outstanding, 0), '0');
-    assert.equal(fineractMinor(lenderLoan.repaid, 0), '101000');
+    assert.equal(
+      fineractMinor(lenderLoan.repaid, 0),
+      writeoff ? '20000' : '101000',
+    );
     assert.equal(lenderLoan.active, false);
   }
-  await exerciseLenderLoan(bankPayment, false);
+  await exerciseLenderLoan(bankPayment, false, true);
   await exerciseLenderLoan(paymentTypeId, true);
   console.log(
     JSON.stringify({
@@ -3666,6 +3705,7 @@ try {
       repeatedDividendJobDidNotDuplicateCredit: true,
       nativeLoanLifecycleVerified: true,
       lenderLoanApplicationThroughFirstRepaymentVerified: true,
+      lenderWriteOffWithIndependentReviewVerified: true,
       lenderCashRepaymentCustodyVerified: true,
       lenderCashDisbursementCustodyVerified: true,
       loanInterestAndSettlementMatched: true,
