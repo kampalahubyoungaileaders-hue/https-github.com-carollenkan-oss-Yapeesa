@@ -13533,7 +13533,7 @@ export interface paths {
                   /** Format: uuid */
                   id: string;
                   /** @enum {string} */
-                  outcome: 'confirmed' | 'correction_required';
+                  outcome: 'confirmed' | 'correction_required' | 'cash_refund';
                   reason: string;
                   /** Format: uuid */
                   entered_by: string;
@@ -13545,6 +13545,7 @@ export interface paths {
                     recorded_at: string;
                   }[];
                 } | null;
+                cash_refundable: boolean;
                 refund: {
                   /** Format: uuid */
                   original_id: string;
@@ -13560,7 +13561,7 @@ export interface paths {
                 } | null;
                 resolution: {
                   /** @enum {string} */
-                  outcome: 'confirmed' | 'correction_required';
+                  outcome: 'confirmed' | 'correction_required' | 'cash_refund';
                   recorded_at: string;
                   /** Format: uuid */
                   proposal_id: string;
@@ -13684,7 +13685,7 @@ export interface paths {
             /** Format: uuid */
             proposal_id: string | null;
             /** @enum {string|null} */
-            outcome: 'confirmed' | 'correction_required' | null;
+            outcome: 'confirmed' | 'correction_required' | 'cash_refund' | null;
             reason: string;
           };
         };
