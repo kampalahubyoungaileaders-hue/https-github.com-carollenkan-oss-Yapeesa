@@ -11,12 +11,17 @@ import { exportRows } from './workspace';
 function ProposalForm({
   disabled,
   save,
+  cashRefund,
 }: {
   disabled: boolean;
-  save: (outcome: 'confirmed' | 'correction_required', reason: string) => void;
+  save: (
+    outcome: 'confirmed' | 'correction_required' | 'cash_refund',
+    reason: string,
+  ) => void;
+  cashRefund: boolean;
 }) {
   const [outcome, setOutcome] = useState<
-      '' | 'confirmed' | 'correction_required'
+      '' | 'confirmed' | 'correction_required' | 'cash_refund'
     >(''),
     [reason, setReason] = useState('');
   return (
@@ -42,6 +47,11 @@ function ProposalForm({
             <option value="correction_required">
               {t('reviewsCorrection')}
             </option>
+            {cashRefund && (
+              <option value="cash_refund">
+                {t('reviewsProposeCashRefund')}
+              </option>
+            )}
           </select>
         </label>
         <label>
@@ -220,7 +230,13 @@ export default function Reviews({
   const frozen = busy || pending.current !== null;
   const can = data?.can_decide ?? false;
   const label = (value: string) =>
-    t(value === 'confirmed' ? 'reviewsConfirmed' : 'reviewsCorrection');
+    t(
+      value === 'confirmed'
+        ? 'reviewsConfirmed'
+        : value === 'cash_refund'
+          ? 'reviewsProposeCashRefund'
+          : 'reviewsCorrection',
+    );
   function download() {
     if (!data) return;
     const rows = [
@@ -486,6 +502,7 @@ export default function Reviews({
                     <ProposalForm
                       key={r.id}
                       disabled={frozen}
+                      cashRefund={r.cash_refundable}
                       save={(outcome, reason) =>
                         command('propose', { review_id: r.id, outcome, reason })
                       }
