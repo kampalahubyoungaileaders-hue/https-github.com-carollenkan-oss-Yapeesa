@@ -21,6 +21,7 @@ jobs:
               css_path=$(sed -nE 's/.*href="(\/assets\/[^" ]+\.css)".*/\1/p' pilot.html)
               if [ -n "$css_path" ] && curl -fsS --max-time 8 "$PILOT_URL$css_path" -o pilot.css &&
                 grep -Fq '.journal-meta dt{color:var(--muted)}' pilot.css &&
+                grep -Fq '.login-demo{background:var(--rail)' pilot.css &&
                 grep -Fq '.demo-notice summary{' pilot.css &&
                 grep -Fq '.chart-panel>.panel-heading{background:var(--teal)' pilot.css &&
                 grep -Fq '.bar{background:var(--chart-bar)' pilot.css &&
