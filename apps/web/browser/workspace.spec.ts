@@ -74,16 +74,30 @@ test('group workspace, share recording, persistence, reversal, limits and export
       )
       .last(),
   ).toBeVisible();
-  await expect(page.locator('.sidebar-workspace .workspace-dot')).toHaveCount(
-    0,
+  await expect(page.getByText('Demo workspace', { exact: true })).toHaveCount(
+    1,
   );
+  await expect(page.locator('.topbar .avatar')).toHaveCount(0);
   const storage = page.locator('.persistence');
   await expect(storage).toHaveText('Saved in this browser');
   await expect(storage.locator('span')).toHaveCount(0);
   await expect(storage).toHaveCSS('color', 'rgb(89, 89, 89)');
-  await expect(page.locator('.demo-banner')).toHaveCSS(
+  await expect(page.locator('.demo-notice')).toHaveCSS(
     'background-color',
-    'rgb(245, 245, 245)',
+    'rgba(0, 0, 0, 0)',
+  );
+  await expect(page.locator('.cycle-status > span')).toHaveCount(0);
+  const chart = page.getByRole('list', {
+    name: 'Share purchases over time (UGX)',
+  });
+  await expect(chart.getByRole('listitem')).toHaveCount(6);
+  await expect(chart.locator('.bar').first()).toHaveCSS(
+    'background-color',
+    'rgb(27, 53, 83)',
+  );
+  await expect(chart.locator('.bar').last()).toHaveCSS(
+    'background-color',
+    'rgb(0, 89, 40)',
   );
   await noOverflow(page);
   await expect(
@@ -107,6 +121,13 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await page.getByRole('searchbox').fill('Browser check');
   await expect(page.locator('.record-row')).toHaveCount(1);
   await expect(page.locator('.record-row')).toContainText('UGX 15,000');
+  if (info.project.name === 'desktop') {
+    await page.locator('.record-row').hover();
+    await expect(page.locator('.record-row')).toHaveCSS(
+      'background-color',
+      'rgb(245, 245, 245)',
+    );
+  }
   await page.reload();
   await page.getByRole('searchbox').fill('Browser check');
   await expect(page.locator('.record-row')).toHaveCount(1);
