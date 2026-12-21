@@ -9586,11 +9586,13 @@ export interface paths {
               can_disburse: boolean;
               can_disburse_cash: boolean;
               can_repay: boolean;
+              can_writeoff: boolean;
               commands: {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                operation: 'apply' | 'approve' | 'disburse' | 'repay';
+                operation:
+                  'apply' | 'approve' | 'disburse' | 'repay' | 'writeoff';
                 application: string | null;
                 /** Format: uuid */
                 activation: string;
@@ -9605,6 +9607,7 @@ export interface paths {
                   /** Format: date */
                   date: string;
                   amount: string | null;
+                  reason: string | null;
                   product: string | null;
                   payment: string | null;
                   borrower: string | null;
@@ -9727,7 +9730,7 @@ export interface paths {
             /** Format: uuid */
             link: string;
             /** @enum {string} */
-            operation: 'apply' | 'approve' | 'disburse' | 'repay';
+            operation: 'apply' | 'approve' | 'disburse' | 'repay' | 'writeoff';
             /** Format: date */
             date: string;
             amount?: string;
@@ -9735,6 +9738,7 @@ export interface paths {
             payment?: string;
             /** Format: date */
             disbursement_date?: string;
+            reason?: string;
           };
         };
       };
