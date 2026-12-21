@@ -55,7 +55,7 @@
 }
 .sacco-header p {
   margin: 0;
-  color: var(--muted, #68758a);
+  color: var(--muted);
 }
 .sacco-header-actions {
   display: flex;
@@ -78,16 +78,16 @@
   max-width: 100%;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #dce2e9;
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
-  color: #172b42;
+  color: var(--ink);
   font: inherit;
   box-sizing: border-box;
 }
 .sacco-workspace small,
 .sacco-workspace .hint {
-  color: #718096;
+  color: var(--muted);
   font-weight: 400;
 }
 .sacco-layout {
@@ -96,11 +96,8 @@
   gap: 24px;
 }
 .sacco-nav {
-  background: #fff;
   color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 16px;
+  padding: 6px 0;
   align-self: start;
   display: grid;
   gap: 5px;
@@ -135,8 +132,8 @@
 .sacco-main .panel,
 .sacco-connect {
   padding: 24px;
-  border: 1px solid #e0e7ed;
-  border-radius: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: #fff;
 }
 .sacco-section-head {
@@ -159,7 +156,7 @@
 }
 .sacco-empty {
   padding: 40px 20px;
-  color: #718096;
+  color: var(--muted);
   line-height: 1.7;
 }
 .sacco-search {
@@ -175,7 +172,7 @@
 .sacco-paging span {
   margin-right: auto;
   font-size: 13px;
-  color: #718096;
+  color: var(--muted);
 }
 .sacco-facts {
   display: grid;
@@ -185,7 +182,7 @@
 }
 .sacco-facts dt {
   font-size: 12px;
-  color: #718096;
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .sacco-facts dd {
@@ -214,16 +211,16 @@
 }
 .sacco-workspace th {
   text-align: left;
-  color: #718096;
-  font-size: 11px;
-  letter-spacing: 0.04em;
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
-  border-bottom: 1px solid #e0e7ed;
+  border-bottom: 1px solid var(--border);
   padding: 12px;
 }
 .sacco-workspace td {
   padding: 13px 12px;
-  border-bottom: 1px solid #edf1f5;
+  border-bottom: 1px solid var(--border);
 }
 .sacco-workspace h3 {
   font-size: 16px;
@@ -232,7 +229,13 @@
 .sacco-workspace .error-banner,
 .sacco-workspace .success-banner {
   margin-bottom: 18px;
+  border-inline-start: 2px solid #999;
+  padding: 4px 12px;
+  color: var(--ink);
   overflow-wrap: anywhere;
+}
+.sacco-workspace .error-banner {
+  border-inline-start-color: #895024;
 }
 .sacco-workspace form > .button {
   margin-top: 10px;
@@ -241,11 +244,11 @@
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: #52728a;
+  color: var(--muted);
 }
 .sacco-main > section > p {
   font-size: 13px;
-  color: #718096;
+  color: var(--muted);
   line-height: 1.7;
 }
 @media (max-width: 1000px) {
@@ -293,8 +296,7 @@
     display: flex;
     overflow: auto;
     gap: 5px;
-    padding: 10px;
-    border-radius: 10px;
+    padding: 4px 0;
   }
   .sacco-nav p {
     display: none;
@@ -353,7 +355,7 @@
   max-width: 100%;
   box-sizing: border-box;
   min-height: 40px;
-  border: 1px solid #dce2e9;
+  border: 1px solid var(--border);
   border-radius: 7px;
   padding: 9px;
   background: #fff;
@@ -372,7 +374,7 @@
   }
 }
 .board-source {
-  border-top: 1px solid #dce2e9;
+  border-top: 1px solid var(--border);
   padding-top: 16px;
   margin-top: 20px;
 }
