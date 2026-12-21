@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { v7 } from 'uuid';
 import { buildApp } from '../apps/api/src/app.js';
+import { Backend } from '../apps/api/src/backend.js';
 import { readConfig } from '../apps/api/src/config.js';
 import { openTokens } from '../apps/api/src/security.js';
 import { sealFineract } from '../apps/api/src/sacco-credentials.js';
@@ -3156,7 +3157,39 @@ test('lender collections and borrower admission require managed lender membershi
   );
   const context = await rpc('lender_context', { p_org: org }, manager);
   assert.equal(context.status, 200);
-  assert.equal((context.body as { tenant_id: string }).tenant_id, body.tenant);
+  const binding = context.body as {
+    tenant_id: string;
+    version: string;
+    fineract_user_id: string;
+    auth_subject: string;
+    auth_session: string;
+    assignment: { person_id: string };
+  };
+  assert.equal(binding.tenant_id, body.tenant);
+  assert.equal(Object.hasOwn(binding, 'credential'), false);
+  const credentialRequest = {
+    p_org: org,
+    p_person: binding.assignment.person_id,
+    p_subject: binding.auth_subject,
+    p_session: binding.auth_session,
+    p_version: binding.version,
+    p_user: binding.fineract_user_id,
+  };
+  assert.ok(
+    [401, 403, 404].includes(
+      (await rpc('lender_staff_credential', credentialRequest, manager)).status,
+    ),
+    'An authenticated lender session cannot retrieve a credential, even with the gateway header',
+  );
+  const backend = new Backend(config);
+  assert.equal(
+    typeof (await backend.lenderStaffCredential(credentialRequest)),
+    'string',
+  );
+  await assert.rejects(
+    backend.lenderStaffCredential({ ...credentialRequest, p_version: v7() }),
+    { status: 403 },
+  );
   assert.equal(
     (await rpc('lender_context', { p_org: org }, manager, false)).status,
     403,
