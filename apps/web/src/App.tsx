@@ -344,14 +344,6 @@ export default function App() {
               setModal({ type: 'journal', entry });
             }}
           >
-            <span
-              className={`activity-icon ${entry.kind === 'reversal' ? 'correction' : ''}`}
-            >
-              <Icon
-                name={entry.kind === 'reversal' ? 'reset' : 'arrow'}
-                size={17}
-              />
-            </span>
             <span className="record-person">
               <strong>{memberName(entry.memberId)}</strong>
               <small>
@@ -396,13 +388,8 @@ export default function App() {
           <YapesaLogo />
         </a>
         <div className="sidebar-workspace">
-          <span className="workspace-avatar">F</span>
-          <span>
-            <strong>{t('demoBadge')}</strong>
-            <small>{t('groupsLabel')}</small>
-          </span>
+          <strong>{t('demoBadge')}</strong>
         </div>
-        <p className="nav-label">{t('workspace')}</p>
         <nav aria-label={t('workspace')}>
           {navigation.map((item) => (
             <a
@@ -417,11 +404,6 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="quiet-info">
-            <Icon name="shield" size={22} />
-            <strong>{t('previewOnly')}</strong>
-            <p>{t('demoNotice')}</p>
-          </div>
           <button
             className="reset-link"
             onClick={() => setModal({ type: 'reset' })}
@@ -432,9 +414,6 @@ export default function App() {
           <a className="button open-saved" href="#live">
             {t('openSaved')}
           </a>
-          <p className="powered">
-            <BrandCredits />
-          </p>
         </div>
       </aside>
       <div className="workspace-shell">
@@ -451,13 +430,6 @@ export default function App() {
             <span>/</span>
             <strong>{t(page)}</strong>
           </span>
-          <div className="topbar-right">
-            <span className="demo-pill">
-              <span />
-              {t('demoBadge')}
-            </span>
-            <span className="avatar small">F</span>
-          </div>
         </header>
         <main id="main-content">
           <div className="page-heading">
@@ -485,7 +457,6 @@ export default function App() {
           </div>
           <div className="workspace-controls">
             <label className="group-select">
-              <span className="group-tiny">{group.initials}</span>
               <select
                 value={group.id}
                 onChange={(event) => selectGroup(event.target.value)}
@@ -504,11 +475,11 @@ export default function App() {
               {t(session.writable ? 'savedLocally' : 'temporary')}
             </span>
           </div>
-          <div className="demo-banner">
-            <Icon name="shield" size={17} />
-            <span>{t('demoNotice')}</span>
-          </div>
-          <p className="demo-dataset-note">{t('demoSnapshot')}</p>
+          <details className="demo-notice">
+            <summary>{t('sampleDataDetails')}</summary>
+            <p>{t('demoNotice')}</p>
+            <p>{t('demoSnapshot')}</p>
+          </details>
           {!session.writable && (
             <p className="inline-warning" role="alert">
               {t('storageWarning')}
@@ -570,10 +541,9 @@ export default function App() {
                     </div>
                     <span className="subtle-tag">{group.currency}</span>
                   </div>
-                  <div
+                  <ol
                     className="chart"
-                    role="img"
-                    aria-label={t('contributionActivity')}
+                    aria-label={`${t('contributionActivity')} (${group.currency})`}
                   >
                     {meetingDates
                       .slice(0, 6)
@@ -588,17 +558,19 @@ export default function App() {
                               BigInt(group.maxShares)),
                         );
                         return (
-                          <div className="chart-column" key={date}>
+                          <li className="chart-column" key={date}>
                             <span className="chart-value">
                               {formatAmount(
                                 count * BigInt(group.sharePrice),
                                 group,
-                              )}
+                              ).replace(`${group.currency} `, '')}
                             </span>
-                            <div className="bar-track">
+                            <div className="bar-track" aria-hidden="true">
                               <div
                                 className="bar"
-                                style={{ height: `${Math.max(percent, 2)}%` }}
+                                style={{
+                                  height: `${Math.min(100, Math.max(0, percent))}%`,
+                                }}
                               />
                             </div>
                             <span className="chart-date">
@@ -608,16 +580,13 @@ export default function App() {
                                 timeZone: group.timeZone,
                               }).format(new Date(`${date}T12:00:00Z`))}
                             </span>
-                          </div>
+                          </li>
                         );
                       })}
-                  </div>
+                  </ol>
                 </section>
                 <section className="cycle-panel">
-                  <span className="cycle-status">
-                    <span />
-                    {t('activeCycle')}
-                  </span>
+                  <span className="cycle-status">{t('activeCycle')}</span>
                   <h2>{group.name}</h2>
                   <p>
                     {dateLabel(group.cycleStart, group)} –{' '}
@@ -652,7 +621,6 @@ export default function App() {
                       aria-pressed={group.id === item.id}
                     >
                       <span className="group-card-top">
-                        <span className="group-tiny">{item.initials}</span>
                         <span className="group-selected">
                           {group.id === item.id ? (
                             <Icon name="check" size={15} />
@@ -714,15 +682,6 @@ export default function App() {
                           setSearch('');
                         }}
                       >
-                        <span className="calendar-tile">
-                          <small>
-                            {new Intl.DateTimeFormat('en-UG', {
-                              month: 'short',
-                              timeZone: group.timeZone,
-                            }).format(new Date(`${date}T12:00:00Z`))}
-                          </small>
-                          <strong>{date.slice(-2)}</strong>
-                        </span>
                         <span className="meeting-title">
                           <strong>{dateLabel(date, group, true)}</strong>
                           <small>
@@ -791,9 +750,6 @@ export default function App() {
                         }}
                       >
                         <span className="member-name">
-                          <span className="avatar">
-                            {initials(member.name)}
-                          </span>
                           <span>
                             <strong>{member.name}</strong>
                             <small>
@@ -869,10 +825,7 @@ export default function App() {
             </section>
           )}
           <footer className="workspace-footer">
-            <span>
-              <BrandCredits />
-            </span>
-            <span>{t('previewOnly')}</span>
+            <BrandCredits />
           </footer>
         </main>
       </div>

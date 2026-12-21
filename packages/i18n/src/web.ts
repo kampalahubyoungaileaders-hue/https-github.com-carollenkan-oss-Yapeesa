@@ -7,6 +7,7 @@ export const web = {
   workspace: 'Your workspace',
   workspaceSubtitle: 'A clearer picture of your group’s savings.',
   demoBadge: 'Demo workspace',
+  sampleDataDetails: 'About the sample data',
   demoSnapshot:
     'Fixed sample snapshot: 15 August - 31 October 2026. Fictional members and share purchases; reload the sample data to restore these figures.',
   demoNotice:

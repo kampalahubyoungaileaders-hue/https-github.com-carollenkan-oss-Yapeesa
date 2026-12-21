@@ -63,35 +63,63 @@ test('group workspace, share recording, persistence, reversal, limits and export
     credits.getByRole('link', { name: 'Solid Elf' }),
   ).toHaveAttribute('href', 'https://www.solidelf.org');
   await expect(credits).toContainText('Maintained by Fencher Technologies.');
+  await expect(page.getByRole('link', { name: 'Solid Elf' })).toHaveCount(1);
+  await expect(page.locator('.sidebar')).toHaveCSS(
+    'background-color',
+    'rgb(11, 32, 56)',
+  );
   await expect(
     page.getByRole('heading', { name: 'Your workspace', exact: true }),
   ).toBeVisible();
+  const sampleDetails = page.locator('.demo-notice');
+  const aboutSampleData = sampleDetails.getByText('About the sample data');
+  await expect(aboutSampleData).toBeVisible();
+  await expect(sampleDetails.locator('p').first()).toBeHidden();
+  await aboutSampleData.click();
   await expect(
-    page
-      .getByText(
-        'Sample records only. Changes stay in this browser and are not live financial records.',
-        { exact: true },
-      )
-      .last(),
+    sampleDetails.getByText(
+      'Sample records only. Changes stay in this browser and are not live financial records.',
+      { exact: true },
+    ),
   ).toBeVisible();
-  await expect(page.locator('.sidebar-workspace .workspace-dot')).toHaveCount(
-    0,
+  await expect(
+    sampleDetails.getByText(/Fixed sample snapshot: 15 August/),
+  ).toBeVisible();
+  await aboutSampleData.click();
+  await expect(sampleDetails.locator('p').first()).toBeHidden();
+  await expect(page.getByText('Demo workspace', { exact: true })).toHaveCount(
+    1,
   );
+  await expect(page.locator('.topbar .avatar')).toHaveCount(0);
   const storage = page.locator('.persistence');
   await expect(storage).toHaveText('Saved in this browser');
   await expect(storage.locator('span')).toHaveCount(0);
   await expect(storage).toHaveCSS('color', 'rgb(89, 89, 89)');
-  await expect(page.locator('.demo-banner')).toHaveCSS(
+  await expect(page.locator('.demo-notice')).toHaveCSS(
     'background-color',
-    'rgb(245, 245, 245)',
+    'rgba(0, 0, 0, 0)',
+  );
+  await expect(page.locator('.cycle-status > span')).toHaveCount(0);
+  const chart = page.getByRole('list', {
+    name: 'Share purchases over time (UGX)',
+  });
+  await expect(chart.getByRole('listitem')).toHaveCount(6);
+  await expect(page.locator('.chart-panel > .panel-heading')).toHaveCSS(
+    'background-color',
+    'rgb(11, 32, 56)',
+  );
+  await expect(chart.locator('.bar').first()).toHaveCSS(
+    'background-color',
+    'rgb(27, 53, 83)',
+  );
+  await expect(chart.locator('.bar').last()).toHaveCSS(
+    'background-color',
+    'rgb(0, 89, 40)',
   );
   await noOverflow(page);
   await expect(
     page.locator('.group-card.selected .group-card-meta'),
   ).toContainText('25 members');
-  await expect(
-    page.getByText(/Fixed sample snapshot: 15 August/),
-  ).toBeVisible();
   await page.screenshot({
     path: info.outputPath('dashboard.png'),
     fullPage: true,
@@ -107,6 +135,15 @@ test('group workspace, share recording, persistence, reversal, limits and export
   await page.getByRole('searchbox').fill('Browser check');
   await expect(page.locator('.record-row')).toHaveCount(1);
   await expect(page.locator('.record-row')).toContainText('UGX 15,000');
+  await expect(page.locator('.record-row svg')).toHaveCount(1);
+  await expect(page.locator('.record-row svg')).toBeVisible();
+  if (info.project.name === 'desktop') {
+    await page.locator('.record-row').hover();
+    await expect(page.locator('.record-row')).toHaveCSS(
+      'background-color',
+      'rgb(245, 245, 245)',
+    );
+  }
   await page.reload();
   await page.getByRole('searchbox').fill('Browser check');
   await expect(page.locator('.record-row')).toHaveCount(1);
@@ -154,7 +191,10 @@ test('group workspace, share recording, persistence, reversal, limits and export
   ).toBeVisible();
   await noOverflow(page);
   await navigate(page, 'Meetings');
-  await page.locator('.meeting-row').first().click();
+  const meetingRow = page.locator('.meeting-row').first();
+  await expect(meetingRow.locator('svg')).toHaveCount(1);
+  await expect(meetingRow.locator('svg')).toBeVisible();
+  await meetingRow.click();
   await expect(
     page.getByRole('heading', { name: 'Meeting records', exact: true }),
   ).toBeVisible();
