@@ -3289,6 +3289,14 @@ test('lender collections and borrower admission require managed lender membershi
     status: 'approved',
     borrower_id: '418',
   });
+  const profileReference = (actor: string, id = enrollment, gateway = true) =>
+    rpc(
+      'lender_borrower_profile_reference',
+      { p_org: org, p_enrollment: id },
+      actor,
+      gateway,
+    );
+  assert.equal((await profileReference(manager)).status, 403);
   const activation = v7();
   const activate = (
     action: string,
@@ -3369,6 +3377,15 @@ test('lender collections and borrower admission require managed lender membershi
   assert.equal(
     (await activate('submit_activation', teller, v7(), enrollment)).status,
     409,
+  );
+  const borrowerProfile = await profileReference(manager);
+  assert.equal(borrowerProfile.status, 200);
+  assert.equal(borrowerProfile.body, '418');
+  assert.equal((await profileReference(teller)).body, '418');
+  assert.equal((await profileReference(manager, activation)).status, 403);
+  assert.equal(
+    (await profileReference(manager, enrollment, false)).status,
+    403,
   );
   const application = v7();
   const loanHash = 'c'.repeat(64);
