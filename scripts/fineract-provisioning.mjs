@@ -177,11 +177,19 @@ export async function installLenderTemplate(
       )
     )
       throw new Error('Lender template role includes unsupported permissions');
-    const upgraded = ['WRITEOFF_LOAN', 'WRITEOFF_LOAN_CHECKER'];
+    const corrections = [
+      'ADJUST_LOAN',
+      'ADJUST_LOAN_CHECKER',
+      'READ_PAYMENTTYPE',
+    ];
+    const upgraded = ['WRITEOFF_LOAN', 'WRITEOFF_LOAN_CHECKER', ...corrections];
     const legacyManager =
       role.key === 'manager' &&
-      JSON.stringify(selected) ===
-        JSON.stringify(expected.filter((code) => !upgraded.includes(code)));
+      [corrections, upgraded].some(
+        (missing) =>
+          JSON.stringify(selected) ===
+          JSON.stringify(expected.filter((code) => !missing.includes(code))),
+      );
     if (!selected.length || legacyManager)
       await write('PUT', rolePath, {
         permissions: Object.fromEntries(expected.map((code) => [code, true])),

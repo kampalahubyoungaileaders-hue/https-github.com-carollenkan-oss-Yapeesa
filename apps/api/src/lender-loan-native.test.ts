@@ -123,3 +123,46 @@ test('lender schedules preserve precise outstanding amounts and validate due dat
     ),
   );
 });
+
+test('repayment correction review binds the original transaction and loan', () => {
+  const body = lenderLoanPayload(
+    {
+      ...proposal,
+      operation: 'correct',
+      amount: '20000',
+      payment: '3',
+      transaction: '9',
+    },
+    '1',
+    'UGX',
+    undefined,
+    loan,
+  );
+  assert.equal(lenderLoanPath('correct', '2', '9'), 'loans/2/transactions/9');
+  const audit = {
+    entityName: 'LOAN',
+    actionName: 'ADJUST',
+    loanId: '2',
+    resourceId: '9',
+    commandAsJson: JSON.stringify(body),
+  };
+  const hash = loanHash(body);
+  assert.deepEqual(
+    verifyLoanAudit('correct', audit, hash, proposal.link, '2'),
+    body,
+  );
+  assert.equal(
+    verifyLoanAudit(
+      'correct',
+      { ...audit, resourceId: '8' },
+      hash,
+      proposal.link,
+      '2',
+    ),
+    null,
+  );
+  assert.equal(
+    verifyLoanAudit('correct', audit, hash, proposal.link, '7'),
+    null,
+  );
+});
