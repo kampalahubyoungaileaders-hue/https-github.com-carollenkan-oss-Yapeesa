@@ -8,6 +8,7 @@ import {
   type AdminWorkspace,
   type SaccoSetup,
 } from '@yapesa/api-client';
+import { countrySettings } from '@yapesa/country-packs';
 import { saccoText as s } from '@yapesa/i18n';
 import './sacco.css';
 type Workspace = Awaited<ReturnType<typeof api.saccoAdministration>>;
@@ -152,7 +153,13 @@ export default function SaccoAdministration({
               pattern="[A-Z]{2}"
               maxLength={2}
               disabled={frozen}
-              onChange={(e) => setCountry(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                const code = e.target.value.toUpperCase();
+                const settings = countrySettings(country, code, currency, zone);
+                setCountry(code);
+                setCurrency(settings.currency);
+                setZone(settings.timeZone);
+              }}
             />
           </label>
           <label>

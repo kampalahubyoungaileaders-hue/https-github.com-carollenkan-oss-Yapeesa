@@ -7,6 +7,7 @@ import {
   type AdminGroupInput,
   type AdminSettingsInput,
 } from '@yapesa/api-client';
+import { countrySettings } from '@yapesa/country-packs';
 import { t } from '@yapesa/i18n';
 import NewCycle from './NewCycle';
 import ProgrammeAdministration from './ProgrammeAdministration';
@@ -89,15 +90,26 @@ function ConfigurationForm({
           disabled={frozen}
           {...props}
           value={value[key]}
-          onChange={(e) =>
+          onChange={(e) => {
+            const input = e.target.value;
+            if (key !== 'country_code') {
+              setValue({ ...value, [key]: input });
+              return;
+            }
+            const country = input.toUpperCase();
+            const settings = countrySettings(
+              value.country_code,
+              country,
+              value.currency,
+              value.time_zone,
+            );
             setValue({
               ...value,
-              [key]:
-                key === 'country_code'
-                  ? e.target.value.toUpperCase()
-                  : e.target.value,
-            })
-          }
+              country_code: country,
+              currency: settings.currency,
+              time_zone: settings.timeZone,
+            });
+          }}
         />
       </div>
     );
