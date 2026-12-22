@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-for (const action of ['repay', 'writeoff', 'correct'] as const) {
+for (const action of ['repay', 'writeoff', 'correct', 'reschedule'] as const) {
   test(`lender records independently reviewed ${action}`, async ({ page }) => {
+    const rescheduling = action === 'reschedule';
     const correcting = action === 'correct';
     const writingOff = action === 'writeoff';
     const org = '00000000-0000-4000-8000-000000000071';
@@ -51,16 +52,16 @@ for (const action of ['repay', 'writeoff', 'correct'] as const) {
           json: {
             loan: '84',
             currency: 'UGX',
-            active: !paid,
-            outstanding: paid ? '0' : '101000',
+            active: rescheduling || !paid,
+            outstanding: paid && !rescheduling ? '0' : '101000',
             schedule: [
               {
                 installment: '1',
-                due_on: '2026-12-28',
-                outstanding: paid ? '0' : '101000',
+                due_on: paid && rescheduling ? '2027-01-15' : '2026-12-28',
+                outstanding: paid && !rescheduling ? '0' : '101000',
               },
             ],
-            repaid: paid && !writingOff ? '101000' : '0',
+            repaid: paid && action === 'repay' ? '101000' : '0',
           },
         });
       if (url === `${path}/loans/${payment}/review`) {
@@ -97,16 +98,23 @@ for (const action of ['repay', 'writeoff', 'correct'] as const) {
           operation: action,
           link: loan,
           date: '2026-12-19',
-          amount: correcting ? '20000' : '101000',
-          ...(correcting
+          ...(!rescheduling ? { amount: correcting ? '20000' : '101000' } : {}),
+          ...(rescheduling
             ? {
-                payment: '4',
-                transaction: '91',
-                reason: 'Correct transfer amount',
+                installment_date: '2026-12-28',
+                new_due_date: '2027-01-15',
+                reason_code: '6',
+                reason: 'Verified delayed income',
               }
-            : writingOff
-              ? { reason: 'Approved loss assessment' }
-              : { payment: '3' }),
+            : correcting
+              ? {
+                  payment: '4',
+                  transaction: '91',
+                  reason: 'Correct transfer amount',
+                }
+              : writingOff
+                ? { reason: 'Approved loss assessment' }
+                : { payment: '3' }),
         });
         pending = true;
         return route.fulfill({
@@ -129,6 +137,9 @@ for (const action of ['repay', 'writeoff', 'correct'] as const) {
           can_repay: true,
           can_writeoff: writingOff,
           can_correct: correcting,
+          reschedule_reasons: rescheduling
+            ? [{ id: '6', name: 'Delayed income' }]
+            : [],
           commands: [
             {
               id: loan,
@@ -159,15 +170,24 @@ for (const action of ['repay', 'writeoff', 'correct'] as const) {
                       : {
                           hash,
                           date: '2026-12-19',
-                          amount: correcting ? '20000' : '101000',
+                          amount: rescheduling
+                            ? null
+                            : correcting
+                              ? '20000'
+                              : '101000',
+                          previous_due: rescheduling ? '2026-12-28' : null,
+                          new_due: rescheduling ? '2027-01-15' : null,
+                          reason_code: rescheduling ? '6' : null,
                           product: null,
                           payment: correcting ? '4' : writingOff ? null : '3',
                           transaction: correcting ? '91' : null,
-                          reason: correcting
-                            ? 'Correct transfer amount'
-                            : writingOff
-                              ? 'Approved loss assessment'
-                              : null,
+                          reason: rescheduling
+                            ? 'Verified delayed income'
+                            : correcting
+                              ? 'Correct transfer amount'
+                              : writingOff
+                                ? 'Approved loss assessment'
+                                : null,
                           borrower: null,
                           expected_disbursement: null,
                           interest_rate: null,
@@ -203,6 +223,24 @@ for (const action of ['repay', 'writeoff', 'correct'] as const) {
     await expect(
       page.getByRole('row', { name: '1 2026-12-28 101000' }),
     ).toBeVisible();
+    if (rescheduling) {
+      await page.getByLabel('Current due date').selectOption('2026-12-28');
+      await page.getByLabel('New due date').fill('2027-01-15');
+      await page.getByLabel('Request date').fill('2026-12-19');
+      await page.getByLabel('Rescheduling reason').selectOption('6');
+      await page.getByLabel('Reason details').fill('Verified delayed income');
+      await page
+        .getByRole('button', { name: 'Request loan reschedule' })
+        .click();
+      await expect(
+        page.getByText('Move instalment from 2026-12-28 to 2027-01-15'),
+      ).toBeVisible();
+      await page
+        .getByRole('button', { name: 'Approve loan reschedule request' })
+        .click();
+      await expect(page.getByText('Approved reschedule 90')).toBeVisible();
+      return;
+    }
     if (correcting) {
       await page.getByLabel('Original repayment receipt').fill('91');
       await page.getByLabel('Original repayment date').fill('2026-12-19');

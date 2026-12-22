@@ -166,3 +166,33 @@ test('repayment correction review binds the original transaction and loan', () =
     null,
   );
 });
+
+test('a lender reschedule postpones an instalment without changing its rate', () => {
+  const input: LoanInput = {
+    request_id: proposal.request_id,
+    link: proposal.link,
+    operation: 'reschedule',
+    date: '2026-12-21',
+    installment_date: '2026-12-28',
+    new_due_date: '2027-01-15',
+    reason_code: '6',
+    reason: 'Delayed earnings',
+  };
+  const body = lenderLoanPayload(input, '1', 'UGX', undefined, {
+    ...loan,
+    id: '2',
+  });
+  assert.equal(body['recalculateInterest'], false);
+  assert.equal(body['loanId'], '2');
+  assert.equal(body['adjustedDueDate'], '2027-01-15');
+  assert.equal(lenderLoanPath('reschedule', '2'), 'rescheduleloans');
+  assert.throws(() =>
+    lenderLoanPayload(
+      { ...input, new_due_date: input.installment_date! },
+      '1',
+      'UGX',
+      undefined,
+      { ...loan, id: '2' },
+    ),
+  );
+});

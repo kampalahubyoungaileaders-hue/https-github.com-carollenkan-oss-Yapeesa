@@ -1,3 +1,4 @@
+import { readRescheduleDraft } from '../apps/api/src/lender-loans.ts';
 import assert from 'node:assert/strict';
 import {
   loanHash,
@@ -189,16 +190,34 @@ export async function verifyNativeFinancialExceptions(
       assert(entry, 'Native reschedule reason did not read back');
       reason = entry.id;
     }
-    const reschedule = identity(
-      await post('rescheduleloans', {
-        ...options,
-        loanId: arrears,
-        rescheduleFromDate: day(due(original).dueDate),
-        adjustedDueDate: moved,
-        submittedOnDate: today,
-        rescheduleReasonId: reason,
-        recalculateInterest: false,
-      }),
+    const request = {
+      ...options,
+      loanId: arrears,
+      rescheduleFromDate: day(due(original).dueDate),
+      adjustedDueDate: moved,
+      submittedOnDate: today,
+      rescheduleReasonId: reason,
+      rescheduleReasonComment: 'Disposable later due date',
+      recalculateInterest: false,
+    };
+    const reschedule = identity(await post('rescheduleloans', request));
+    assert.equal(
+      await readRescheduleDraft(
+        (method, path) => operator.request(method, path),
+        reschedule,
+        request,
+        clientId,
+      ),
+      '1',
+    );
+    await assert.rejects(
+      readRescheduleDraft(
+        (method, path) => operator.request(method, path),
+        reschedule,
+        { ...request, adjustedDueDate: offsetDay(moved, 1) },
+        clientId,
+      ),
+      { code: 'LENDER_LOAN_REVIEW_CHANGED' },
     );
     assert.equal(
       day(due(await loan(arrears)).dueDate),

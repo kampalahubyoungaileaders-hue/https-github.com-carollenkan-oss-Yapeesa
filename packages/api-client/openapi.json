@@ -16011,6 +16011,7 @@
                     "can_repay",
                     "can_writeoff",
                     "can_correct",
+                    "reschedule_reasons",
                     "commands"
                   ],
                   "properties": {
@@ -16093,6 +16094,23 @@
                     "can_correct": {
                       "type": "boolean"
                     },
+                    "reschedule_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "name"],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,18}$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
                     "commands": {
                       "type": "array",
                       "items": {
@@ -16122,6 +16140,7 @@
                               "apply",
                               "approve",
                               "disburse",
+                              "reschedule",
                               "correct",
                               "repay",
                               "writeoff"
@@ -16166,6 +16185,9 @@
                               "amount",
                               "reason",
                               "transaction",
+                              "previous_due",
+                              "new_due",
+                              "reason_code",
                               "product",
                               "payment",
                               "borrower",
@@ -16193,6 +16215,18 @@
                                 "nullable": true
                               },
                               "transaction": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "previous_due": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "new_due": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "reason_code": {
                                 "type": "string",
                                 "nullable": true
                               },
@@ -16405,6 +16439,7 @@
                       "apply",
                       "approve",
                       "disburse",
+                      "reschedule",
                       "correct",
                       "repay",
                       "writeoff"
@@ -16427,6 +16462,18 @@
                     "pattern": "^[1-9][0-9]{0,18}$"
                   },
                   "transaction": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "installment_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "new_due_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "reason_code": {
                     "type": "string",
                     "pattern": "^[1-9][0-9]{0,18}$"
                   },

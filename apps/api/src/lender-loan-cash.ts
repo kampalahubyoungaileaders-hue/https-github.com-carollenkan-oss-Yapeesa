@@ -45,7 +45,7 @@ function minor(value: string, digits: number) {
   return BigInt(fineractMinor(value, digits));
 }
 
-function currentBusinessDay(timeZone: string) {
+export function currentBusinessDay(timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
