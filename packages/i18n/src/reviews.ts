@@ -37,7 +37,7 @@ export const reviews = {
   reviewsConfirmed: 'Original records confirmed',
   reviewsCorrection:
     'Correction required — awaiting an approved adjustment process',
-  reviewsProposeCashRefund: 'Refund this share purchase in cash',
+  reviewsProposeCashRefund: 'Refund this payment in cash',
   reviewsProposedReason: 'Reason for the proposed outcome',
   reviewsProposeSave: 'Save proposed outcome',
   reviewsLatest: 'Latest proposed outcome',
@@ -49,14 +49,14 @@ export const reviews = {
   reviewsDecision: 'Two-officer decision recorded',
   reviewsOriginalLocked: 'The original ledger remains locked.',
   reviewsRefundWaiting:
-    'Start a later meeting in this cycle to record the approved share refund.',
-  reviewsRefundTitle: 'Record approved share refund',
+    'Start a later meeting in this cycle to record the approved cash refund.',
+  reviewsRefundTitle: 'Record approved cash refund',
   reviewsRefundMeeting: 'Refund meeting',
   reviewsRefundAmount: 'Exact amount',
   reviewsRefundConfirm:
     'I confirm that the member received this exact amount in cash at this meeting.',
   reviewsRefundReason: 'Cash refund reference or note',
-  reviewsRefundRecorded: 'Share refund recorded',
+  reviewsRefundRecorded: 'Cash refund recorded',
   reviewsRefundRejected:
     'Refund not saved. Check the current meeting, approval, writer device and available group cash.',
   reviewsExport: 'Export review register',
