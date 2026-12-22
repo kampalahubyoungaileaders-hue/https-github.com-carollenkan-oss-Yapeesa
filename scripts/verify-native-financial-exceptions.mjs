@@ -226,14 +226,18 @@ export async function verifyNativeFinancialExceptions(
   }
 
   const corrected = await issue();
-  const paymentTypeId = identity(
-    await operator.request('POST', 'paymenttypes', {
-      name: 'Disposable transfer',
-      description: 'Noncash repayment correction fixture',
-      isCashPayment: false,
-      position: '1',
-    }),
-  );
+  const paymentTypeId = institution.transferPaymentType;
+  assert.match(paymentTypeId ?? '', /^[1-9]\d*$/);
+  const inspect = async (step, run) => {
+    try {
+      return await run();
+    } catch (error) {
+      throw new Error(
+        `Native repayment correction failed during ${step} (${error.code ?? error.name})`,
+        { cause: error },
+      );
+    }
+  };
   const repayment = identity(
     await post(`loans/${corrected}/transactions?command=repayment`, {
       ...options,
@@ -243,7 +247,9 @@ export async function verifyNativeFinancialExceptions(
     }),
   );
   const originalPath = `loans/${corrected}/transactions/${repayment}`;
-  const originalRepayment = await get(originalPath);
+  const originalRepayment = await inspect('original receipt read', () =>
+    get(originalPath),
+  );
   assert.equal(
     originalRepayment.paymentDetailData.paymentType.id,
     paymentTypeId,
@@ -256,10 +262,8 @@ export async function verifyNativeFinancialExceptions(
     paymentTypeId,
     note: `Repayment ${repayment}: Disposable repayment correction`,
   };
-  const submitted = await writeoffMaker.request(
-    'POST',
-    originalPath,
-    correction,
+  const submitted = await inspect('maker submission', () =>
+    writeoffMaker.request('POST', originalPath, correction),
   );
   assert.match(submitted.commandId ?? '', /^[1-9]\d*$/);
   assert.equal(
@@ -267,17 +271,21 @@ export async function verifyNativeFinancialExceptions(
     '76000',
   );
   assert.equal((await get(originalPath)).manuallyReversed, false);
-  const queue = await checker.request('GET', 'makercheckers?includeJson=true');
+  const queue = await inspect('review queue read', () =>
+    checker.request('GET', 'makercheckers?includeJson=true'),
+  );
   const item = queue.find((row) => row.id === submitted.commandId);
   assert.deepEqual(
     verifyLoanAudit('correct', item, loanHash(correction), 'unused', corrected),
     correction,
   );
   const replacement = identity(
-    await checker.request(
-      'POST',
-      `makercheckers/${submitted.commandId}?command=approve`,
-      {},
+    await inspect('independent approval', () =>
+      checker.request(
+        'POST',
+        `makercheckers/${submitted.commandId}?command=approve`,
+        {},
+      ),
     ),
   );
   assert.notEqual(replacement, repayment);
