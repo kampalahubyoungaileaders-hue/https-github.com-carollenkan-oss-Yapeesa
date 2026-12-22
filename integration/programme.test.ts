@@ -160,6 +160,37 @@ test('programme officers see scoped group aggregates, exact arrears and trends w
   for (const label of [admin, sec, treas, 'PROGRAMME', 'PROGRAMME_OTHER'])
     await login(label);
   await login(member, false);
+  const billing = '/api/admin/billing';
+  assert.equal((await call(member, 'GET', billing)).statusCode, 403);
+  const invoice = {
+    id: v7(),
+    organisation: org,
+    amount_minor: '9007199254740993',
+    description: 'Disposable pilot invoice',
+    due_on: today,
+  };
+  for (let attempt = 0; attempt < 2; attempt++)
+    assert.deepEqual(await ok(`${billing}/invoices`, invoice, admin), {
+      id: invoice.id,
+    });
+  const payment = `${billing}/invoices/${invoice.id}/payment`;
+  for (let attempt = 0; attempt < 2; attempt++)
+    assert.deepEqual(await ok(payment, { reference: invoice.id }, admin), {
+      id: invoice.id,
+    });
+  assert.notEqual(
+    (await call(admin, 'POST', payment, { reference: v7() })).statusCode,
+    200,
+  );
+  const billingRecords = await call(admin, 'GET', billing);
+  assert.equal(billingRecords.statusCode, 200, billingRecords.body);
+  assert.equal(billingRecords.headers['cache-control'], 'no-store');
+  const issued = billingRecords
+    .json()
+    .invoices.filter((row: { id: string }) => row.id === invoice.id);
+  assert.equal(issued.length, 1);
+  assert.equal(issued[0].amount_minor, invoice.amount_minor);
+  assert.equal(issued[0].payment_reference, invoice.id);
   const created = command('create', {
     name: 'Local acceptance programme',
     country_code: 'UG',
