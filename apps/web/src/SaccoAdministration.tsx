@@ -8,7 +8,7 @@ import {
   type AdminWorkspace,
   type SaccoSetup,
 } from '@yapesa/api-client';
-import { countryPack } from '@yapesa/country-packs';
+import { countrySettings } from '@yapesa/country-packs';
 import { saccoText as s } from '@yapesa/i18n';
 import './sacco.css';
 type Workspace = Awaited<ReturnType<typeof api.saccoAdministration>>;
@@ -155,12 +155,10 @@ export default function SaccoAdministration({
               disabled={frozen}
               onChange={(e) => {
                 const code = e.target.value.toUpperCase();
-                const pack = countryPack(code);
+                const settings = countrySettings(country, code, currency, zone);
                 setCountry(code);
-                if (pack) {
-                  setCurrency((current) => current || pack.currency);
-                  setZone((current) => current || pack.timeZone);
-                }
+                setCurrency(settings.currency);
+                setZone(settings.timeZone);
               }}
             />
           </label>

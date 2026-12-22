@@ -7,7 +7,7 @@ import {
   type AdminGroupInput,
   type AdminSettingsInput,
 } from '@yapesa/api-client';
-import { countryPack } from '@yapesa/country-packs';
+import { countrySettings } from '@yapesa/country-packs';
 import { t } from '@yapesa/i18n';
 import NewCycle from './NewCycle';
 import ProgrammeAdministration from './ProgrammeAdministration';
@@ -97,12 +97,17 @@ function ConfigurationForm({
               return;
             }
             const country = input.toUpperCase();
-            const pack = countryPack(country);
+            const settings = countrySettings(
+              value.country_code,
+              country,
+              value.currency,
+              value.time_zone,
+            );
             setValue({
               ...value,
               country_code: country,
-              currency: value.currency || pack?.currency || '',
-              time_zone: value.time_zone || pack?.timeZone || '',
+              currency: settings.currency,
+              time_zone: settings.timeZone,
             });
           }}
         />

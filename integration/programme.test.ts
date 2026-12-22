@@ -181,12 +181,15 @@ test('programme officers see scoped group aggregates, exact arrears and trends w
     })
   ).id;
   const regionalCurrencies = await db.query(
-    "select code, minor_digits from public.currency_reference where code in ('KES','RWF','TZS') order by code",
+    "select code, minor_digits from public.currency_reference where code in ('JPY','KES','KWD','RWF','TZS','XOF') order by code",
   );
   assert.deepEqual(regionalCurrencies.rows, [
+    { code: 'JPY', minor_digits: 0 },
     { code: 'KES', minor_digits: 2 },
+    { code: 'KWD', minor_digits: 3 },
     { code: 'RWF', minor_digits: 0 },
     { code: 'TZS', minor_digits: 2 },
+    { code: 'XOF', minor_digits: 0 },
   ]);
   const kes = (
     await post(

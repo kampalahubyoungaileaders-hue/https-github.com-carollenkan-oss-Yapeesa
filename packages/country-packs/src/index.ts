@@ -1,3 +1,5 @@
+import { countryDefaults } from './defaults.js';
+
 export const ug = {
   countryCode: 'UG',
   currency: 'UGX',
@@ -7,34 +9,31 @@ export const ug = {
 } as const;
 // An organisation chooses its pack; these values are never global defaults.
 
-const countryPacks = {
-  UG: ug,
-  KE: {
-    countryCode: 'KE',
-    currency: 'KES',
-    timeZone: 'Africa/Nairobi',
-    defaultLocale: 'en',
-    phoneCountryCallingCode: '+254',
-  },
-  TZ: {
-    countryCode: 'TZ',
-    currency: 'TZS',
-    timeZone: 'Africa/Dar_es_Salaam',
-    defaultLocale: 'sw',
-    phoneCountryCallingCode: '+255',
-  },
-  RW: {
-    countryCode: 'RW',
-    currency: 'RWF',
-    timeZone: 'Africa/Kigali',
-    defaultLocale: 'rw',
-    phoneCountryCallingCode: '+250',
-  },
-} as const;
-
 export function countryPack(code: string) {
   const normalized = code.toUpperCase();
-  return Object.hasOwn(countryPacks, normalized)
-    ? countryPacks[normalized as keyof typeof countryPacks]
-    : undefined;
+  if (!Object.hasOwn(countryDefaults, normalized)) return undefined;
+  const defaults = countryDefaults[normalized];
+  if (!defaults) return undefined;
+  const [currency, timeZone] = defaults;
+  return { countryCode: normalized, currency, timeZone };
+}
+
+export function countrySettings(
+  previousCode: string,
+  nextCode: string,
+  currency: string,
+  timeZone: string,
+) {
+  const previous = countryPack(previousCode);
+  const next = countryPack(nextCode);
+  return {
+    currency:
+      !currency || currency === previous?.currency
+        ? (next?.currency ?? '')
+        : currency,
+    timeZone:
+      !timeZone || timeZone === previous?.timeZone
+        ? (next?.timeZone ?? '')
+        : timeZone,
+  };
 }

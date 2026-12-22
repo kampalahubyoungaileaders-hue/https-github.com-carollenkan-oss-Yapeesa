@@ -7,7 +7,7 @@ import {
   type AdminProgrammeWorkspace,
   type AdminProgrammeInput,
 } from '@yapesa/api-client';
-import { countryPack } from '@yapesa/country-packs';
+import { countrySettings } from '@yapesa/country-packs';
 import { t } from '@yapesa/i18n';
 export default function ProgrammeAdministration({
   workspace,
@@ -20,6 +20,7 @@ export default function ProgrammeAdministration({
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [uncertain, setUncertain] = useState(false);
+  const [country, setCountry] = useState('');
   const [currency, setCurrency] = useState('');
   const [zone, setZone] = useState('');
   const pending = useRef<AdminProgrammeInput | null>(null),
@@ -141,11 +142,11 @@ export default function ProgrammeAdministration({
               maxLength={2}
               disabled={frozen}
               onChange={(event) => {
-                const pack = countryPack(event.target.value);
-                if (pack) {
-                  setCurrency((current) => current || pack.currency);
-                  setZone((current) => current || pack.timeZone);
-                }
+                const code = event.target.value;
+                const settings = countrySettings(country, code, currency, zone);
+                setCountry(code);
+                setCurrency(settings.currency);
+                setZone(settings.timeZone);
               }}
             />
           </div>
