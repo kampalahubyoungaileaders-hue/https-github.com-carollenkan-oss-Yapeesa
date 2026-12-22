@@ -16648,7 +16648,8 @@
                     "currency",
                     "active",
                     "outstanding",
-                    "repaid"
+                    "repaid",
+                    "schedule"
                   ],
                   "properties": {
                     "loan": {
@@ -16666,6 +16667,27 @@
                     },
                     "repaid": {
                       "type": "string"
+                    },
+                    "schedule": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["installment", "due_on", "outstanding"],
+                        "properties": {
+                          "installment": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,18}$"
+                          },
+                          "due_on": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "outstanding": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }

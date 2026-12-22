@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   lenderLoanPath,
   lenderLoanPayload,
+  lenderSchedule,
   loanHash,
   requireWriteoffBalance,
   verifyLoanAudit,
@@ -92,5 +93,33 @@ test('write-offs cannot include a payment method or an empty reason', () => {
         loan,
       ),
     { code: 'INVALID_LENDER_WRITEOFF_REASON' },
+  );
+});
+
+test('lender schedules preserve precise outstanding amounts and validate due dates', () => {
+  const installment = {
+    period: '1',
+    dueDate: ['2026', '12', '28'],
+    totalOutstandingForPeriod: '9007199254740993',
+  };
+  const snapshot = {
+    ...loan,
+    repaymentSchedule: { periods: [{ period: '0' }, installment] },
+  };
+  assert.deepEqual(lenderSchedule(snapshot, 'UGX'), [
+    { installment: '1', due_on: '2026-12-28', outstanding: '9007199254740993' },
+  ]);
+  assert.deepEqual(lenderSchedule(loan, 'UGX'), []);
+  assert.throws(() => lenderSchedule(snapshot, 'KES'));
+  assert.throws(() =>
+    lenderSchedule(
+      {
+        ...loan,
+        repaymentSchedule: {
+          periods: [{ ...installment, dueDate: ['2026', '2', '30'] }],
+        },
+      },
+      'UGX',
+    ),
   );
 });
