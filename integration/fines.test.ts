@@ -190,7 +190,7 @@ test('configured unpaid fines, absence corrections, permanent receipts, later co
     ).statusCode,
     400,
   );
-  const dates = [2, 1, 0].map((days) => {
+  const dates = [3, 2, 1, 0].map((days) => {
     const d = new Date();
     d.setUTCDate(d.getUTCDate() - days);
     return d.toISOString().slice(0, 10);
@@ -492,7 +492,7 @@ test('configured unpaid fines, absence corrections, permanent receipts, later co
     member_id: secretary,
     status: 'present',
   });
-  await save('pay', {
+  const formerMemberPayment = await save('pay', {
     meeting_id: third,
     target_id: carried.id,
     amount: '2000',
@@ -597,6 +597,89 @@ test('configured unpaid fines, absence corrections, permanent receipts, later co
     `/api/groups/${org}/shareout-preview`,
   );
   assert.equal(preview.json().fund, '13000');
+  const closedPayment = (await ws()).events.find(
+    (item: { id: string }) => item.id === formerMemberPayment.id,
+  );
+  const reviewPath = `/api/groups/${org}/reviews`;
+  const reviewWorkspace = await call('MEETING_SECRETARY', 'GET', reviewPath);
+  assert.equal(reviewWorkspace.statusCode, 200, reviewWorkspace.body);
+  assert(
+    reviewWorkspace
+      .json()
+      .closed_sources.some(
+        (source: { id: string }) => source.id === closedPayment.journal_id,
+      ),
+  );
+  async function review(
+    action: string,
+    extra: object,
+    label = 'MEETING_SECRETARY',
+  ) {
+    const response = await call(label, 'POST', reviewPath, {
+      request_id: v7(),
+      device_id: device,
+      action,
+      kind: null,
+      source_type: null,
+      source_id: null,
+      review_id: null,
+      proposal_id: null,
+      outcome: null,
+      reason: '',
+      ...extra,
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().id;
+  }
+  const reviewId = await review('open', {
+    kind: 'closed_record',
+    source_type: 'journal',
+    source_id: closedPayment.journal_id,
+    reason: 'Refund the duplicate fine collection',
+  });
+  const proposalId = await review('propose', {
+    review_id: reviewId,
+    outcome: 'cash_refund',
+    reason: 'Full refund to the member',
+  });
+  await review('approve', { review_id: reviewId, proposal_id: proposalId });
+  await review(
+    'approve',
+    { review_id: reviewId, proposal_id: proposalId, device_id: v7() },
+    'MEETING_TREASURER',
+  );
+  const fourth = (await meet('open', { date: dates[3] })).id;
+  const refundRequest = {
+    request_id: v7(),
+    review_id: reviewId,
+    source_id: fourth,
+    reason: 'Cash returned at the later meeting',
+  };
+  const refund = await review('refund_share', refundRequest);
+  assert.equal(await review('refund_share', refundRequest), refund);
+  const refunded = await ws();
+  assert.equal(
+    refunded.charges.find((item: { id: string }) => item.id === carried.id).due,
+    '2000',
+  );
+  const reversal = refunded.events.find(
+    (item: { id: string }) => item.id === refund,
+  );
+  assert.equal(reversal.cash, '-2000');
+  assert.equal(reversal.reverses, formerMemberPayment.id);
+  assert.equal(reversal.meeting_id, fourth);
+  const finalMeetings = (
+    await call('MEETING_SECRETARY', 'GET', meetingPath)
+  ).json().meetings;
+  assert.equal(
+    finalMeetings.find((item: { id: string }) => item.id === third)
+      .expected_cash,
+    '13100',
+  );
+  assert.equal(
+    finalMeetings.find((item: { id: string }) => item.id === fourth).cash_out,
+    '2000',
+  );
 });
 test.after(async () => {
   await app.close();
