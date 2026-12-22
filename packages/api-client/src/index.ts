@@ -686,6 +686,37 @@ export const api = {
     downloadPdf(
       `/api/groups/${encodeURIComponent(id)}/audit.pdf?${new URLSearchParams({ from, to, ...(reference ? { reference } : {}) })}`,
     ),
+  billing: () =>
+    request<{
+      organisations: {
+        id: string;
+        name: string;
+        currency: string;
+        minor_digits: number;
+      }[];
+      invoices: {
+        id: string;
+        organisation: string;
+        currency: string;
+        minor_digits: number;
+        amount_minor: string;
+        description: string;
+        due_on: string;
+        payment_reference: string | null;
+      }[];
+    }>('/api/admin/billing'),
+  issueInvoice: (invoice: {
+    id: string;
+    organisation: string;
+    amount_minor: string;
+    description: string;
+    due_on: string;
+  }) => request<{ id: string }>('/api/admin/billing/invoices', invoice),
+  settleInvoice: (id: string, reference: string) =>
+    request<{ id: string }>(
+      `/api/admin/billing/invoices/${encodeURIComponent(id)}/payment`,
+      { reference },
+    ),
   adminWorkspace: () => request<AdminWorkspace>('/api/admin/workspace'),
   programmes: () => request<ProgrammeList>('/api/programmes'),
   programmeReport: (id: string, asOf?: string) =>

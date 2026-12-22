@@ -11,6 +11,7 @@ import { countrySettings } from '@yapesa/country-packs';
 import { t } from '@yapesa/i18n';
 import NewCycle from './NewCycle';
 import ProgrammeAdministration from './ProgrammeAdministration';
+import PlatformBilling from './PlatformBilling';
 import SaccoAdministration from './SaccoAdministration';
 import StaffInvitations from './StaffInvitations';
 import AuthenticatorRecovery from './AuthenticatorRecovery';
@@ -382,6 +383,7 @@ export default function Administration({ onBack }: { onBack: () => void }) {
         <>
           <SaccoAdministration workspace={data} />
           <ProgrammeAdministration workspace={data} />
+          <PlatformBilling />
           <StaffInvitations workspace={data} onChanged={load} />
           <AuthenticatorRecovery />
           <div className="admin-grid">

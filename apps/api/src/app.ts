@@ -1709,6 +1709,94 @@ export function buildApp(config?: ApiConfig, webRoot?: string) {
         );
       },
     );
+    app.get('/api/admin/billing', async (request, reply) => {
+      const user = await administrator(request, reply);
+      reply.header('Cache-Control', 'no-store');
+      return configured().backend.rpc(
+        'platform_billing',
+        {},
+        user.tokens.access_token,
+      );
+    });
+    const invoiceId = { type: 'string', format: 'uuid' } as const;
+    app.post<{
+      Body: {
+        id: string;
+        organisation: string;
+        amount_minor: string;
+        description: string;
+        due_on: string;
+      };
+    }>(
+      '/api/admin/billing/invoices',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'id',
+              'organisation',
+              'amount_minor',
+              'description',
+              'due_on',
+            ],
+            properties: {
+              id: invoiceId,
+              organisation: invoiceId,
+              amount_minor: { type: 'string', pattern: '^[1-9][0-9]{0,18}$' },
+              description: { type: 'string', minLength: 1, maxLength: 400 },
+              due_on: { type: 'string', format: 'date' },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await administrator(request, reply);
+        const body = request.body;
+        const id = await configured().backend.rpc(
+          'platform_invoice_issue',
+          {
+            p_id: body.id,
+            p_org: body.organisation,
+            p_amount: body.amount_minor,
+            p_description: body.description,
+            p_due: body.due_on,
+          },
+          user.tokens.access_token,
+        );
+        return { id };
+      },
+    );
+    app.post<{ Params: { id: string }; Body: { reference: string } }>(
+      '/api/admin/billing/invoices/:id/payment',
+      {
+        schema: {
+          params: {
+            type: 'object',
+            required: ['id'],
+            properties: { id: invoiceId },
+          },
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['reference'],
+            properties: {
+              reference: { type: 'string', minLength: 1, maxLength: 150 },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await administrator(request, reply);
+        const id = await configured().backend.rpc(
+          'platform_invoice_settle',
+          { p_id: request.params.id, p_reference: request.body.reference },
+          user.tokens.access_token,
+        );
+        return { id };
+      },
+    );
     interface Command {
       request_id: string;
       device_id: string;
