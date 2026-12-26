@@ -72,10 +72,23 @@ export async function verifyNativeFinancialExceptions(
   await operator.request('PUT', `roles/${role}/permissions`, {
     permissions: { WRITEOFF_LOAN: true, ADJUST_LOAN: true, READ_LOAN: true },
   });
-  const writeoffMaker = await createActor(
-    { username: 'yp_writeoff_maker', password: localStaffPassword() },
-    [role],
+  const makerCredentials = {
+    username: 'yp_writeoff_maker',
+    password: localStaffPassword(),
+  };
+  const writeoffMaker = await createActor(makerCredentials, [role]);
+  const makerIdentity = await writeoffMaker.request(
+    'POST',
+    'authentication',
+    makerCredentials,
   );
+  assert.equal(makerIdentity.authenticated, true);
+  assert(
+    makerIdentity.permissions.includes('ADJUST_LOAN'),
+    'Disposable maker did not receive the configured native loan adjustment permission',
+  );
+  assert(!makerIdentity.permissions.includes('ADJUST_LOAN_CHECKER'));
+  assert(!makerIdentity.permissions.includes('ALL_FUNCTIONS'));
   const post = async (path, data, beforeApproval, actor = operator) => {
     try {
       const submitted = await actor.request('POST', path, data);
