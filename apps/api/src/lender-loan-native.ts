@@ -8,6 +8,7 @@ export const loanActions = {
   apply: { permission: 'CREATE_LOAN', audit: 'CREATE' },
   approve: { permission: 'APPROVE_LOAN', audit: 'APPROVE' },
   disburse: { permission: 'DISBURSE_LOAN', audit: 'DISBURSE' },
+  reschedule: { permission: 'CREATE_RESCHEDULELOAN', audit: 'CREATE' },
   correct: { permission: 'ADJUST_LOAN', audit: 'ADJUST' },
   repay: { permission: 'REPAYMENT_LOAN', audit: 'REPAYMENT' },
   writeoff: { permission: 'WRITEOFF_LOAN', audit: 'WRITEOFF' },
@@ -24,6 +25,9 @@ export type LoanInput = {
   disbursement_date?: string;
   reason?: string;
   transaction?: string;
+  installment_date?: string;
+  new_due_date?: string;
+  reason_code?: string;
 };
 type Request = Fineract['request'];
 export function lenderRecords(value: unknown) {
@@ -154,6 +158,40 @@ export function lenderLoanPayload(
   product?: Record<string, unknown>,
   loan?: Record<string, unknown>,
 ) {
+  if (input.operation === 'reschedule') {
+    const reason = input.reason?.trim();
+    if (
+      !loan ||
+      !reason ||
+      reason.length > 200 ||
+      input.amount ||
+      input.product ||
+      input.payment ||
+      input.transaction ||
+      input.disbursement_date ||
+      !input.installment_date ||
+      !input.new_due_date ||
+      !input.reason_code
+    )
+      throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
+    return saccoPayload(
+      saccoOperations.find((item) => item.id === 'loan.reschedule.request')!,
+      {
+        loanId: loan['id'],
+        submittedOnDate: input.date,
+        rescheduleFromDate: input.installment_date,
+        adjustedDueDate: input.new_due_date,
+        rescheduleReasonId: input.reason_code,
+        rescheduleReasonComment: reason,
+      },
+    );
+  }
+  if (
+    input.installment_date !== undefined ||
+    input.new_due_date !== undefined ||
+    input.reason_code !== undefined
+  )
+    throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
   if (input.operation === 'correct') {
     const reason = input.reason?.trim();
     if (
@@ -285,6 +323,7 @@ export function lenderLoanPath(
   transaction?: string,
 ) {
   if (operation === 'apply') return 'loans';
+  if (operation === 'reschedule') return 'rescheduleloans';
   const id = nativeLoanId(loan);
   if (operation === 'correct')
     return `loans/${id}/transactions/${nativeLoanId(transaction)}`;
@@ -337,6 +376,7 @@ export function requireLoanStage(
     disburse: 'waitingForDisbursal',
     repay: 'active',
     correct: 'active',
+    reschedule: 'active',
     writeoff: 'active',
   }[operation];
   if (status[stage] !== true)

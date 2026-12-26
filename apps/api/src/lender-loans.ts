@@ -31,8 +31,10 @@ import {
 import {
   canHandleLenderCash,
   confirmLoanCash,
+  currentBusinessDay,
   prepareLoanCash,
 } from './lender-loan-cash.js';
+import { verifyReschedule } from './sacco-loan-reschedule.js';
 import { errorSchema } from './schema.js';
 
 const string = { type: 'string' } as const;
@@ -204,6 +206,53 @@ async function checkCorrection(
   return proposal;
 }
 
+async function requireReschedulePolicy(read: Request, permission: string) {
+  const config = object(await read('GET', 'configurations'));
+  if (
+    !lenderRecords(config['globalConfiguration']).some(
+      (item) => item['name'] === 'maker-checker' && item['enabled'] === true,
+    ) ||
+    lenderRecords(await read('GET', 'permissions?makerCheckerable=true')).some(
+      (item) => item['code'] === permission && item['selected'] !== false,
+    )
+  )
+    throw new ApiError(409, 'FINERACT_APPROVAL_CONTROLS_REQUIRED');
+}
+
+export async function readRescheduleDraft(
+  read: Request,
+  id: string,
+  body: Row,
+  client: string,
+) {
+  const draft = object(await read('GET', `rescheduleloans/${id}`));
+  const variations = lenderRecords(draft['loanTermVariationsData']);
+  const variation = variations[0];
+  if (
+    draft['id'] !== id ||
+    draft['loanId'] !== body['loanId'] ||
+    draft['clientId'] !== client ||
+    draft['recalculateInterest'] !== false ||
+    object(draft['statusEnum'])['pendingApproval'] !== true ||
+    transactionDate({ date: draft['rescheduleFromDate'] }) !==
+      body['rescheduleFromDate'] ||
+    transactionDate({ date: object(draft['timeline'])['submittedOnDate'] }) !==
+      body['submittedOnDate'] ||
+    object(draft['rescheduleReasonCodeValue'])['id'] !==
+      body['rescheduleReasonId'] ||
+    draft['rescheduleReasonComment'] !== body['rescheduleReasonComment'] ||
+    variations.length !== 1 ||
+    !variation ||
+    object(variation['termType'])['id'] !== '4' ||
+    transactionDate({ date: variation['termVariationApplicableFrom'] }) !==
+      body['rescheduleFromDate'] ||
+    transactionDate({ date: variation['dateValue'] }) !==
+      body['adjustedDueDate']
+  )
+    throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+  return nativeLoanId(draft['rescheduleFromInstallment']);
+}
+
 export function registerLenderLoans(
   app: FastifyInstance,
   config: ApiConfig | undefined,
@@ -309,6 +358,7 @@ export function registerLenderLoans(
             can_repay: bool,
             can_writeoff: bool,
             can_correct: bool,
+            reschedule_reasons: { type: 'array', items: option },
             commands: {
               type: 'array',
               items: shape({
@@ -330,6 +380,9 @@ export function registerLenderLoans(
                       amount: nullable,
                       reason: nullable,
                       transaction: nullable,
+                      previous_due: nullable,
+                      new_due: nullable,
+                      reason_code: nullable,
                       product: nullable,
                       payment: nullable,
                       borrower: nullable,
@@ -366,18 +419,34 @@ export function registerLenderLoans(
       const commands = lenderRecords(view['commands']);
       const canReview = (row: Row) =>
         row['can_review'] === true &&
-        staff.permissions.includes(
-          `${loanActions[operationOf(row)].permission}_CHECKER`,
-        );
-      const [products, payments, queue] = await Promise.all([
+        (operationOf(row) === 'reschedule'
+          ? staff.permissions.includes('READ_RESCHEDULELOAN') &&
+            staff.permissions.some((permission) =>
+              ['APPROVE_RESCHEDULELOAN', 'REJECT_RESCHEDULELOAN'].includes(
+                permission,
+              ),
+            )
+          : staff.permissions.includes(
+              `${loanActions[operationOf(row)].permission}_CHECKER`,
+            ));
+      const [products, payments, queue, reasons] = await Promise.all([
         canApply ? read('GET', 'loanproducts').then(lenderRecords) : [],
         paymentMethods(read, staff.permissions).then((methods) =>
           methods.filter(
             (method) => !method.cash || canHandleLenderCash(staff.permissions),
           ),
         ),
-        commands.some(canReview)
+        commands.some(
+          (row) => operationOf(row) !== 'reschedule' && canReview(row),
+        )
           ? read('GET', 'makercheckers?includeJson=true').then(lenderRecords)
+          : [],
+        manager &&
+        staff.permissions.includes('CREATE_RESCHEDULELOAN') &&
+        staff.permissions.includes('READ_RESCHEDULELOAN')
+          ? read('GET', 'rescheduleloans/template').then((template) =>
+              options(object(template)['rescheduleReasons'] ?? []),
+            )
           : [],
       ]);
       return {
@@ -403,6 +472,7 @@ export function registerLenderLoans(
           manager &&
           staff.permissions.includes('REPAYMENT_LOAN') &&
           !!payments.length,
+        reschedule_reasons: reasons,
         can_correct:
           manager &&
           staff.permissions.includes('ADJUST_LOAN') &&
@@ -418,15 +488,17 @@ export function registerLenderLoans(
             (entry) => entry['id'] === row['application'],
           );
           const matched =
-            item && (kind === 'apply' || parent)
-              ? verifyLoanAudit(
-                  kind,
-                  item,
-                  hash,
-                  String(row['id']),
-                  parent ? nativeLoanId(parent['resource_id']) : undefined,
-                )
-              : null;
+            kind === 'reschedule' && canReview(row)
+              ? object(row['rescheduling'])
+              : item && (kind === 'apply' || parent)
+                ? verifyLoanAudit(
+                    kind,
+                    item,
+                    hash,
+                    String(row['id']),
+                    parent ? nativeLoanId(parent['resource_id']) : undefined,
+                  )
+                : null;
           const writeoff =
             matched && kind === 'writeoff' ? writeoffDetails(matched) : null;
           const correction =
@@ -442,6 +514,7 @@ export function registerLenderLoans(
                       disburse: 'actualDisbursementDate',
                       repay: 'transactionDate',
                       correct: 'transactionDate',
+                      reschedule: 'submittedOnDate',
                       writeoff: 'transactionDate',
                     }[kind]
                   ],
@@ -450,7 +523,22 @@ export function registerLenderLoans(
                     matched['principal'] ??
                     matched['transactionAmount'] ??
                     null,
-                  reason: writeoff?.reason ?? correction?.reason ?? null,
+                  reason:
+                    writeoff?.reason ??
+                    correction?.reason ??
+                    (kind === 'reschedule'
+                      ? matched['rescheduleReasonComment']
+                      : null),
+                  previous_due:
+                    kind === 'reschedule'
+                      ? matched['rescheduleFromDate']
+                      : null,
+                  new_due:
+                    kind === 'reschedule' ? matched['adjustedDueDate'] : null,
+                  reason_code:
+                    kind === 'reschedule'
+                      ? matched['rescheduleReasonId']
+                      : null,
                   transaction: correction?.transaction ?? null,
                   product: matched['productId'] ?? null,
                   payment: matched['paymentTypeId'] ?? null,
@@ -536,6 +624,9 @@ export function registerLenderLoans(
             product: nativeRef,
             payment: nativeRef,
             transaction: nativeRef,
+            installment_date: date,
+            new_due_date: date,
+            reason_code: nativeRef,
             disbursement_date: date,
             reason: { ...string, minLength: 1, maxLength: 200 },
           },
@@ -565,7 +656,10 @@ export function registerLenderLoans(
       );
       if (prior['status'] !== 'missing') return prior;
 
-      const target = kind === 'apply' ? null : await account(input.link);
+      const target =
+        kind === 'apply'
+          ? null
+          : await account(input.link, kind === 'reschedule');
       const client = target?.client ?? (await borrower(input.link));
       const product =
         kind === 'apply' && input.product
@@ -611,7 +705,23 @@ export function registerLenderLoans(
           ? await prepareLoanCash(read, staff, kind, body, target.data)
           : null;
       if (cash && kind === 'disburse') body['transactionAmount'] = cash.amount;
-      await requireLoanChecker(read, kind);
+      if (kind === 'reschedule' && target) {
+        if (
+          !staff.permissions.includes('READ_RESCHEDULELOAN') ||
+          input.date !== currentBusinessDay(staff.timeZone)
+        )
+          throw new ApiError(409, 'LENDER_RESCHEDULE_DATE_REQUIRED');
+        await requireReschedulePolicy(read, permission);
+        await verifyReschedule(
+          (path) => read('GET', path),
+          staff.office,
+          'loan.reschedule.request',
+          body,
+          null,
+        );
+      } else {
+        await requireLoanChecker(read, kind);
+      }
       const hash = loanHash(body);
       const claim = object(
         await workflow(
@@ -621,7 +731,7 @@ export function registerLenderLoans(
           kind,
           hash,
           intent,
-          cash?.drawer ?? null,
+          kind === 'reschedule' ? body : (cash?.drawer ?? null),
         ),
       );
       if (claim['status'] !== 'claimed') return claim;
@@ -636,8 +746,22 @@ export function registerLenderLoans(
           );
           if (target) {
             try {
-              const after = (await account(input.link)).data;
+              const after = (await account(input.link, kind === 'reschedule'))
+                .data;
               requireLoanStage(kind, after);
+              if (kind === 'reschedule') {
+                await readRescheduleDraft(
+                  read,
+                  nativeLoanId(object(result)['resourceId']),
+                  body,
+                  client,
+                );
+                if (
+                  loanHash(lenderSchedule(after, staff.currency)) !==
+                  loanHash(lenderSchedule(target.data, staff.currency))
+                )
+                  throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+              }
               if (kind === 'correct')
                 await checkCorrection(
                   read,
@@ -665,7 +789,11 @@ export function registerLenderLoans(
           const result = object(raw);
           if (kind === 'apply' && result['resourceId'] != null)
             throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
-          return { command_id: nativeLoanId(result['commandId']) };
+          return {
+            command_id: nativeLoanId(
+              result[kind === 'reschedule' ? 'resourceId' : 'commandId'],
+            ),
+          };
         },
       );
       const saved = await persistDispatch(outcome, (status, result) =>
@@ -712,6 +840,112 @@ export function registerLenderLoans(
       const entry = object(await workflow('read', id));
       const kind = operationOf(entry);
       const { decision, hash } = request.body;
+      if (kind === 'reschedule') {
+        const permission =
+          decision === 'approve'
+            ? 'APPROVE_RESCHEDULELOAN'
+            : 'REJECT_RESCHEDULELOAN';
+        if (
+          entry['can_review'] !== true ||
+          !staff.permissions.includes(permission) ||
+          !staff.permissions.includes('READ_RESCHEDULELOAN')
+        )
+          throw new ApiError(403, 'PERMISSION_DENIED');
+        const body = object(entry['rescheduling']);
+        if (hash !== entry['fingerprint'] || hash !== loanHash(body))
+          throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+        const application = textField(entry, 'application');
+        const target = await account(application, true);
+        const draft = nativeLoanId(entry['command']);
+        const installment = await readRescheduleDraft(
+          read,
+          draft,
+          body,
+          target.client,
+        );
+        if (body['loanId'] !== target.loan)
+          throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+        if (decision === 'approve')
+          await verifyReschedule(
+            (path) => read('GET', path),
+            staff.office,
+            'loan.reschedule.request',
+            body,
+            null,
+          );
+        await requireReschedulePolicy(read, permission);
+        const claim = object(await workflow(decision, id, null, null, hash));
+        if (claim['status'] !== 'claimed') return claim;
+        const outcome = await captureDispatch(
+          async () => {
+            await read(
+              'POST',
+              `rescheduleloans/${draft}?command=${decision}`,
+              {
+                [decision === 'approve' ? 'approvedOnDate' : 'rejectedOnDate']:
+                  currentBusinessDay(staff.timeZone),
+                dateFormat: 'yyyy-MM-dd',
+                locale: 'en',
+              },
+              loanHash(['lender-loan-review', id, decision]),
+            );
+            try {
+              const after = object(
+                await read('GET', `rescheduleloans/${draft}`),
+              );
+              if (
+                after['id'] !== draft ||
+                after['loanId'] !== target.loan ||
+                object(after['statusEnum'])[
+                  decision === 'approve' ? 'approved' : 'rejected'
+                ] !== true
+              )
+                throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
+              if (decision === 'approve') {
+                const { data } = await account(application, true);
+                const moved = lenderSchedule(data, staff.currency).find(
+                  (row) => row.installment === installment,
+                );
+                const precision = loanCurrency(data, staff.currency);
+                if (
+                  moved?.due_on !== body['adjustedDueDate'] ||
+                  fineractMinor(
+                    summaryAmount(data, 'totalOutstanding'),
+                    precision,
+                  ) !==
+                    fineractMinor(
+                      summaryAmount(target.data, 'totalOutstanding'),
+                      precision,
+                    )
+                )
+                  throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
+              }
+            } catch {
+              throw new ApiError(503, 'FINERACT_OUTCOME_UNCERTAIN');
+            }
+            return draft;
+          },
+          (resource) => ({ resource_id: nativeLoanId(resource) }),
+        );
+        const saved = await persistDispatch(outcome, (status, result) =>
+          workflow(
+            status === 'succeeded'
+              ? decision === 'approve'
+                ? 'posted'
+                : 'declined'
+              : status === 'rejected'
+                ? 'check_failed'
+                : 'check_uncertain',
+            id,
+            null,
+            null,
+            hash,
+            result['resource_id'] ?? null,
+          ),
+        );
+        if (outcome.status === 'rejected') throw outcome.error;
+        return saved;
+      }
       if (
         entry['can_review'] !== true ||
         !staff.permissions.includes(`${loanActions[kind].permission}_CHECKER`)
