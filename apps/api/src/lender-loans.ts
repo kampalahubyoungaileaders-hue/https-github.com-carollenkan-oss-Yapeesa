@@ -13,6 +13,7 @@ import {
   lenderLoanPath,
   lenderLoanPayload,
   lenderRecords,
+  lenderSchedule,
   loanActions,
   loanCurrency,
   loanExternalId,
@@ -107,8 +108,15 @@ async function readScopedLoan(
   loan: string,
   client: string,
   currency: string,
+  includeSchedule = false,
 ) {
-  const data = object(await read('GET', `loans/${nativeLoanId(loan)}`));
+  const path = `loans/${nativeLoanId(loan)}`;
+  const data = object(
+    await read(
+      'GET',
+      includeSchedule ? `${path}?associations=repaymentSchedule` : path,
+    ),
+  );
   if (
     data['id'] !== loan ||
     data['clientId'] !== client ||
@@ -183,7 +191,7 @@ export function registerLenderLoans(
       );
       return id;
     }
-    async function account(application: string) {
+    async function account(application: string, includeSchedule = false) {
       const row = object(await workflow('read', application));
       if (row['operation'] !== 'apply' || row['status'] !== 'posted')
         throw new ApiError(409, 'LENDER_LOAN_STATE_CHANGED');
@@ -197,6 +205,7 @@ export function registerLenderLoans(
           loan,
           client,
           staff.currency,
+          includeSchedule,
         ),
         client,
       };
@@ -410,6 +419,14 @@ export function registerLenderLoans(
             active: bool,
             outstanding: string,
             repaid: string,
+            schedule: {
+              type: 'array',
+              items: shape({
+                installment: nativeRef,
+                due_on: date,
+                outstanding: string,
+              }),
+            },
           }),
           ...errors,
         },
@@ -417,13 +434,14 @@ export function registerLenderLoans(
     },
     async (request, reply) => {
       const { staff, account } = await scope(request, reply, request.params.id);
-      const { loan, data } = await account(request.params.application);
+      const { loan, data } = await account(request.params.application, true);
       return {
         loan,
         currency: staff.currency,
         active: object(data['status'])['active'] === true,
         outstanding: summaryAmount(data, 'totalOutstanding'),
         repaid: summaryAmount(data, 'totalRepayment'),
+        schedule: lenderSchedule(data, staff.currency),
       };
     },
   );

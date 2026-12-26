@@ -9886,6 +9886,12 @@ export interface paths {
               active: boolean;
               outstanding: string;
               repaid: string;
+              schedule: {
+                installment: string;
+                /** Format: date */
+                due_on: string;
+                outstanding: string;
+              }[];
             };
           };
         };

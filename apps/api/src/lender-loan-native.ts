@@ -72,6 +72,42 @@ export function loanCurrency(row: Record<string, unknown>, currency: string) {
   return digits;
 }
 
+export function lenderSchedule(
+  loan: Record<string, unknown>,
+  currency: string,
+) {
+  const schedule = loan['repaymentSchedule'];
+  if (schedule == null) return [];
+  const digits = loanCurrency(loan, currency);
+  const seen = new Set<string>();
+  return lenderRecords(object(schedule)['periods']).flatMap((row) => {
+    if (row['period'] == null || row['period'] === '0') return [];
+    const installment = nativeLoanId(row['period']);
+    const parts = row['dueDate'];
+    if (
+      seen.has(installment) ||
+      !Array.isArray(parts) ||
+      parts.length !== 3 ||
+      !parts.every((part) => typeof part === 'string' && /^\d{1,4}$/.test(part))
+    )
+      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+    const due = parts
+      .map((part, index) => part.padStart(index === 0 ? 4 : 2, '0'))
+      .join('-');
+    const parsed = new Date(`${due}T00:00:00Z`);
+    const outstanding = textField(row, 'totalOutstandingForPeriod');
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(due) ||
+      !Number.isFinite(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== due ||
+      BigInt(fineractMinor(outstanding, digits)) < 0n
+    )
+      throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+    seen.add(installment);
+    return [{ installment, due_on: due, outstanding }];
+  });
+}
+
 function positiveAmount(value: string, digits: number) {
   if (
     !/^(?:0|[1-9]\d{0,18})(?:\.\d{1,6})?$/.test(value) ||
