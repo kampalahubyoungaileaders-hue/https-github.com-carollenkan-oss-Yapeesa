@@ -16,15 +16,25 @@ correction is required. Both are append-only decisions; neither changes money.
 The original discrepancy flag remains as historical evidence, with the separate
 review decision linked beside it.
 
-Closed-meeting/completed-share-out review requests preserve the original closing
-or distribution snapshot. The Reviews tab also lists eligible closed share
-purchases and fine payments by journal. After two current officers explicitly approve a cash refund
-for that journal, the secretary can record the exact cash refund on the registered
-writer device in a later open meeting of the same cycle. Use this action after
-handing the cash to the member. It reduces the receiving meeting’s cash and the
-member’s shares, links to the original purchase and preserves the original
-closing receipt. The group’s Social Fund reserve is excluded from available
-cash. Other closed-record adjustments require a separate worked policy.
+Closed-meeting and completed-share-out reviews preserve the original snapshot.
+The Reviews tab lists eligible share purchases, fine payments, and Social Fund
+contributions by journal. Two current officers can approve a full cash refund.
+The secretary confirms the exact cash returned on the registered writer device
+in a later open meeting of the same active cycle.
+
+- A share refund debits share capital. A fine refund debits fine income and
+  reopens the unpaid portion of the original charge. Both consume unrestricted
+  cash after setting aside the Social Fund reserve.
+- A Social Fund contribution refund reduces the restricted fund and requires
+  sufficient fund and meeting cash, an active contributor, and an approver from
+  the destination meeting's configured Social Fund roles. If the rule requires
+  separate approval, that officer must differ from the recorder. The current
+  meeting's own contribution requirement remains in force.
+
+The refund links to the original posting and retains the old closing receipt.
+Each original payment can be refunded once. Grants, loan movements, and
+finalized share-outs have different obligations and remain subject to separate
+approved adjustment policies.
 
 Actor-bound UUIDv7 commands replay permanently. Clients cannot insert or edit
 review tables directly. The review executor has no journal-write privileges. The separate refund command requires the recorder role and the approved journal.
