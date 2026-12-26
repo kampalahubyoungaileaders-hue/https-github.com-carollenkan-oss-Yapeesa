@@ -81,8 +81,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm infra:up
-      - run: pnpm exec supabase stop && pnpm local:test-stack && pnpm local:provision
+      - run: node scripts/infra.mjs up-fineract
+      - run: pnpm local:test-stack && pnpm local:provision
       - name: Verify automatic SACCO and lender setup with Yapesa binding replay
         run: node --env-file=.env --import tsx scripts/verify-pilot-lender-setup.mjs
         env:

@@ -8,6 +8,7 @@ export const loanActions = {
   apply: { permission: 'CREATE_LOAN', audit: 'CREATE' },
   approve: { permission: 'APPROVE_LOAN', audit: 'APPROVE' },
   disburse: { permission: 'DISBURSE_LOAN', audit: 'DISBURSE' },
+  correct: { permission: 'ADJUST_LOAN', audit: 'ADJUST' },
   repay: { permission: 'REPAYMENT_LOAN', audit: 'REPAYMENT' },
   writeoff: { permission: 'WRITEOFF_LOAN', audit: 'WRITEOFF' },
 } as const;
@@ -22,6 +23,7 @@ export type LoanInput = {
   payment?: string;
   disbursement_date?: string;
   reason?: string;
+  transaction?: string;
 };
 type Request = Fineract['request'];
 export function lenderRecords(value: unknown) {
@@ -152,6 +154,33 @@ export function lenderLoanPayload(
   product?: Record<string, unknown>,
   loan?: Record<string, unknown>,
 ) {
+  if (input.operation === 'correct') {
+    const reason = input.reason?.trim();
+    if (
+      !loan ||
+      !input.amount ||
+      !input.payment ||
+      !input.transaction ||
+      input.product ||
+      input.disbursement_date ||
+      !reason ||
+      reason.length > 200 ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason)
+    )
+      throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
+    positiveAmount(input.amount, loanCurrency(loan, currency));
+    return saccoPayload(
+      saccoOperations.find((item) => item.id === 'loan.repay')!,
+      {
+        transactionDate: input.date,
+        transactionAmount: input.amount,
+        paymentTypeId: input.payment,
+        note: `Repayment ${nativeLoanId(input.transaction)}: ${reason}`,
+      },
+    );
+  }
+  if (input.transaction !== undefined)
+    throw new ApiError(400, 'INVALID_LENDER_LOAN_INPUT');
   const operation = saccoOperations.find(
     (item) => item.id === `loan.${input.operation}`,
   )!;
@@ -243,9 +272,22 @@ export function lenderLoanPayload(
   });
 }
 
-export function lenderLoanPath(operation: LoanAction, loan?: string) {
+export function correctionDetails(body: Record<string, unknown>) {
+  const note = /^Repayment ([1-9]\d{0,18}): (.+)$/u.exec(
+    String(body['note'] ?? ''),
+  );
+  return note ? { transaction: note[1]!, reason: note[2]! } : null;
+}
+
+export function lenderLoanPath(
+  operation: LoanAction,
+  loan?: string,
+  transaction?: string,
+) {
   if (operation === 'apply') return 'loans';
   const id = nativeLoanId(loan);
+  if (operation === 'correct')
+    return `loans/${id}/transactions/${nativeLoanId(transaction)}`;
   if (operation === 'repay' || operation === 'writeoff')
     return `loans/${id}/transactions?command=${operation === 'repay' ? 'repayment' : 'writeoff'}`;
   return `loans/${id}?command=${operation}`;
@@ -269,6 +311,13 @@ export function verifyLoanAudit(
   if (loanHash(body) !== digest) return null;
   if (operation === 'apply')
     return body['externalId'] === loanExternalId(application) ? body : null;
+  if (operation === 'correct')
+    return loan &&
+      row['loanId'] === loan &&
+      row['resourceId'] != null &&
+      correctionDetails(body)?.transaction === row['resourceId']
+      ? body
+      : null;
   const target =
     row['loanId'] ??
     (['repay', 'writeoff'].includes(operation) ? null : row['resourceId']);
@@ -287,6 +336,7 @@ export function requireLoanStage(
     approve: 'pendingApproval',
     disburse: 'waitingForDisbursal',
     repay: 'active',
+    correct: 'active',
     writeoff: 'active',
   }[operation];
   if (status[stage] !== true)

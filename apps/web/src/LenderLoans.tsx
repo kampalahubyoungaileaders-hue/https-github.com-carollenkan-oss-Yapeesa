@@ -14,6 +14,7 @@ const actionLabel: Record<Operation, string> = {
   approve: 'Loan approval',
   disburse: 'Disbursement',
   repay: 'Repayment',
+  correct: 'Repayment correction',
   writeoff: 'Write-off',
 };
 const frequency: Record<string, string> = {
@@ -35,6 +36,8 @@ function errorMessage(error: unknown) {
   if (error instanceof ClientError) {
     if (error.code === 'FINERACT_APPROVAL_CONTROLS_REQUIRED')
       return 'Independent approval must be enabled for this operation in Fineract.';
+    if (error.code === 'LENDER_REPAYMENT_CORRECTION_UNAVAILABLE')
+      return 'Use an unreversed noncash repayment on this loan, with its original date and payment method and a different valid amount.';
     if (error.code === 'LENDER_PAYMENT_METHOD_REQUIRED')
       return 'Select a configured payment method.';
     if (error.code === 'LENDER_CASH_CURRENT_DAY_REQUIRED')
@@ -162,6 +165,14 @@ export default function LenderLoans({ org }: { org: string }) {
       void send({
         ...input,
         amount: balance.outstanding,
+        reason: get('reason'),
+      });
+    } else if (operation === 'correct') {
+      void send({
+        ...input,
+        transaction: get('transaction'),
+        payment: get('payment'),
+        amount: get('amount'),
         reason: get('reason'),
       });
     } else if (operation === 'approve') {
@@ -410,6 +421,53 @@ export default function LenderLoans({ org }: { org: string }) {
               </fieldset>
             </form>
           )}
+          {view?.can_correct && balance?.active && !account?.blocked && (
+            <form
+              key={`${application}/correction`}
+              onSubmit={(event) => submit(event, 'correct')}
+            >
+              <fieldset disabled={busy}>
+                <legend>Correct a noncash repayment</legend>
+                <label>
+                  Original repayment receipt
+                  <input
+                    name="transaction"
+                    inputMode="numeric"
+                    pattern="[1-9][0-9]{0,18}"
+                    required
+                  />
+                </label>
+                <label>
+                  Original repayment date
+                  <input name="date" type="date" required />
+                </label>
+                <label>
+                  Original payment method
+                  <select name="payment" required defaultValue="">
+                    <option value="">Select payment method</option>
+                    {view.payments
+                      .filter(({ cash }) => !cash)
+                      .map((payment) => (
+                        <option key={payment.id} value={payment.id}>
+                          {payment.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Corrected amount ({balance.currency})
+                  <input name="amount" inputMode="decimal" required />
+                </label>
+                <label>
+                  Reason for correction
+                  <input name="reason" maxLength={200} required />
+                </label>
+                <button type="submit" className="button secondary">
+                  Request repayment correction
+                </button>
+              </fieldset>
+            </form>
+          )}
           {canWriteoff && balance && (
             <form
               key={application}
@@ -459,6 +517,9 @@ export default function LenderLoans({ org }: { org: string }) {
                 {row.operation === 'repay' && row.resource_id && (
                   <p>Repayment receipt {row.resource_id}</p>
                 )}
+                {row.operation === 'correct' && row.resource_id && (
+                  <p>Corrected repayment receipt {row.resource_id}</p>
+                )}
                 {row.operation === 'writeoff' && row.resource_id && (
                   <p>Write-off receipt {row.resource_id}</p>
                 )}
@@ -469,6 +530,9 @@ export default function LenderLoans({ org }: { org: string }) {
                       {detail.amount && ` · ${view.currency} ${detail.amount}`}
                       {detail.borrower && ` · Borrower ${detail.borrower}`}
                     </p>
+                    {detail.transaction && (
+                      <p>Original repayment receipt {detail.transaction}</p>
+                    )}
                     {detail.reason && <p>Reason {detail.reason}</p>}
                     {detail.product && (
                       <p>

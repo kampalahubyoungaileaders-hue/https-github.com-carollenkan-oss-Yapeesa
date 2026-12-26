@@ -91,13 +91,16 @@
         "APPROVE_LOAN",
         "DISBURSE_LOAN",
         "WRITEOFF_LOAN",
+        "ADJUST_LOAN",
+        "READ_PAYMENTTYPE",
         "CREATE_CLIENT_CHECKER",
         "ACTIVATE_CLIENT_CHECKER",
         "CREATE_LOAN_CHECKER",
         "APPROVE_LOAN_CHECKER",
         "DISBURSE_LOAN_CHECKER",
         "REPAYMENT_LOAN_CHECKER",
-        "WRITEOFF_LOAN_CHECKER"
+        "WRITEOFF_LOAN_CHECKER",
+        "ADJUST_LOAN_CHECKER"
       ]
     }
   ],
@@ -108,6 +111,7 @@
     "APPROVE_LOAN",
     "DISBURSE_LOAN",
     "REPAYMENT_LOAN",
-    "WRITEOFF_LOAN"
+    "WRITEOFF_LOAN",
+    "ADJUST_LOAN"
   ]
 }

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {
+  loanHash,
+  verifyLoanAudit,
+} from '../apps/api/src/lender-loan-native.ts';
 import { fineractMinor } from '../apps/api/src/fineract.ts';
 import {
   nativeReportPath,
@@ -61,17 +65,30 @@ export async function verifyNativeFinancialExceptions(
   );
   const role = identity(
     await operator.request('POST', 'roles', {
-      name: 'Disposable write-off maker',
-      description: 'Write-off maker with no approval privileges',
+      name: 'Disposable adjustment and write-off maker',
+      description: 'Loan exception maker with no approval privileges',
     }),
   );
   await operator.request('PUT', `roles/${role}/permissions`, {
-    permissions: { WRITEOFF_LOAN: true, READ_LOAN: true },
+    permissions: { WRITEOFF_LOAN: true, ADJUST_LOAN: true, READ_LOAN: true },
   });
-  const writeoffMaker = await createActor(
-    { username: 'yp_writeoff_maker', password: localStaffPassword() },
-    [role],
+  const makerCredentials = {
+    username: 'yp_writeoff_maker',
+    password: localStaffPassword(),
+  };
+  const writeoffMaker = await createActor(makerCredentials, [role]);
+  const makerIdentity = await writeoffMaker.request(
+    'POST',
+    'authentication',
+    makerCredentials,
   );
+  assert.equal(makerIdentity.authenticated, true);
+  assert(
+    makerIdentity.permissions.includes('ADJUST_LOAN'),
+    'Disposable maker did not receive the configured native loan adjustment permission',
+  );
+  assert(!makerIdentity.permissions.includes('ADJUST_LOAN_CHECKER'));
+  assert(!makerIdentity.permissions.includes('ALL_FUNCTIONS'));
   const post = async (path, data, beforeApproval, actor = operator) => {
     try {
       const submitted = await actor.request('POST', path, data);
@@ -222,23 +239,73 @@ export async function verifyNativeFinancialExceptions(
   }
 
   const corrected = await issue();
+  const paymentTypeId = institution.transferPaymentType;
+  assert.match(paymentTypeId ?? '', /^[1-9]\d*$/);
+  const inspect = async (step, run) => {
+    try {
+      return await run();
+    } catch (error) {
+      throw new Error(
+        `Native repayment correction failed during ${step} (${error.code ?? error.name})`,
+        { cause: error },
+      );
+    }
+  };
   const repayment = identity(
     await post(`loans/${corrected}/transactions?command=repayment`, {
       ...options,
       transactionDate: today,
       transactionAmount: '25000',
+      paymentTypeId,
     }),
   );
+  const originalPath = `loans/${corrected}/transactions/${repayment}`;
+  const originalRepayment = await inspect('original receipt read', () =>
+    get(originalPath),
+  );
+  assert.equal(
+    originalRepayment.paymentDetailData.paymentType.id,
+    paymentTypeId,
+  );
+  assert.equal(day(originalRepayment.date), today);
+  const correction = {
+    ...options,
+    transactionDate: today,
+    transactionAmount: '20000',
+    paymentTypeId,
+    note: `Repayment ${repayment}: Disposable repayment correction`,
+  };
+  const submitted = await inspect('maker submission', () =>
+    writeoffMaker.request('POST', originalPath, correction),
+  );
+  assert.match(submitted.commandId ?? '', /^[1-9]\d*$/);
   assert.equal(
     minor((await loan(corrected)).summary.totalOutstanding),
     '76000',
   );
-  await post(`loans/${corrected}/transactions/${repayment}`, {
-    ...options,
-    transactionDate: today,
-    transactionAmount: '20000',
-    note: 'Disposable repayment correction',
-  });
+  assert.equal((await get(originalPath)).manuallyReversed, false);
+  const queue = await inspect('review queue read', () =>
+    checker.request('GET', 'makercheckers?includeJson=true'),
+  );
+  const item = queue.find((row) => row.id === submitted.commandId);
+  assert.deepEqual(
+    verifyLoanAudit('correct', item, loanHash(correction), 'unused', corrected),
+    correction,
+  );
+  const replacement = identity(
+    await inspect('independent approval', () =>
+      checker.request(
+        'POST',
+        `makercheckers/${submitted.commandId}?command=approve`,
+        {},
+      ),
+    ),
+  );
+  assert.notEqual(replacement, repayment);
+  assert.equal((await get(originalPath)).manuallyReversed, true);
+  const updated = await get(`loans/${corrected}/transactions/${replacement}`);
+  assert.equal(updated.paymentDetailData.paymentType.id, paymentTypeId);
+  assert.equal(day(updated.date), today);
   const correctedLoan = await loan(corrected);
   assert.equal(minor(correctedLoan.summary.totalOutstanding), '81000');
   assert.equal(minor(correctedLoan.summary.totalRepayment), '20000');

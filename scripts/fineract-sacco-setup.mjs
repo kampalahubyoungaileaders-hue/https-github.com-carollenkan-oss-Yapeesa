@@ -303,6 +303,19 @@ export async function installSaccoSetup(native, plan, step) {
   );
   if (cash?.isCashPayment !== true)
     throw new Error('Native SACCO cash payment type differs');
+  const transferType = {
+    name: 'Yapesa SACCO transfer',
+    isCashPayment: false,
+    position: '2',
+  };
+  const transfer = await ensure(
+    'paymenttypes',
+    (row) => row.name === transferType.name,
+    transferType,
+    false,
+  );
+  if (transfer?.isCashPayment !== false)
+    throw new Error('Native SACCO transfer payment type differs');
   step('SACCO cash and KYC adapters');
   await installLenderAdapters(native);
   step('SACCO accounting and arrears reports');
@@ -311,5 +324,6 @@ export async function installSaccoSetup(native, plan, step) {
     ...template,
     products: { ...template.products, savings: savings.id, shares: shares.id },
     cashPaymentType: cash.id,
+    transferPaymentType: transfer.id,
   };
 }

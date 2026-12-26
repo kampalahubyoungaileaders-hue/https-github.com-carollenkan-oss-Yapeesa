@@ -16010,6 +16010,7 @@
                     "can_disburse_cash",
                     "can_repay",
                     "can_writeoff",
+                    "can_correct",
                     "commands"
                   ],
                   "properties": {
@@ -16089,6 +16090,9 @@
                     "can_writeoff": {
                       "type": "boolean"
                     },
+                    "can_correct": {
+                      "type": "boolean"
+                    },
                     "commands": {
                       "type": "array",
                       "items": {
@@ -16118,6 +16122,7 @@
                               "apply",
                               "approve",
                               "disburse",
+                              "correct",
                               "repay",
                               "writeoff"
                             ]
@@ -16160,6 +16165,7 @@
                               "date",
                               "amount",
                               "reason",
+                              "transaction",
                               "product",
                               "payment",
                               "borrower",
@@ -16183,6 +16189,10 @@
                                 "nullable": true
                               },
                               "reason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "transaction": {
                                 "type": "string",
                                 "nullable": true
                               },
@@ -16395,6 +16405,7 @@
                       "apply",
                       "approve",
                       "disburse",
+                      "correct",
                       "repay",
                       "writeoff"
                     ]
@@ -16412,6 +16423,10 @@
                     "pattern": "^[1-9][0-9]{0,18}$"
                   },
                   "payment": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$"
+                  },
+                  "transaction": {
                     "type": "string",
                     "pattern": "^[1-9][0-9]{0,18}$"
                   },
