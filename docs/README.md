@@ -1,6 +1,7 @@
 # Yapesa documentation
 
-Start with [product scope and acceptance](SYSTEM_ACCEPTANCE.md),
+Start with the [institution pilot guide](INSTITUTION_PILOT.md),
+[product scope and acceptance](SYSTEM_ACCEPTANCE.md),
 [test commands and evidence](VERIFICATION.md) and the
 [internal pilot rehearsal](INTERNAL_PILOT.md). The [build brief](BUILD_BRIEF.md)
 records agreed scope. [Open questions](OPEN_QUESTIONS.md) and

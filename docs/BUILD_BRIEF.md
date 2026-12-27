@@ -447,7 +447,10 @@ and gaps. Hosting requirements apply separately to a deployment with real record
 
 ## Hosting stages and open questions
 
-Hosting costs nothing until real records arrive. These figures are estimates for planning, at UGX 3,700 to the dollar; check current prices before committing.
+The figures below are the original planning estimates at UGX 3,700 to the
+dollar. Check current prices and actual usage before committing. See the
+[hosting reference](HOSTING.md) for the AWS pilot configuration and
+[institution pilot guide](INSTITUTION_PILOT.md) for release evidence.
 
 | Stage                          | What runs where                                                                                                                                                       | Monthly cost               |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |

@@ -680,6 +680,75 @@ test('configured unpaid fines, absence corrections, permanent receipts, later co
     finalMeetings.find((item: { id: string }) => item.id === fourth).cash_out,
     '2000',
   );
+  const socialOriginal = contribution.json().id;
+  const socialJournal = (
+    await db.query('select journal_id from public.social_txn where id=$1', [
+      socialOriginal,
+    ])
+  ).rows[0].journal_id;
+  const visible = await call('MEETING_SECRETARY', 'GET', reviewPath);
+  assert.equal(visible.statusCode, 200, visible.body);
+  assert(
+    visible
+      .json()
+      .closed_sources.some(
+        (source: { id: string }) => source.id === socialJournal,
+      ),
+  );
+  const socialReview = await review('open', {
+    kind: 'closed_record',
+    source_type: 'journal',
+    source_id: socialJournal,
+    reason: 'Refund a duplicate Social Fund contribution',
+  });
+  const socialProposal = await review('propose', {
+    review_id: socialReview,
+    outcome: 'cash_refund',
+    reason: 'Return the restricted contribution',
+  });
+  await review('approve', {
+    review_id: socialReview,
+    proposal_id: socialProposal,
+  });
+  await review(
+    'approve',
+    {
+      review_id: socialReview,
+      proposal_id: socialProposal,
+      device_id: v7(),
+    },
+    'MEETING_TREASURER',
+  );
+  const socialRefund = await review('refund_share', {
+    review_id: socialReview,
+    source_id: fourth,
+    reason: 'Cash returned to the contributor',
+  });
+  const socialRows = await db.query(
+    'select meeting_id,reverses,cash::text from public.social_txn where id=$1',
+    [socialRefund],
+  );
+  assert.deepEqual(socialRows.rows, [
+    { meeting_id: fourth, reverses: socialOriginal, cash: '-100' },
+  ]);
+  const fund = await db.query(
+    'select private.social_balance($1)::text balance, private.social_contributed($1,$2,$3)::text contributed',
+    [org, fourth, secretary],
+  );
+  assert.deepEqual(fund.rows, [{ balance: '0', contributed: '0' }]);
+  const afterSocialRefund = await call('MEETING_SECRETARY', 'GET', meetingPath);
+  assert.equal(
+    afterSocialRefund
+      .json()
+      .meetings.find((row: { id: string }) => row.id === third).expected_cash,
+    '13100',
+  );
+  assert.equal(
+    afterSocialRefund
+      .json()
+      .meetings.find((row: { id: string }) => row.id === fourth).cash_out,
+    '2100',
+  );
 });
 test.after(async () => {
   await app.close();
