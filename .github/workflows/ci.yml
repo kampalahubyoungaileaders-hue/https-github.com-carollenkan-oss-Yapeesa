@@ -38,7 +38,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm infra:up
+      - run: node scripts/infra.mjs up-fineract
+      - name: Start and provision disposable Supabase once
+        run: pnpm local:test-stack && pnpm local:provision
       - name: Verify pinned Fineract runtime
         run: docker compose --env-file .env -f infra/fineract/docker-compose.yml exec -T fineract java -version 2>&1 | tee /tmp/java-version.txt && grep -E 'version "21\.' /tmp/java-version.txt
       - name: Verify named tenant provisioning, lender template and isolation
@@ -53,8 +55,6 @@ jobs:
         run: node --env-file=.env scripts/verify-fineract-staff.mjs
         env:
           FINERACT_LOCAL_IDENTITY_PROOF: '1'
-      - name: Prepare disposable verified identities for SACCO acceptance
-        run: pnpm exec supabase stop && pnpm local:test-stack && pnpm local:provision
       - name: Verify native SACCO cash workflow through Yapesa
         run: node --env-file=.env --import tsx scripts/verify-sacco-engine.mjs
         env:
