@@ -1,7 +1,7 @@
 # Web product status
 
 The full-system checklist is in [SYSTEM_ACCEPTANCE.md](SYSTEM_ACCEPTANCE.md).
-Groups completion below does not mean the SACCO and Lenders modules are complete.
+Current institution test scope is in the [pilot guide](INSTITUTION_PILOT.md).
 
 Implemented and verified in development: group administration, shares and corrections, Social fund,
 fines, scheduled loans, meetings with two-officer closing, final share-out and
@@ -34,13 +34,15 @@ The web app exposes staff identity and role management, native maker/checker and
 Yapesa approval queues, member-linked self-service, teller operations, accounting
 reports, and import and transaction reconciliation. Local automatic setup
 creates named SACCOs and lenders. The Lenders workspace has borrower enrolment
-and activation, loan applications and repayments, and office collections.
+and activation, loan applications and repayments, write-offs, read-only repayment schedules,
+and office collections.
 
 Engine tests verify financial exception behaviour. Staff-facing repayment
 corrections, full teller reversal coverage and new-account member enrolment remain
 open. Validate each institution's products and financial controls independently.
 See [current acceptance scope](SYSTEM_ACCEPTANCE.md).
 
-Native Android compilation and offline operation remain open. Closed Groups
-financial records have a review path that preserves original evidence. Posting
-corrections requires an approved accounting policy.
+Android pilot APK builds run in CI. Native device acceptance and planned offline
+operation remain open. Groups can post approved refunds of closed share purchases,
+fine payments and Social Fund contributions to a later meeting. The original
+close is preserved. Other adjustments require an agreed accounting policy.
