@@ -21,11 +21,26 @@ through Secrets Manager. The server uses this project credential only after
 verifying the individual lender staff session. Keep it separate from the
 publishable key used for ordinary requests.
 
-## Existing development deployment
+### Check the running release
 
-The web UI and API run as one Node service, with financial data persisted in the
-dedicated Supabase project. Render configuration is managed through the service
-settings, not a Blueprint.
+Before an institution session, identify the image digest on the running ECS
+task and match it to an ECR tag, source revision and applied database
+migrations. Publishing an image to ECR does not replace an ECS task. The last
+pilot infrastructure review found the task running revision
+`21db03c84f9a792febb15f400a306e715018ba58`, an earlier release than the schedule
+and refund changes on main. Recheck the digest after every deployment.
+
+Check `/health` and `/api/session` and verify signed-out institution endpoints
+deny access. Then exercise the selected journey with fictional records under
+separate staff identities. Use native ledger and drawer evidence for hosted
+SACCO and lender acceptance. The public health check does not exercise
+Fineract. See the [institution pilot guide](INSTITUTION_PILOT.md).
+
+## Earlier Render development configuration
+
+The earlier Render setup ran the web UI and API as one Node service backed by
+Supabase. These settings are retained as a development reference. Use the
+running AWS release evidence when planning an institution session.
 
 - Runtime: Node 24.22.1, pnpm 11.25.0.
 - Build: `bash scripts/build-hosted.sh`.

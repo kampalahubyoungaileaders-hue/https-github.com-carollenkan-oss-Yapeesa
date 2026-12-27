@@ -14,6 +14,7 @@ collections, accounting, and independently reviewed financial operations.
 - **Shared platform** provides role-based access, administration, local
   institution provisioning, individual staff identities, audit and import checks.
 
+For an institution evaluation, start with the [pilot guide](docs/INSTITUTION_PILOT.md).
 Use the [documentation index](docs/README.md) to find the product and operator guides.
 Use [system acceptance](docs/SYSTEM_ACCEPTANCE.md) for verified scope and open
 work, [verification](docs/VERIFICATION.md) for test commands and evidence, and

@@ -2,7 +2,9 @@
 
 Use a disposable stack, fictional member and borrower details, and explicit
 product terms. Give each tester a verified identity with the minimum role needed.
-Keep the setup operator separate from day-to-day staff.
+Keep the setup operator separate from day-to-day staff. Review the
+[institution pilot guide](INSTITUTION_PILOT.md) before inviting an external
+tester. Confirm the exact running build and database revision.
 
 | Exercise                                                                                   | Expected result                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
