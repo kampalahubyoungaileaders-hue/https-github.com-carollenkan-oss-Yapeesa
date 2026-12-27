@@ -327,6 +327,29 @@ export default function LenderLoans({ org }: { org: string }) {
               {balance.currency} {balance.repaid}
             </p>
           )}
+          {!!balance?.schedule?.length && (
+            <details>
+              <summary>Repayment schedule</summary>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Instalment</th>
+                    <th>Due date</th>
+                    <th>Outstanding ({balance.currency})</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {balance.schedule.map((row) => (
+                    <tr key={row.installment}>
+                      <td>{row.installment}</td>
+                      <td>{row.due_on}</td>
+                      <td>{row.outstanding}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
           {account?.blocked && (
             <p>
               Another action for this loan is awaiting confirmation or review.

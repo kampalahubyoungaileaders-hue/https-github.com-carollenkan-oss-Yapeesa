@@ -52,6 +52,13 @@ for (const action of ['repay', 'writeoff'] as const) {
             currency: 'UGX',
             active: !paid,
             outstanding: paid ? '0' : '101000',
+            schedule: [
+              {
+                installment: '1',
+                due_on: '2026-12-28',
+                outstanding: paid ? '0' : '101000',
+              },
+            ],
             repaid: paid && !writingOff ? '101000' : '0',
           },
         });
@@ -177,6 +184,10 @@ for (const action of ['repay', 'writeoff'] as const) {
     await page.getByLabel('Loan account', { exact: true }).selectOption(loan);
     await expect(
       page.getByText('Outstanding UGX 101000 · Repaid UGX 0'),
+    ).toBeVisible();
+    await page.getByText('Repayment schedule', { exact: true }).click();
+    await expect(
+      page.getByRole('row', { name: '1 2026-12-28 101000' }),
     ).toBeVisible();
     if (writingOff) {
       await page.getByLabel('Write-off date').fill('2026-12-19');
