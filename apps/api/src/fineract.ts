@@ -184,6 +184,37 @@ export class Fineract {
                     /^error\.msg\.[a-zA-Z0-9_.-]{1,120}$/.test(code)
                   )
                     diagnostic = code;
+                  if (
+                    code === 'error.msg.data.integrity.issue' &&
+                    Array.isArray(result['errors'])
+                  ) {
+                    // Keep the actionable PostgreSQL identifier and discard raw
+                    // messages, SQL, values and native error arguments.
+                    for (const item of result['errors']) {
+                      if (
+                        !item ||
+                        typeof item !== 'object' ||
+                        Array.isArray(item)
+                      )
+                        continue;
+                      const message = item['developerMessage'];
+                      if (typeof message !== 'string') continue;
+                      const constraint =
+                        /violates (?:unique|foreign key|check|exclusion) constraint "([a-zA-Z_][a-zA-Z_0-9]{0,62})"/.exec(
+                          message,
+                        );
+                      const column =
+                        /null value in column "([a-zA-Z_][a-zA-Z_0-9]{0,62})"[^\n]{0,160}violates not-null constraint/.exec(
+                          message,
+                        );
+                      if (constraint || column) {
+                        diagnostic = constraint
+                          ? `${code} (constraint ${constraint[1]})`
+                          : `${code} (required column ${column?.[1]})`;
+                        break;
+                      }
+                    }
+                  }
                 }
                 if (
                   result &&
