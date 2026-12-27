@@ -80,3 +80,35 @@ from testers.
 During the session record the tester's role, task, expected and actual result,
 receipt reference, and whether the issue prevents the institution's daily work.
 Use those findings to order the post-pilot work.
+
+## Hosted group posting and access check
+
+On the isolated HTTPS rehearsal deployment, prepare two empty groups whose
+names start with `Rehearsal `, containing only fictional records. Use three
+distinct, verified staff accounts with TOTP. The recorder is the secretary in
+the first group, the reviewer belongs to the same group without permission to
+record shares, and the outsider belongs only to the second group. Keep all
+three accounts outside platform administration. Set up an active cycle and
+member in the first group. Use its registered writer device if one is set.
+
+In a private local JSON file outside version control, enter the rehearsal
+`origin`, `groupId`, `otherGroupId`, `memberId`, `deviceId`, the planned
+meeting `date` in ISO format, and a UUIDv7 `requestId`. Add `recorder`,
+`reviewer`, and `outsider` objects, each with its fictional account's
+`phone`, `pin`, `factorId`, and `totpSecret`. Protect the permissions on
+the file and use the same request reference if the rehearsal is interrupted.
+Never upload the fixture file with test evidence.
+
+```sh
+YAPESA_SYNTHETIC_REHEARSAL=1 \
+YAPESA_REHEARSAL_ORIGIN=https://your-rehearsal-host.example \
+node --import tsx scripts/verify-hosted-group-rehearsal.mjs /private/rehearsal.json
+```
+
+The check requires the hosted group names and roles to match, verifies that
+anonymous and cross-group reads are denied, verifies that the reviewer cannot
+post, and submits one synthetic share purchase as the recorder. It repeats the
+same request and requires one matching receipt and journal reference in the
+reviewer's signed-in readback. Record the printed result beside the deployed
+image digest and schema revision. The remaining meeting-close, Fineract and
+recovery exercises each require separate evidence.
