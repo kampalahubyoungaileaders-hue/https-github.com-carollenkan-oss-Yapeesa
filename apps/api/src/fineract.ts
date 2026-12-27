@@ -167,10 +167,24 @@ export class Fineract {
                 return;
               }
               let fields: string[] = [];
+              let diagnostic: string | undefined;
               try {
                 const result = fineractJson(
                   Buffer.concat(chunks).toString('utf8'),
                 );
+                if (
+                  this.localTest &&
+                  result &&
+                  typeof result === 'object' &&
+                  !Array.isArray(result)
+                ) {
+                  const code = result['userMessageGlobalisationCode'];
+                  if (
+                    typeof code === 'string' &&
+                    /^error\.msg\.[a-zA-Z0-9_.-]{1,120}$/.test(code)
+                  )
+                    diagnostic = code;
+                }
                 if (
                   result &&
                   typeof result === 'object' &&
@@ -192,29 +206,32 @@ export class Fineract {
                 /* Never expose raw upstream error bodies. */
               }
 
-              reject(
-                new ApiError(
-                  status === 401
-                    ? 401
-                    : status === 403
-                      ? 403
-                      : status >= 500
-                        ? 503
-                        : status === 409
-                          ? 409
-                          : 422,
-                  status === 401
-                    ? 'FINERACT_CREDENTIALS_REJECTED'
-                    : status === 403
-                      ? 'FINERACT_PERMISSION_DENIED'
+              const error = new ApiError(
+                status === 401
+                  ? 401
+                  : status === 403
+                    ? 403
+                    : status >= 500
+                      ? 503
                       : status === 409
-                        ? 'FINERACT_CONFLICT'
-                        : status >= 500
-                          ? 'FINERACT_UNAVAILABLE'
-                          : 'FINERACT_REQUEST_REJECTED',
-                  fields,
-                ),
+                        ? 409
+                        : 422,
+                status === 401
+                  ? 'FINERACT_CREDENTIALS_REJECTED'
+                  : status === 403
+                    ? 'FINERACT_PERMISSION_DENIED'
+                    : status === 409
+                      ? 'FINERACT_CONFLICT'
+                      : status >= 500
+                        ? 'FINERACT_UNAVAILABLE'
+                        : 'FINERACT_REQUEST_REJECTED',
+                fields,
               );
+              if (diagnostic)
+                Object.defineProperty(error, 'cause', {
+                  value: new Error(diagnostic),
+                });
+              reject(error);
               return;
             }
             try {
