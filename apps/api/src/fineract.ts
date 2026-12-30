@@ -207,10 +207,24 @@ export class Fineract {
                         /null value in column "([a-zA-Z_][a-zA-Z_0-9]{0,62})"[^\n]{0,160}violates not-null constraint/.exec(
                           message,
                         );
-                      if (constraint || column) {
-                        diagnostic = constraint
-                          ? `${code} (constraint ${constraint[1]})`
-                          : `${code} (required column ${column?.[1]})`;
+                      const association =
+                        /not-null property references a null or transient value\s*:\s*((?:org\.apache\.fineract\.)[a-zA-Z0-9_.$]{1,160})/.exec(
+                          message,
+                        );
+                      const sqlState = /\bSQLState\s*:\s*([0-9A-Z]{5})\b/.exec(
+                        message,
+                      );
+                      const detail = constraint
+                        ? `constraint ${constraint[1]}`
+                        : column
+                          ? `required column ${column[1]}`
+                          : association
+                            ? `required association ${association[1]}`
+                            : sqlState
+                              ? `SQLSTATE ${sqlState[1]}`
+                              : undefined;
+                      if (detail) {
+                        diagnostic = `${code} (${detail})`;
                         break;
                       }
                     }
