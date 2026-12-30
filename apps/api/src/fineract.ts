@@ -216,7 +216,7 @@ export class Fineract {
                         message,
                       );
                       const knownFailure =
-                        /\b(EclipseLink-[0-9]{1,6}|TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result|No EntityManager with actual transaction|A new object was found through a relationship|The primary key read from the row|Missing descriptor|entity provided must be managed|is not a known Entity type|Parameter value.*did not match expected type)\b/i.exec(
+                        /\b(EclipseLink-[0-9]{1,6}|TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result|No EntityManager with actual transaction|A new object was found through a relationship|The primary key read from the row|Missing descriptor|entity provided must be managed|is not a known Entity type|did not match expected type)\b/i.exec(
                           message,
                         );
                       const detail = constraint
@@ -227,9 +227,7 @@ export class Fineract {
                             ? `required association ${association[1]}`
                             : sqlState
                               ? `SQLSTATE ${sqlState[1]}`
-                              : knownFailure?.[0].startsWith('Parameter value')
-                                ? 'parameter type mismatch'
-                                : knownFailure?.[0];
+                              : knownFailure?.[0];
                       if (detail) {
                         diagnostic = `${code} (${detail})`;
                         break;
