@@ -9588,6 +9588,10 @@ export interface paths {
               can_repay: boolean;
               can_writeoff: boolean;
               can_correct: boolean;
+              reschedule_reasons: {
+                id: string;
+                name: string;
+              }[];
               commands: {
                 /** Format: uuid */
                 id: string;
@@ -9596,6 +9600,7 @@ export interface paths {
                   | 'apply'
                   | 'approve'
                   | 'disburse'
+                  | 'reschedule'
                   | 'correct'
                   | 'repay'
                   | 'writeoff';
@@ -9615,6 +9620,9 @@ export interface paths {
                   amount: string | null;
                   reason: string | null;
                   transaction: string | null;
+                  previous_due: string | null;
+                  new_due: string | null;
+                  reason_code: string | null;
                   product: string | null;
                   payment: string | null;
                   borrower: string | null;
@@ -9741,6 +9749,7 @@ export interface paths {
               | 'apply'
               | 'approve'
               | 'disburse'
+              | 'reschedule'
               | 'correct'
               | 'repay'
               | 'writeoff';
@@ -9750,6 +9759,11 @@ export interface paths {
             product?: string;
             payment?: string;
             transaction?: string;
+            /** Format: date */
+            installment_date?: string;
+            /** Format: date */
+            new_due_date?: string;
+            reason_code?: string;
             /** Format: date */
             disbursement_date?: string;
             reason?: string;

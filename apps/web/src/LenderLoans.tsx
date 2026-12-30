@@ -15,6 +15,7 @@ const actionLabel: Record<Operation, string> = {
   disburse: 'Disbursement',
   repay: 'Repayment',
   correct: 'Repayment correction',
+  reschedule: 'Loan reschedule',
   writeoff: 'Write-off',
 };
 const frequency: Record<string, string> = {
@@ -36,6 +37,8 @@ function errorMessage(error: unknown) {
   if (error instanceof ClientError) {
     if (error.code === 'FINERACT_APPROVAL_CONTROLS_REQUIRED')
       return 'Independent approval must be enabled for this operation in Fineract.';
+    if (error.code === 'LENDER_RESCHEDULE_DATE_REQUIRED')
+      return 'Use the current institution date and verify access to native rescheduling.';
     if (error.code === 'LENDER_REPAYMENT_CORRECTION_UNAVAILABLE')
       return 'Use an unreversed noncash repayment on this loan, with its original date and payment method and a different valid amount.';
     if (error.code === 'LENDER_PAYMENT_METHOD_REQUIRED')
@@ -165,6 +168,14 @@ export default function LenderLoans({ org }: { org: string }) {
       void send({
         ...input,
         amount: balance.outstanding,
+        reason: get('reason'),
+      });
+    } else if (operation === 'reschedule') {
+      void send({
+        ...input,
+        installment_date: get('installment_date'),
+        new_due_date: get('new_due_date'),
+        reason_code: get('reason_code'),
         reason: get('reason'),
       });
     } else if (operation === 'correct') {
@@ -421,6 +432,63 @@ export default function LenderLoans({ org }: { org: string }) {
               </fieldset>
             </form>
           )}
+          {!!view?.reschedule_reasons?.length &&
+            balance?.active &&
+            !account?.blocked &&
+            balance.schedule?.some((item) =>
+              /[1-9]/.test(item.outstanding.split(/[eE]/)[0] ?? ''),
+            ) && (
+              <form
+                key={`${application}/reschedule`}
+                onSubmit={(event) => submit(event, 'reschedule')}
+              >
+                <fieldset disabled={busy}>
+                  <legend>Move an unpaid instalment</legend>
+                  <label>
+                    Current due date
+                    <select name="installment_date" required defaultValue="">
+                      <option value="">Select an unpaid instalment</option>
+                      {balance.schedule
+                        .filter((item) =>
+                          /[1-9]/.test(item.outstanding.split(/[eE]/)[0] ?? ''),
+                        )
+                        .map((item) => (
+                          <option key={item.installment} value={item.due_on}>
+                            {item.due_on} · {balance.currency}{' '}
+                            {item.outstanding} outstanding
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    New due date
+                    <input name="new_due_date" type="date" required />
+                  </label>
+                  <label>
+                    Request date
+                    <input name="date" type="date" required />
+                  </label>
+                  <label>
+                    Rescheduling reason
+                    <select name="reason_code" required defaultValue="">
+                      <option value="">Select a reason</option>
+                      {view.reschedule_reasons.map((reason) => (
+                        <option key={reason.id} value={reason.id}>
+                          {reason.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Reason details
+                    <input name="reason" maxLength={200} required />
+                  </label>
+                  <button type="submit" className="button secondary">
+                    Request loan reschedule
+                  </button>
+                </fieldset>
+              </form>
+            )}
           {view?.can_correct && balance?.active && !account?.blocked && (
             <form
               key={`${application}/correction`}
@@ -517,6 +585,9 @@ export default function LenderLoans({ org }: { org: string }) {
                 {row.operation === 'repay' && row.resource_id && (
                   <p>Repayment receipt {row.resource_id}</p>
                 )}
+                {row.operation === 'reschedule' && row.resource_id && (
+                  <p>Approved reschedule {row.resource_id}</p>
+                )}
                 {row.operation === 'correct' && row.resource_id && (
                   <p>Corrected repayment receipt {row.resource_id}</p>
                 )}
@@ -530,6 +601,15 @@ export default function LenderLoans({ org }: { org: string }) {
                       {detail.amount && ` · ${view.currency} ${detail.amount}`}
                       {detail.borrower && ` · Borrower ${detail.borrower}`}
                     </p>
+                    {detail.previous_due && detail.new_due && (
+                      <p>
+                        Move instalment from {detail.previous_due} to{' '}
+                        {detail.new_due}
+                      </p>
+                    )}
+                    {detail.reason_code && (
+                      <p>Reason code {detail.reason_code}</p>
+                    )}
                     {detail.transaction && (
                       <p>Original repayment receipt {detail.transaction}</p>
                     )}
