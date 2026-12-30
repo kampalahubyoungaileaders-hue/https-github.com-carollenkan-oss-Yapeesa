@@ -319,3 +319,57 @@ The existing active-loan rehearsal replays historical disbursement and
 repayment dates for supported loan products. Savings and shares have tested
 opening imports. Full history for savings, shares, closed loans, and unsupported
 loan events still needs native replay coverage and independent reconciliation.
+
+### Compare ordered transaction histories
+
+After an isolated historical replay, compare two independently prepared
+pseudonymous exports with the operator tool. It reads only local files.
+
+```sh
+node scripts/reconcile-transaction-history.mjs source.json destination.json private/history-report.json
+```
+
+Both input files use one currency and reporting window. This minimal example
+represents a single tracked savings balance.
+
+```json
+{
+  "currency": "UGX",
+  "digits": 0,
+  "from": "2026-12-01",
+  "through": "2026-12-31",
+  "accounts": [
+    {
+      "ref": "savings-1",
+      "openingMinor": "100",
+      "closingMinor": "130",
+      "events": [
+        {
+          "ref": "deposit-1",
+          "date": "2026-12-07",
+          "type": "deposit",
+          "deltaMinor": "30",
+          "corrects": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+Use the approved source references in both files, and preserve transaction
+order within each account, including events on the same date. Use integer
+minor-unit strings and the same signed movement convention across exports.
+Enter the stable reference of an earlier event in `corrects` when a posting
+corrects or reverses it. Include that original event in the comparison window.
+When comparing separate loan balance components, use distinct approved account
+references for each component and review the component mappings before running
+the tool.
+
+The tool requires opening balances plus signed events to match closing balances
+in both exports. It then compares the ordered references, dates, event types,
+amounts and correction links per account, even when differences cancel at
+closing. It writes a new owner-only report with both file hashes and returns
+exit status 2 for differences. Unparseable or internally inconsistent inputs
+return exit status 1. The tool does not post journals, establish export
+provenance or approve a migration.
