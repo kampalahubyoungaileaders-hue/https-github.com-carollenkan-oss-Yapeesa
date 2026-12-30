@@ -56,11 +56,12 @@ from testers.
   Social Fund refunds, worldwide setup, and manual invoicing. The Social Fund
   refund passed all required PR checks before merging.
   [Social Fund refund release](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/45)
-- Noncash repayment corrections and lender rescheduling are still open. The
-  latest native setup runs reached correction maker submission and failed with
-  HTTP 403 and the reported native code `error.msg.data.integrity.issue`.
-  The same native setup run reconciled rescheduled arrears and the resulting
-  balance. Lender end-to-end acceptance still requires the merged MFI workflow.
+- The pinned Fineract engine passed native repayment correction, rescheduling,
+  and write-off checks. It reconciled the replacement repayment, revised
+  schedule, and outstanding amounts. Build the Fineract image from this
+  repository for the hosted run so it includes the payment-detail persistence
+  fix. The hosted lender journey and cash repayment corrections need separate
+  proof.
   [Correction PR](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/43) · [Rescheduling PR](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/44)
 
 ## Release gates
@@ -74,9 +75,9 @@ from testers.
    posting, permissions and reconciled readback. For a teller demonstration,
    independently confirm the drawer totals and final close. If those steps fail,
    keep that institution's session to a guided walkthrough.
-3. **Close exception workflows before operational use.** Fix the native
-   correction submission, then finish and merge corrections and rescheduling in
-   order. Test cash corrections and reversals against the original drawer,
+3. **Close exception workflows before operational use.** Rehearse noncash
+   repayment corrections and rescheduling under the lender's individual staff
+   roles. Test cash corrections and reversals against the original drawer,
    independently approved cash movement and subsequent day close. Use the existing
    native savings undo as the starting point for that proof. Leave unverified
    write paths outside the invited pilot.

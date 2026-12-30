@@ -190,4 +190,3 @@ begin
   || case when entry.drawer is null then '{}'::jsonb
      else jsonb_build_object('cashier',entry.drawer->>'cashier','cash_transaction',entry.cash_transaction) end;
 end $$;
-
