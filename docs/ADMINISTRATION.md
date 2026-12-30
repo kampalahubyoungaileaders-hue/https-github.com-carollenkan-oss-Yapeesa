@@ -9,8 +9,8 @@ not user-editable metadata. Other roles cannot open these operations.
 
 1. Open Administration and enter the group's real name, two-letter country code,
    supported currency, IANA time zone, maximum meeting shares, cycle dates and
-   integer share price in the currency's smallest units. No financial setting is
-   inferred. Group, cycle and initial ledger accounts are created atomically.
+   integer share price in the currency's smallest units. Confirm any country
+   defaults and enter the terms agreed by the group. Group, cycle and initial ledger accounts are created atomically.
 2. Register each ledger member or explicitly select an existing person. An optional
    phone uses international format. Registration does not create an Auth account,
    invent an email address, or send an SMS.
@@ -20,7 +20,11 @@ not user-editable metadata. Other roles cannot open these operations.
    not grant transaction-posting permission.
 4. Return to saved records, select the new group and record its first purchase.
 
-Currency references currently contain UGX. An IANA example is `Africa/Kampala`.
+Organisation forms suggest currency and time zone where there is an unambiguous
+country default. Administrators can enter a two-letter country code and choose
+a supported currency and IANA time zone manually. Country defaults cover 249
+territories, and currency references include 165 ISO 4217 currencies with known
+minor-unit precision. An IANA example is `Africa/Kampala`.
 UGX has no fractional minor units, so a price of `5000` means UGX 5,000. Dates and
 limits must come from the actual group agreement.
 
@@ -50,3 +54,12 @@ This release manages Groups and existing verified staff memberships. Creating
 additional Auth accounts, inviting staff by SMS, PIN/lost-factor recovery, broader
 organisation types and programme relationships remain separate work. No live
 group or member is created during deployment; fixtures run only in disposable CI.
+
+## Pilot billing
+
+Verified platform administrators can open **Billing** to issue an invoice in
+the organisation's currency. Enter the amount, description and due date, then
+record the reference for a full payment received outside Yapesa. Confirm the
+current invoice list after an interrupted response before issuing another
+invoice. The workflow records a manual payment reference and does not collect
+payments through a provider.

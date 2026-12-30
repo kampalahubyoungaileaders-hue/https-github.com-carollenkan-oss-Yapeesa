@@ -38,7 +38,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm infra:up
+      - run: node scripts/infra.mjs up-fineract
+      - name: Start and provision disposable Supabase once
+        run: pnpm local:test-stack && pnpm local:provision
       - name: Verify pinned Fineract runtime
         run: docker compose --env-file .env -f infra/fineract/docker-compose.yml exec -T fineract java -version 2>&1 | tee /tmp/java-version.txt && grep -E 'version "21\.' /tmp/java-version.txt
       - name: Verify named tenant provisioning, lender template and isolation
@@ -53,8 +55,6 @@ jobs:
         run: node --env-file=.env scripts/verify-fineract-staff.mjs
         env:
           FINERACT_LOCAL_IDENTITY_PROOF: '1'
-      - name: Prepare disposable verified identities for SACCO acceptance
-        run: pnpm exec supabase stop && pnpm local:test-stack && pnpm local:provision
       - name: Verify native SACCO cash workflow through Yapesa
         run: node --env-file=.env --import tsx scripts/verify-sacco-engine.mjs
         env:
@@ -83,10 +83,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/infra.mjs up-fineract
       - run: pnpm local:test-stack && pnpm local:provision
+      - name: Enable SQLSTATE diagnostics on disposable PostgreSQL
+        run: |
+          docker compose --env-file .env -f infra/fineract/docker-compose.yml exec -T db \
+            psql -v ON_ERROR_STOP=1 -U fineract -d fineract_tenants \
+            -c "ALTER SYSTEM SET log_error_verbosity = 'verbose'" -c 'SELECT pg_reload_conf()'
       - name: Verify automatic SACCO and lender setup with Yapesa binding replay
         run: node --env-file=.env --import tsx scripts/verify-pilot-lender-setup.mjs
         env:
           FINERACT_LOCAL_LENDER_PROOF: '1'
+      - name: Report database error identifiers from the disposable engine
+        if: failure()
+        run: |
+          for container in yapesa-fineract-fineract-1 yapesa-fineract-db-1; do
+            docker logs --tail 1200 "$container" 2>&1 |
+              grep -Eo 'SQLState: [0-9A-Z]{5}|ERROR:  [0-9A-Z]{5}:|relation "[a-zA-Z_][a-zA-Z_0-9]{0,62}(\.[a-zA-Z_][a-zA-Z_0-9]{0,62})?" does not exist|EclipseLink-[0-9]{1,6}|org\.(hibernate|eclipse\.persistence|postgresql|springframework)\.[a-zA-Z.]+Exception:|org\.apache\.fineract\.[a-zA-Z0-9_.$]+\([a-zA-Z0-9_$]+\.java:[0-9]+\)|violates (unique|foreign key|check|exclusion) constraint "[a-zA-Z_][a-zA-Z_0-9]{0,62}"|null value in column "[a-zA-Z_][a-zA-Z_0-9]{0,62}"|column "[a-zA-Z_][a-zA-Z_0-9]{0,62}" (does not exist|is of type [a-zA-Z_]+)|syntax error at or near|invalid input syntax for type [a-zA-Z_]+|value too long for type [a-zA-Z_ ]+\([0-9]+\)' |
+              sort -u || true
+          done
       - name: Stop disposable services
         if: always()
         run: pnpm infra:down

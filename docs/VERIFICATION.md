@@ -28,7 +28,9 @@ The web group engine covers administration, share purchases and reversals,
 Social fund, fines, configured scheduled loans, meeting attendance and
 cash reconciliation, two-officer closing, final share-out and individual
 cash-handover receipts, next-cycle carry-forward, and calculation/closed-record
-review requests. Closed financial adjustments stay locked pending a worked policy.
+review requests. Approved refunds of closed share purchases, fines and Social Fund contributions
+post in a later meeting with a link to the original journal. The previous close
+remains intact. Other closed financial adjustments still require a worked policy.
 
 Staff invitations require phone/PIN activation and a verified authenticator.
 Lost-authenticator recovery requires two distinct verified administrators, recorded

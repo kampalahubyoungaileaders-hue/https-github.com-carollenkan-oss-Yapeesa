@@ -126,3 +126,75 @@ the matching separately protected Fineract master encryption key, credentials,
 compatible engine and API startup, individual staff authentication, reconciliation,
 and an isolated hosted target. It does not provide encrypted off-site storage,
 backup scheduling, retention, alerting or recovery-time guarantees.
+
+## Hosted recovery runbook
+
+The deployment owner and institution data owner approve the recovery point
+objective (maximum acceptable data loss), recovery time objective (maximum
+acceptable outage), retained backup windows, permitted storage region, and
+restore drill frequency. Record the approved values and the responsible
+operator in the institution's private operations register. For multiple
+databases, measure the recovery point against the oldest recoverable component
+of the coordinated backup. A backup is overdue when that point is older than
+the approved objective after accounting for export and copy time.
+
+### Set up scheduled protection
+
+1. Inventory the Yapesa Supabase database and Auth project, private document
+   storage, Fineract registry and every active tenant database. Record the
+   application image digest, migration revision, PostgreSQL and extension
+   versions, Fineract version, report versions, and provisioned tenant mapping.
+   Keep provider configuration and external key references in the protected
+   manifest.
+2. Configure provider snapshots or point-in-time recovery for the hosted
+   databases. Schedule independently restorable exports or copies into a
+   separate recovery account in an approved region. Keep Auth configuration,
+   Storage objects, and external key recovery materials on their own protected
+   schedules. Restore must be possible if the source project or deployment
+   account becomes unavailable.
+3. Encrypt archives and use a recovery-account key with audit logging.
+   Give the backup identity permission to write backups and corresponding
+   manifests. Give a different identity temporary permission to read and
+   decrypt during a recovery. Retain older copies under a lifecycle policy with
+   deletion protection for the approved period. Test key recovery separately
+   from archive recovery. Keep secret material outside source control and
+   workflow artifacts.
+4. For a coordinated export, suspend writers and tenant jobs at the documented
+   cutoff, drain or record pending financial operations, and capture the
+   source checkpoint and checksums for each archive. Resume normal operation
+   after the source provider has established the checkpoint. For continuous
+   recovery, retain the mapping from provider recovery timestamps to the
+   application and Fineract checkpoints.
+5. Alert the on-call operator on missing exports, failed copies, inaccessible
+   keys, incomplete tenant inventories, or backups older than the approved
+   objective. Record timestamps, object versions, checksums, and copy status
+   without customer identifiers. A successful source snapshot alone leaves
+   the offsite-copy check open.
+
+### Restore and reopen
+
+1. Stop writes, scheduled posting, and outgoing notifications. Preserve the
+   affected deployment. Record the incident start and the last known-good
+   application revision and coordinated recovery point.
+2. Restore into a new isolated project and Fineract cluster with compatible
+   versions. Restore roles and grants, Auth and document storage, native
+   registry and tenant databases, reporting definitions, and the private gateway
+   configuration. Recover encryption and signing keys from the protected
+   recovery service. Disable outbound SMS and other integrations in the recovery
+   environment while checking it.
+3. Compare archive checksums and inventories. Reconcile counts, currency
+   precision, account balances, balanced journal totals, loan schedules, and
+   tenant registry links. Check that inactive and cross-tenant users are denied,
+   authorized staff can sign in, and closed financial records remain immutable.
+   Review pending commands against Fineract and resolve uncertain outcomes
+   before allowing retries.
+4. Have an independent reviewer sign off the reconciliation. Record the observed
+   recovery point, elapsed time, and differences against both objectives.
+   Switch traffic after agreement on the comparison, then watch the first
+   approved financial posting and scheduled backup. Keep the original system
+   isolated until incident review and the applicable retention requirement are
+   satisfied.
+
+This runbook is ready to rehearse with synthetic data. Production scheduling,
+retention, recovery access and objectives need explicit approval. A passing
+hosted restore drill supplies the evidence needed to activate live records.
