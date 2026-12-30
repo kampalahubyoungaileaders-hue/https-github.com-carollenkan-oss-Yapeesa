@@ -46,8 +46,10 @@ missing records into assumed balances. Before real financial operation:
 ## Supplied records
 
 See [account reconciliation](IMPORT_RECONCILIATION.md) for the implemented
-read-only snapshot comparison and its limits. It does not post customer records
-or replace full migration acceptance.
+read-only snapshot comparison and the event-by-event historical replay
+comparator. Synthetic comparisons and trial-balance arithmetic provide test
+evidence. The full rehearsal requires posting through Fineract, independent
+target exports, an independently reviewed close, and institutional sign-off.
 
 Exports from another system are suitable independent evidence. Work on anonymised
 copies; retain stable member, account, loan and transaction references. Names,
