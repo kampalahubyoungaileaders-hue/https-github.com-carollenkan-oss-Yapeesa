@@ -19,11 +19,11 @@ jobs:
       AWS_REGION: eu-central-1
       REGISTRY: 880337794255.dkr.ecr.eu-central-1.amazonaws.com
       REPOSITORY: yapesa-pilot-web
-      RELEASE_SHA: ef7c447a0fe89e4722bbcf37cf612ef457b23b7a
+      RELEASE_SHA: 5d91561f8500dbe0c124f93231b06030a6ae1489
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ef7c447a0fe89e4722bbcf37cf612ef457b23b7a
+          ref: 5d91561f8500dbe0c124f93231b06030a6ae1489
           persist-credentials: false
       - name: Show the GitHub OIDC issuer, audience and subject
         run: |
