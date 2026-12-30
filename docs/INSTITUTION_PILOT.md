@@ -1,10 +1,11 @@
 # Yapesa institution pilot readiness
 
-**Recommendation:** Present Yapesa as a supervised evaluation using fictional
-records. Start with the savings-group workflow. Run a SACCO or lender session
-once the selected institution journey passes on an isolated hosted environment
-with a private Fineract connection. Keep live money and real identity documents
-outside this evaluation.
+**Readiness decision.** A guided walkthrough can use fictional records. Schedule
+hands-on institutional testing after the selected journey passes a signed-in
+rehearsal on the isolated hosted environment. Begin with the savings-group
+workflow. For a SACCO or lender session, also verify private Fineract
+connectivity, individual staff permissions and reconciliation after posting.
+Use fictional money and identity evidence throughout the rehearsal.
 
 Yapesa is a product of Solid Elf, managed and maintained by Fencher Technologies.
 
@@ -39,10 +40,18 @@ from testers.
   `sha256:ecfe685b0e56b9cf136ece5e0ec0d85118a4bbaff90c4fe8d22b19b644f13e6d`.
   ECR maps it to `21db03c84f9a792febb15f400a306e715018ba58`. The current
   hosted image therefore predates the newer setup, group adjustments and
-  lender schedule on main. The newer image from PR #38 was published to ECR
-  and was not the image running at the time of this review. No signed-in
-  hosted posting or private Fineract connectivity was verified in this review.
-  [Running revision](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/commit/21db03c84f9a792febb15f400a306e715018ba58) · [Later image build](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/actions/runs/50881402643)
+  lender schedule on main. A later rehearsal image for revision `ef7c447`
+  was published to ECR. Its digest is
+  `sha256:5f8bdbac2ec8460a7879090e5f2bd1d28aab30fb54edf7716d318b9af4484cc3`.
+  The isolated app deployment and signed-in proof are pending.
+  [Running revision](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/commit/21db03c84f9a792febb15f400a306e715018ba58) · [Rehearsal image](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/actions/runs/52081157182)
+- The separate Frankfurt Supabase rehearsal project is healthy. The pinned
+  schema was applied to an empty project. Enable phone sign-in for this project
+  and provision fictional identities before running the signed-in verifier.
+- The historical replay comparator is available on main. It detected changed
+  synthetic movements despite equal closing balances. Full migration proof
+  requires an independently exported target history after native posting.
+  [Historical replay comparison](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/47)
 - Main includes the lender schedule display, approved group share, fine and
   Social Fund refunds, worldwide setup, and manual invoicing. The Social Fund
   refund passed all required PR checks before merging.
@@ -50,7 +59,8 @@ from testers.
 - Noncash repayment corrections and lender rescheduling are still open. The
   latest native setup runs reached correction maker submission and failed with
   HTTP 403 and the reported native code `error.msg.data.integrity.issue`.
-  The underlying validation rule is still unconfirmed.
+  The same native setup run reconciled rescheduled arrears and the resulting
+  balance. Lender end-to-end acceptance still requires the merged MFI workflow.
   [Correction PR](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/43) · [Rescheduling PR](https://github.com/kampalahubyoungaileaders-hue/https-github.com-carollenkan-oss-Yapeesa/pull/44)
 
 ## Release gates
