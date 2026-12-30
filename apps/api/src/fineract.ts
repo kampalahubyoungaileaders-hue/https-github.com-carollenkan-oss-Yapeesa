@@ -190,14 +190,15 @@ export class Fineract {
                   ) {
                     // Keep the actionable PostgreSQL identifier and discard raw
                     // messages, SQL, values and native error arguments.
-                    for (const item of result['errors']) {
+                    for (const item of [result, ...result['errors']]) {
                       if (
                         !item ||
                         typeof item !== 'object' ||
                         Array.isArray(item)
                       )
                         continue;
-                      const message = item['developerMessage'];
+                      const message =
+                        item['defaultUserMessage'] ?? item['developerMessage'];
                       if (typeof message !== 'string') continue;
                       const constraint =
                         /violates (?:unique|foreign key|check|exclusion) constraint "([a-zA-Z_][a-zA-Z_0-9]{0,62})"/.exec(
@@ -215,7 +216,7 @@ export class Fineract {
                         message,
                       );
                       const knownFailure =
-                        /\b(TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result)\b/i.exec(
+                        /\b(EclipseLink-[0-9]{1,6}|TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result|No EntityManager with actual transaction|A new object was found through a relationship|The primary key read from the row|Missing descriptor|entity provided must be managed|is not a known Entity type|Parameter value.*did not match expected type)\b/i.exec(
                           message,
                         );
                       const detail = constraint
@@ -226,7 +227,9 @@ export class Fineract {
                             ? `required association ${association[1]}`
                             : sqlState
                               ? `SQLSTATE ${sqlState[1]}`
-                              : knownFailure?.[0];
+                              : knownFailure?.[0].startsWith('Parameter value')
+                                ? 'parameter type mismatch'
+                                : knownFailure?.[0];
                       if (detail) {
                         diagnostic = `${code} (${detail})`;
                         break;
