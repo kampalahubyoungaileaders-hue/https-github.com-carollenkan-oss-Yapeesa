@@ -214,6 +214,10 @@ export class Fineract {
                       const sqlState = /\bSQLState\s*:\s*([0-9A-Z]{5})\b/.exec(
                         message,
                       );
+                      const knownFailure =
+                        /\b(TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result)\b/i.exec(
+                          message,
+                        );
                       const detail = constraint
                         ? `constraint ${constraint[1]}`
                         : column
@@ -222,7 +226,7 @@ export class Fineract {
                             ? `required association ${association[1]}`
                             : sqlState
                               ? `SQLSTATE ${sqlState[1]}`
-                              : undefined;
+                              : knownFailure?.[0];
                       if (detail) {
                         diagnostic = `${code} (${detail})`;
                         break;

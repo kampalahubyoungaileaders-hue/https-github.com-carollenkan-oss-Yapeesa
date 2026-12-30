@@ -39,11 +39,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node scripts/infra.mjs up-fineract
-      - name: Enable SQLSTATE diagnostics on disposable PostgreSQL
-        run: |
-          docker compose --env-file .env -f infra/fineract/docker-compose.yml exec -T db \
-            psql -v ON_ERROR_STOP=1 -U fineract -d fineract_tenants \
-            -c "ALTER SYSTEM SET log_error_verbosity = 'verbose'" -c 'SELECT pg_reload_conf()'
       - name: Start and provision disposable Supabase once
         run: pnpm local:test-stack && pnpm local:provision
       - name: Verify pinned Fineract runtime
@@ -88,6 +83,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/infra.mjs up-fineract
       - run: pnpm local:test-stack && pnpm local:provision
+      - name: Enable SQLSTATE diagnostics on disposable PostgreSQL
+        run: |
+          docker compose --env-file .env -f infra/fineract/docker-compose.yml exec -T db \
+            psql -v ON_ERROR_STOP=1 -U fineract -d fineract_tenants \
+            -c "ALTER SYSTEM SET log_error_verbosity = 'verbose'" -c 'SELECT pg_reload_conf()'
       - name: Verify automatic SACCO and lender setup with Yapesa binding replay
         run: node --env-file=.env --import tsx scripts/verify-pilot-lender-setup.mjs
         env:
