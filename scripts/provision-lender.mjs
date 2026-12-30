@@ -323,7 +323,12 @@ try {
       products: template.products,
       accounts: template.accounts,
       roles: template.roles,
-      ...(sacco ? { cashPaymentType: template.cashPaymentType } : {}),
+      ...(sacco
+        ? {
+            cashPaymentType: template.cashPaymentType,
+            transferPaymentType: template.transferPaymentType,
+          }
+        : {}),
     }),
   );
 } catch (error) {

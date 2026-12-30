@@ -167,10 +167,74 @@ export class Fineract {
                 return;
               }
               let fields: string[] = [];
+              let diagnostic: string | undefined;
               try {
                 const result = fineractJson(
                   Buffer.concat(chunks).toString('utf8'),
                 );
+                if (
+                  this.localTest &&
+                  result &&
+                  typeof result === 'object' &&
+                  !Array.isArray(result)
+                ) {
+                  const code = result['userMessageGlobalisationCode'];
+                  if (
+                    typeof code === 'string' &&
+                    /^error\.msg\.[a-zA-Z0-9_.-]{1,120}$/.test(code)
+                  )
+                    diagnostic = code;
+                  if (
+                    code === 'error.msg.data.integrity.issue' &&
+                    Array.isArray(result['errors'])
+                  ) {
+                    // Keep the actionable PostgreSQL identifier and discard raw
+                    // messages, SQL, values and native error arguments.
+                    for (const item of [result, ...result['errors']]) {
+                      if (
+                        !item ||
+                        typeof item !== 'object' ||
+                        Array.isArray(item)
+                      )
+                        continue;
+                      const message =
+                        item['defaultUserMessage'] ?? item['developerMessage'];
+                      if (typeof message !== 'string') continue;
+                      const constraint =
+                        /violates (?:unique|foreign key|check|exclusion) constraint "([a-zA-Z_][a-zA-Z_0-9]{0,62})"/.exec(
+                          message,
+                        );
+                      const column =
+                        /null value in column "([a-zA-Z_][a-zA-Z_0-9]{0,62})"[^\n]{0,160}violates not-null constraint/.exec(
+                          message,
+                        );
+                      const association =
+                        /not-null property references a null or transient value\s*:\s*((?:org\.apache\.fineract\.)[a-zA-Z0-9_.$]{1,160})/.exec(
+                          message,
+                        );
+                      const sqlState = /\bSQLState\s*:\s*([0-9A-Z]{5})\b/.exec(
+                        message,
+                      );
+                      const knownFailure =
+                        /\b(EclipseLink-[0-9]{1,6}|TransientPropertyValueException|ObjectOptimisticLockingFailureException|NullPointerException|duplicate key value|could not execute statement|could not commit|must be assigned|detached entity|unsaved transient instance|transient instance|No row with the given identifier|Row was updated or deleted by another transaction|identifier of an instance|Unexpected row count|could not initialize proxy|SQL grammar|Query did not return a unique result|No EntityManager with actual transaction|A new object was found through a relationship|The primary key read from the row|Missing descriptor|entity provided must be managed|is not a known Entity type|did not match expected type)\b/i.exec(
+                          message,
+                        );
+                      const detail = constraint
+                        ? `constraint ${constraint[1]}`
+                        : column
+                          ? `required column ${column[1]}`
+                          : association
+                            ? `required association ${association[1]}`
+                            : sqlState
+                              ? `SQLSTATE ${sqlState[1]}`
+                              : knownFailure?.[0];
+                      if (detail) {
+                        diagnostic = `${code} (${detail})`;
+                        break;
+                      }
+                    }
+                  }
+                }
                 if (
                   result &&
                   typeof result === 'object' &&
@@ -192,29 +256,32 @@ export class Fineract {
                 /* Never expose raw upstream error bodies. */
               }
 
-              reject(
-                new ApiError(
-                  status === 401
-                    ? 401
-                    : status === 403
-                      ? 403
-                      : status >= 500
-                        ? 503
-                        : status === 409
-                          ? 409
-                          : 422,
-                  status === 401
-                    ? 'FINERACT_CREDENTIALS_REJECTED'
-                    : status === 403
-                      ? 'FINERACT_PERMISSION_DENIED'
+              const error = new ApiError(
+                status === 401
+                  ? 401
+                  : status === 403
+                    ? 403
+                    : status >= 500
+                      ? 503
                       : status === 409
-                        ? 'FINERACT_CONFLICT'
-                        : status >= 500
-                          ? 'FINERACT_UNAVAILABLE'
-                          : 'FINERACT_REQUEST_REJECTED',
-                  fields,
-                ),
+                        ? 409
+                        : 422,
+                status === 401
+                  ? 'FINERACT_CREDENTIALS_REJECTED'
+                  : status === 403
+                    ? 'FINERACT_PERMISSION_DENIED'
+                    : status === 409
+                      ? 'FINERACT_CONFLICT'
+                      : status >= 500
+                        ? 'FINERACT_UNAVAILABLE'
+                        : 'FINERACT_REQUEST_REJECTED',
+                fields,
               );
+              if (diagnostic)
+                Object.defineProperty(error, 'cause', {
+                  value: new Error(diagnostic),
+                });
+              reject(error);
               return;
             }
             try {

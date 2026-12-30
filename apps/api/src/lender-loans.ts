@@ -10,6 +10,7 @@ import {
   requirePrivateGateway,
 } from './sacco-dispatch.js';
 import {
+  correctionDetails,
   lenderLoanPath,
   lenderLoanPayload,
   lenderRecords,
@@ -139,6 +140,70 @@ function checkRepaymentLimit(body: Row, loan: Row, currency: string) {
     throw new ApiError(409, 'LENDER_REPAYMENT_EXCEEDS_BALANCE');
 }
 
+async function repaymentTransaction(
+  read: Request,
+  loan: string,
+  transaction: string,
+) {
+  const result = object(
+    await read('GET', `loans/${loan}/transactions/${transaction}`),
+  );
+  if (
+    result['id'] !== transaction ||
+    object(result['type'])['repayment'] !== true
+  )
+    throw new ApiError(409, 'LENDER_REPAYMENT_CORRECTION_UNAVAILABLE');
+  return result;
+}
+
+function transactionDate(row: Row) {
+  const parts = row['date'];
+  return Array.isArray(parts) && parts.length === 3
+    ? parts
+        .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, '0'))
+        .join('-')
+    : null;
+}
+
+function transactionPayment(row: Row) {
+  return nativeLoanId(
+    object(object(row['paymentDetailData'])['paymentType'])['id'],
+  );
+}
+
+async function checkCorrection(
+  read: Request,
+  permissions: string[],
+  body: Row,
+  loan: string,
+  account: Row,
+  currency: string,
+) {
+  const proposal = correctionDetails(body);
+  if (!proposal) throw new ApiError(409, 'LENDER_LOAN_REVIEW_CHANGED');
+  const original = await repaymentTransaction(read, loan, proposal.transaction);
+  const method = transactionPayment(original);
+  const digits = loanCurrency(account, currency);
+  const amount = BigInt(
+    fineractMinor(textField(body, 'transactionAmount'), digits),
+  );
+  const previous = BigInt(fineractMinor(textField(original, 'amount'), digits));
+  const available = BigInt(
+    fineractMinor(summaryAmount(account, 'totalOutstanding'), digits),
+  );
+  if (
+    original['manuallyReversed'] !== false ||
+    transactionDate(original) !== body['transactionDate'] ||
+    method !== body['paymentTypeId'] ||
+    (await isCashPayment(read, permissions, method)) ||
+    amount <= 0n ||
+    amount === previous ||
+    amount > available + previous
+  )
+    throw new ApiError(409, 'LENDER_REPAYMENT_CORRECTION_UNAVAILABLE');
+  return proposal;
+}
+
 export function registerLenderLoans(
   app: FastifyInstance,
   config: ApiConfig | undefined,
@@ -243,6 +308,7 @@ export function registerLenderLoans(
             can_disburse_cash: bool,
             can_repay: bool,
             can_writeoff: bool,
+            can_correct: bool,
             commands: {
               type: 'array',
               items: shape({
@@ -263,6 +329,7 @@ export function registerLenderLoans(
                       date,
                       amount: nullable,
                       reason: nullable,
+                      transaction: nullable,
                       product: nullable,
                       payment: nullable,
                       borrower: nullable,
@@ -336,6 +403,10 @@ export function registerLenderLoans(
           manager &&
           staff.permissions.includes('REPAYMENT_LOAN') &&
           !!payments.length,
+        can_correct:
+          manager &&
+          staff.permissions.includes('ADJUST_LOAN') &&
+          payments.some((item) => !item.cash),
         can_writeoff: manager && staff.permissions.includes('WRITEOFF_LOAN'),
         commands: commands.map((row) => {
           const kind = operationOf(row);
@@ -358,6 +429,8 @@ export function registerLenderLoans(
               : null;
           const writeoff =
             matched && kind === 'writeoff' ? writeoffDetails(matched) : null;
+          const correction =
+            matched && kind === 'correct' ? correctionDetails(matched) : null;
           const review =
             matched && (kind !== 'writeoff' || writeoff)
               ? {
@@ -368,6 +441,7 @@ export function registerLenderLoans(
                       approve: 'approvedOnDate',
                       disburse: 'actualDisbursementDate',
                       repay: 'transactionDate',
+                      correct: 'transactionDate',
                       writeoff: 'transactionDate',
                     }[kind]
                   ],
@@ -376,7 +450,8 @@ export function registerLenderLoans(
                     matched['principal'] ??
                     matched['transactionAmount'] ??
                     null,
-                  reason: writeoff?.reason ?? null,
+                  reason: writeoff?.reason ?? correction?.reason ?? null,
+                  transaction: correction?.transaction ?? null,
                   product: matched['productId'] ?? null,
                   payment: matched['paymentTypeId'] ?? null,
                   borrower: matched['clientId'] ?? null,
@@ -460,6 +535,7 @@ export function registerLenderLoans(
             amount,
             product: nativeRef,
             payment: nativeRef,
+            transaction: nativeRef,
             disbursement_date: date,
             reason: { ...string, minLength: 1, maxLength: 200 },
           },
@@ -507,6 +583,24 @@ export function registerLenderLoans(
       if (target) requireLoanStage(kind, target.data);
       if (kind === 'repay' && target)
         checkRepaymentLimit(body, target.data, staff.currency);
+      if (kind === 'correct' && target) {
+        await workflow(
+          'correction_source',
+          input.link,
+          null,
+          null,
+          null,
+          input.transaction,
+        );
+        await checkCorrection(
+          read,
+          staff.permissions,
+          body,
+          target.loan,
+          target.data,
+          staff.currency,
+        );
+      }
       const cashMethod = input.payment
         ? await isCashPayment(read, staff.permissions, input.payment)
         : false;
@@ -536,7 +630,7 @@ export function registerLenderLoans(
         async () => {
           const result = await read(
             'POST',
-            lenderLoanPath(kind, target?.loan),
+            lenderLoanPath(kind, target?.loan, input.transaction),
             body,
             input.request_id,
           );
@@ -544,6 +638,15 @@ export function registerLenderLoans(
             try {
               const after = (await account(input.link)).data;
               requireLoanStage(kind, after);
+              if (kind === 'correct')
+                await checkCorrection(
+                  read,
+                  staff.permissions,
+                  body,
+                  target.loan,
+                  after,
+                  staff.currency,
+                );
               if (kind === 'writeoff')
                 requireWriteoffBalance(body, after, staff.currency);
               if (
@@ -640,6 +743,26 @@ export function registerLenderLoans(
         decision === 'approve' && kind === 'writeoff' && target
           ? requireWriteoffBalance(body, target.data, staff.currency)
           : null;
+      const correction =
+        decision === 'approve' && kind === 'correct' && target
+          ? await checkCorrection(
+              read,
+              staff.permissions,
+              body,
+              target.loan,
+              target.data,
+              staff.currency,
+            )
+          : null;
+      if (correction)
+        await workflow(
+          'correction_source',
+          application,
+          null,
+          null,
+          null,
+          correction.transaction,
+        );
       let cash: Awaited<ReturnType<typeof prepareLoanCash>> | null = null;
       if (decision === 'approve') {
         if (target && (kind === 'disburse' || kind === 'repay')) {
@@ -714,6 +837,23 @@ export function registerLenderLoans(
                   fineractMinor(textField(body, 'transactionAmount'), digits)
               )
                 throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+            } else if (kind === 'correct') {
+              if (!correction || resource === correction.transaction)
+                throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
+              const [original, replacement] = await Promise.all([
+                repaymentTransaction(read, loan, correction.transaction),
+                repaymentTransaction(read, loan, resource),
+              ]);
+              const digits = loanCurrency(after, staff.currency);
+              if (
+                original['manuallyReversed'] !== true ||
+                replacement['manuallyReversed'] !== false ||
+                transactionDate(replacement) !== body['transactionDate'] ||
+                transactionPayment(replacement) !== body['paymentTypeId'] ||
+                fineractMinor(textField(replacement, 'amount'), digits) !==
+                  fineractMinor(textField(body, 'transactionAmount'), digits)
+              )
+                throw new ApiError(502, 'INVALID_FINERACT_RESPONSE');
             } else if (kind === 'writeoff') {
               const digits = loanCurrency(after, staff.currency);
               const writtenOff = (data: Row) =>
@@ -757,8 +897,9 @@ export function registerLenderLoans(
                   )
                 : null;
             return {
-              resource_id:
-                kind === 'repay' || kind === 'writeoff' ? resource : loan,
+              resource_id: ['repay', 'writeoff', 'correct'].includes(kind)
+                ? resource
+                : loan,
               custody,
             };
           } catch {

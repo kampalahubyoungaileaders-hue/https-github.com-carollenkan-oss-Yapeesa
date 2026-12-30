@@ -28,7 +28,7 @@ try {
         'supabase',
         'start',
         '--exclude',
-        'realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor',
+        'realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,inbucket',
       ],
       { stdio: 'inherit' },
     );

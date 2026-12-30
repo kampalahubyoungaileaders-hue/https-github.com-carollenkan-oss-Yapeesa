@@ -1,0 +1,16 @@
+--- LoanAdjustmentServiceImpl.java
++++ LoanAdjustmentServiceImpl.java
+@@ -195,0 +196,7 @@
++        // The managed loan can flush while its adjustment is being reprocessed.
++        // Persist payment details before attaching the replacement transaction.
++        boolean thereIsNewTransaction = newTransactionDetail.isGreaterThanZero();
++        if (thereIsNewTransaction && paymentDetail != null) {
++            this.paymentDetailWritePlatformService.persistPaymentDetail(paymentDetail);
++        }
++
+@@ -204 +210,0 @@
+-        boolean thereIsNewTransaction = newTransactionDetail.isGreaterThanZero();
+@@ -206,3 +211,0 @@
+-            if (paymentDetail != null) {
+-                this.paymentDetailWritePlatformService.persistPaymentDetail(paymentDetail);
+-            }

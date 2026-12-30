@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-for (const action of ['repay', 'writeoff'] as const) {
+for (const action of ['repay', 'writeoff', 'correct'] as const) {
   test(`lender records independently reviewed ${action}`, async ({ page }) => {
+    const correcting = action === 'correct';
     const writingOff = action === 'writeoff';
     const org = '00000000-0000-4000-8000-000000000071';
     const borrower = '00000000-0000-4000-8000-000000000072';
@@ -96,10 +97,16 @@ for (const action of ['repay', 'writeoff'] as const) {
           operation: action,
           link: loan,
           date: '2026-12-19',
-          amount: '101000',
-          ...(writingOff
-            ? { reason: 'Approved loss assessment' }
-            : { payment: '3' }),
+          amount: correcting ? '20000' : '101000',
+          ...(correcting
+            ? {
+                payment: '4',
+                transaction: '91',
+                reason: 'Correct transfer amount',
+              }
+            : writingOff
+              ? { reason: 'Approved loss assessment' }
+              : { payment: '3' }),
         });
         pending = true;
         return route.fulfill({
@@ -111,13 +118,17 @@ for (const action of ['repay', 'writeoff'] as const) {
           currency: 'UGX',
           borrowers: [{ id: borrower, borrower_id: '71' }],
           products: [{ id: '5', name: 'Working capital' }],
-          payments: [{ id: '3', name: 'Cash', cash: true }],
+          payments: [
+            { id: '3', name: 'Cash', cash: true },
+            { id: '4', name: 'Transfer', cash: false },
+          ],
           can_apply: true,
           can_approve: true,
           can_disburse: true,
           can_disburse_cash: true,
           can_repay: true,
           can_writeoff: writingOff,
+          can_correct: correcting,
           commands: [
             {
               id: loan,
@@ -141,19 +152,22 @@ for (const action of ['repay', 'writeoff'] as const) {
                     resource_id: paid ? '90' : null,
                     last_stage: null,
                     blocked: false,
-                    cashier: writingOff ? null : '12',
-                    cash_transaction: paid && !writingOff ? '90' : null,
+                    cashier: action === 'repay' ? '12' : null,
+                    cash_transaction: paid && action === 'repay' ? '90' : null,
                     review: paid
                       ? null
                       : {
                           hash,
                           date: '2026-12-19',
-                          amount: '101000',
+                          amount: correcting ? '20000' : '101000',
                           product: null,
-                          payment: writingOff ? null : '3',
-                          reason: writingOff
-                            ? 'Approved loss assessment'
-                            : null,
+                          payment: correcting ? '4' : writingOff ? null : '3',
+                          transaction: correcting ? '91' : null,
+                          reason: correcting
+                            ? 'Correct transfer amount'
+                            : writingOff
+                              ? 'Approved loss assessment'
+                              : null,
                           borrower: null,
                           expected_disbursement: null,
                           interest_rate: null,
@@ -189,6 +203,28 @@ for (const action of ['repay', 'writeoff'] as const) {
     await expect(
       page.getByRole('row', { name: '1 2026-12-28 101000' }),
     ).toBeVisible();
+    if (correcting) {
+      await page.getByLabel('Original repayment receipt').fill('91');
+      await page.getByLabel('Original repayment date').fill('2026-12-19');
+      await page.getByLabel('Original payment method').selectOption('4');
+      await page.getByLabel('Corrected amount (UGX)').fill('20000');
+      await page
+        .getByLabel('Reason for correction')
+        .fill('Correct transfer amount');
+      await page
+        .getByRole('button', { name: 'Request repayment correction' })
+        .click();
+      await expect(
+        page.getByText('Original repayment receipt 91'),
+      ).toBeVisible();
+      await page
+        .getByRole('button', { name: 'Approve repayment correction request' })
+        .click();
+      await expect(
+        page.getByText('Corrected repayment receipt 90'),
+      ).toBeVisible();
+      return;
+    }
     if (writingOff) {
       await page.getByLabel('Write-off date').fill('2026-12-19');
       await page
