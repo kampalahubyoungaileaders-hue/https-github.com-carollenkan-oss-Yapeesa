@@ -25,7 +25,7 @@ RUN set -eu; \
     apt-get install -y --no-install-recommends patch; \
     test -f /fineract/classes/org/apache/fineract/portfolio/loanaccount/service/adjustment/LoanAdjustmentServiceImpl.class; \
     patch --batch --fuzz=0 /source/LoanAdjustmentServiceImpl.java /source/loan-adjustment-payment-detail.patch; \
-    javac --release 21 -processorpath /source/lombok.jar \
+    javac --release 21 -parameters -processorpath /source/lombok.jar \
       -cp '/fineract/classes:/fineract/resources:/fineract/libs/*:/source/lombok.jar' \
       -d /adjustment-classes /source/LoanAdjustmentServiceImpl.java
 
